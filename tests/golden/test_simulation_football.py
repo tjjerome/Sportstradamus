@@ -329,7 +329,10 @@ def test_the_seasons_games_are_the_schedules_rows_played_or_not():
 
 
 def test_a_schedule_the_fetch_failed_on_lists_no_game(monkeypatch):
-    monkeypatch.setattr(nfl.nflr, "load_schedules", lambda seasons: 1 / 0)
+    def unreachable(seasons):
+        raise ConnectionError("Failed to download https://github.com/nflverse/nflverse-data")
+
+    monkeypatch.setattr(nfl.nflr, "load_schedules", unreachable)
 
     assert live.games(nfl.StatsNFL()) == []
 

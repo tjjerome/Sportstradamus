@@ -35,6 +35,7 @@ from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON
 from sportstradamus.stats import (
     StatsNFL,
     base,
+    nfl_fp_loader,
     nfl_fp_team_weekly,
     nfl_fp_team_weekly_aggregate,
     nfl_fp_weekly,
@@ -505,6 +506,106 @@ def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameda
     assert _stored_games(written["gamelog"]) == {
         team: (str(day), MONEYLINE[day], TOTALS[day]) for team, day in GAMEDAY.items()
     }
+
+
+def _nflverse_unreachable(*args):
+    raise ConnectionError("Failed to download https://github.com/nflverse/nflverse-data: stub")
+
+
+def _mistaken_call(*args):
+    raise TypeError("load() got an unexpected keyword argument")
+
+
+def test_a_loader_reads_an_unreachable_source_as_no_data_and_nothing_else(monkeypatch, tmp_path):
+    monkeypatch.setattr(nfl_module, "LEAGUES_DIR", tmp_path)
+    stats = StatsNFL()
+    stats.season_start = THURSDAY
+    loaders = {
+        "load_player_stats": stats._fetch_player_stats,
+        "load_snap_counts": stats._fetch_snap_counts,
+        "load_schedules": stats.fetch_schedule,
+    }
+    for source, load in loaders.items():
+        monkeypatch.setattr(nfl_module.nflr, source, _nflverse_unreachable)
+        assert load().empty, source
+        # A mistake of ours is no week without games.
+        monkeypatch.setattr(nfl_module.nflr, source, _mistaken_call)
+        with pytest.raises(TypeError):
+            load()
+    # Nor is a stat file that has lost a column the loader reads.
+    renamed = _player_stats().drop(columns="passing_interceptions")
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=lambda: renamed)
+    )
+    with pytest.raises(KeyError, match="passing_interceptions"):
+        stats._fetch_player_stats()
+    # The files as nflverse publishes them load as they did.
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=_player_stats)
+    )
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_snap_counts", lambda: SimpleNamespace(to_pandas=_snap_counts)
+    )
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
+    assert list(stats._fetch_player_stats().columns) == [
+        "player_id",
+        "player_display_name",
+        "position_group",
+        "team",
+        "season",
+        "week",
+        "season_type",
+        *FETCHED_STAT_COLUMNS,
+    ]
+    pd.testing.assert_frame_equal(stats._fetch_snap_counts(), _snap_counts())
+    assert stats.fetch_schedule()["game_id"].tolist() == ["thursday", "sunday"]
+
+
+def test_the_fp_loader_reads_an_unreachable_or_unreadable_source_as_none_and_nothing_else(
+    monkeypatch,
+):
+    aggregates = pd.DataFrame({"pbp_cpoe": [4.0]}, index=pd.Index(["00-1"], name="gsis_id"))
+    ids = pd.DataFrame(
+        {"name": [RECEIVER], "gsis_id": "00-1", "position": "WR"}
+        | {"age": 25.0, "height": 72.0, "weight": 200.0}
+    )
+    profile = pd.DataFrame({"routes": [30.0]}, index=[RECEIVER])
+
+    def served(compute=lambda year: aggregates, import_ids=ids.copy):
+        monkeypatch.setattr(nfl_fp_loader, "compute_pbp_season_aggregates", compute)
+        monkeypatch.setattr(nfl_fp_loader.nfl, "import_ids", import_ids)
+
+    def unreadable(year):
+        raise PermissionError("offenseSnapsExport.csv")
+
+    def changed(*args):
+        raise KeyError("gsis_id")
+
+    def unreachable():
+        raise URLError("[Errno -3] Temporary failure in name resolution")
+
+    served()
+    assert nfl_fp_loader.load_pbp_named_by_player(2026).to_dict("index") == {
+        RECEIVER: {"pbp_cpoe": 4.0}
+    }
+    assert nfl_fp_loader.join_nfl_players(profile).loc[RECEIVER].to_dict() == {
+        "routes": 30.0,
+        "age": 25.0,
+        "height": 72.0,
+        "bmi": 200.0 / 72.0 / 72.0,
+    }
+    served(import_ids=unreachable)
+    assert nfl_fp_loader.load_pbp_named_by_player(2026) is None
+    assert nfl_fp_loader.join_nfl_players(profile) is profile
+    served(compute=unreadable)
+    assert nfl_fp_loader.load_pbp_named_by_player(2026) is None
+    # A column one of them has lost is no missing player.
+    for broken in ({"compute": changed}, {"import_ids": changed}):
+        served(**broken)
+        with pytest.raises(KeyError, match="gsis_id"):
+            nfl_fp_loader.load_pbp_named_by_player(2026)
+    with pytest.raises(KeyError, match="gsis_id"):
+        nfl_fp_loader.join_nfl_players(profile)
 
 
 def test_snap_counts_keep_the_hb_label_and_not_fullbacks():

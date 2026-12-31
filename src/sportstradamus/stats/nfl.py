@@ -399,20 +399,21 @@ class StatsNFL(Stats):
         ]
         try:
             nfl_data = nflr.load_player_stats().to_pandas()
-            nfl_data["interceptions"] = (
-                nfl_data["passing_interceptions"].fillna(0).infer_objects(copy=False)
-            )
-            nfl_data["sacks"] = nfl_data["sacks_suffered"].fillna(0).infer_objects(copy=False)
-            nfl_data = nfl_data[cols]
-        except Exception as exc:
+        # nflreadpy raises ConnectionError for whatever the network did, and the cache an
+        # OSError of its own. Anything else is a mistake of ours, not a week without games.
+        except OSError as exc:
             logger.warning("load_player_stats() failed: %s", exc)
-            nfl_data = pd.DataFrame(columns=cols)
-        return nfl_data
+            return pd.DataFrame(columns=cols)
+        nfl_data["interceptions"] = (
+            nfl_data["passing_interceptions"].fillna(0).infer_objects(copy=False)
+        )
+        nfl_data["sacks"] = nfl_data["sacks_suffered"].fillna(0).infer_objects(copy=False)
+        return nfl_data[cols]
 
     def _fetch_snap_counts(self):
         try:
             snaps = nflr.load_snap_counts().to_pandas()
-        except Exception as exc:
+        except OSError as exc:
             logger.warning("load_snap_counts() failed: %s", exc)
             snaps = pd.DataFrame(
                 columns=[
@@ -441,7 +442,7 @@ class StatsNFL(Stats):
         try:
             # nflreadpy downloads all seasons before filtering. Keep the history for weekly fits.
             sched = nflr.load_schedules(True).to_pandas()
-        except Exception as exc:
+        except OSError as exc:
             logger.warning(
                 "Failed to fetch NFL schedule data (%s); upcoming games and new game rows "
                 "wait for the next run",
