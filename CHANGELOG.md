@@ -8,6 +8,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Added
 - `admin backfill-gamelog --dry-run` counts the rows and games a run would fill; it fetches and writes nothing.
 
+### Removed
+- `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.
+
 ### Fixed
 - `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
 - `bet ledger-commit` on a board over two hours old answers in one line (run `prophecize`) and exits 1; it ended in a traceback.

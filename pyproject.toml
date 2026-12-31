@@ -307,7 +307,6 @@ module = [
     "sportstradamus.scripts.optimize_comp_weights",
     "sportstradamus.scripts.priced_score",
     "sportstradamus.scripts.realized_replay",
-    "sportstradamus.scripts.reset_stat_structs",
     "sportstradamus.scripts.tail_scorecard",
     "sportstradamus.simulation",
     "sportstradamus.simulation.anchor",
