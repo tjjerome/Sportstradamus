@@ -135,7 +135,12 @@ with filter_host:
     with league_col:
         leagues = sorted(offers["League"].dropna().unique())
         selected_leagues = st.multiselect(
-            "League", leagues, placeholder="All leagues", wrap=True, label_visibility="collapsed"
+            "League",
+            leagues,
+            placeholder="All leagues",
+            wrap=True,
+            key="board_leagues",
+            label_visibility="collapsed",
         )
     with market_col:
         # Streamlit keys a chip by its text, and several markets share a name (each app's fantasy
@@ -246,6 +251,8 @@ grid_df["Offer Row"] = filtered.index
 # rows, so minutes from now would make each rerun a new grid with the click on it forgotten.
 grid_df[columns.STARTS] = columns.start_epoch_ms(filtered)
 grid_df["Slip Corr"] = paired
+# A line's label in the Player column already names its market.
+grid_df.loc[filtered["Market Level"].ne("player"), "Market Display"] = ""
 games = filtered["Game Market"].notna()
 if games.any():
     grid_df.loc[games & grid_df["Boost"].eq(0), "Boost"] = None
@@ -283,6 +290,8 @@ numeric_cols = [
     )
     if c in grid_df.columns
 ]
+# One sport or one league chosen puts the same League in every row.
+one_league = st.session_state["sport"] != "All" or len(selected_leagues) == 1
 if level == "Teams" and (snapshot["Market Level"] == "player").all():
     selected_rows = []
     coming_scar("Game lines", LINES_LANE)
@@ -316,6 +325,7 @@ else:
             "Above break-even",
             "Platform",
             "Slip Corr",
+            *(["League"] if one_league else []),
         ],
         label_cols={"Player": "Subject"},
     )

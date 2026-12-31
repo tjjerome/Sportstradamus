@@ -62,11 +62,13 @@ _COUNTDOWN_FORMATTER = JsCode(
     "return h?h+'h '+String(m).padStart(2,'0')+'m':m+'m';}"
 )
 
-# The sparkline cell holds a fixed 78px SVG box (spark_svg's geometry) plus the signed delta.
-# The grid fits its columns to its width (``autoSizeStrategy``), sharing it out from each
-# header's text, which would clip the trace, so this column states its own width and holds it
-# as the flex floor.
-_SPARK_COL_WIDTH = 140
+# The Board's grid overflows its width at 1440px, so its trace is drawn narrower than
+# spark_svg's 78px box, which the hover card keeps: the SVG stretches to any width.
+_SPARK_WIDTH = 48
+# The sparkline cell holds the trace plus a signed delta of up to six characters. The grid fits
+# its columns to its width (``autoSizeStrategy``), sharing it out from each header's text, which
+# would clip the trace, so this column states its own width and holds it as the flex floor.
+_SPARK_COL_WIDTH = 120
 # A fitted Board grid otherwise squeezes its first column into one letter per line.
 _BOARD_MIN_WIDTH = 56
 # Keep Board rows single-line. AG Grid measures wrapped cells before the spark renderer settles.
@@ -109,6 +111,12 @@ _HEAT_STRONG_EDGE = 10.0
 # engraved header degrades to a serif; small-caps + tracking + the engrave shadow carry it. Every
 # color is a design token: the slab is surface/background, gold is chrome only (frame, brackets,
 # rules, hover — never a data mark, DESIGN §2/§6), header ink is the neutral gray token.
+# The body face is the one the iframe loads for itself. st-aggrid writes each key below as a
+# rule's selector into one sheet, and an @import counts only ahead of every rule, so it leads
+# the first key.
+_SPECTRAL_IMPORT = (
+    "@import url('https://fonts.googleapis.com/css2?family=Spectral:wght@400;600&display=swap');"
+)
 _SLAB_GRADIENT = f"linear-gradient(158deg,{theme.SURFACE} 0%,{theme.BACKGROUND} 100%)"
 _FRAME_GOLD = "rgba(201,162,39,0.45)"  # 1px tablet frame (the GOLD token in rgba form)
 _FRAME_HALO = "rgba(201,162,39,0.12)"  # faint ring just outside the frame
@@ -135,7 +143,7 @@ _CORNER_BRACKETS = ", ".join(
 # variable (set on .ag-root-wrapper) plus a gold first-cell rail; both are painted by AG Grid's
 # hover class client-side, so they never trigger a Streamlit rerun.
 _OBSIDIAN_CSS = {
-    ".ag-root-wrapper": {
+    _SPECTRAL_IMPORT + " .ag-root-wrapper": {
         "background": _SLAB_GRADIENT,
         "border": "1px solid " + _FRAME_GOLD,
         "border-radius": "4px",
@@ -181,9 +189,9 @@ _OBSIDIAN_CSS = {
     },
     # Manuscript type (DESIGN §2): text cells take the serif body face; numeric cells carry their own
     # inline Plex Mono (set per-column below), which beats this class rule so figures stay tabular.
-    # The grid runs in an isolated iframe the parent @import can't reach, so Spectral resolves to the
-    # web-safe Georgia serif here -- the same graceful degrade as the Cinzel headers.
+    # Georgia stands in until the sheet's own Spectral import lands, and if it never does.
     ".ag-cell": {"font-family": "'Spectral', Georgia, serif"},
+    ".spark svg": {"width": f"{_SPARK_WIDTH}px"},
     ".ag-row-even": {"background-color": _ZEBRA_WASH},
     ".ag-row-hover .ag-cell:first-child": {"box-shadow": "inset 3px 0 0 " + theme.GOLD},
     ".ag-row.row-corr": {"background-color": _GLOW_WASH},
@@ -228,11 +236,13 @@ def _spark_cellrenderer(svg_col: str) -> JsCode:
     renderer returning an SVG string renders it as an *escaped* text node in AG Grid 34.
     The SVG rides in its own (hidden) row-data column so the cell's *value* stays the
     numeric signed move and the column click-sorts on it. ``components.spark_svg`` stays
-    the one source of the geometry — no sparkline is drawn in JavaScript.
+    the one source of the geometry — no sparkline is drawn in JavaScript; the skin's
+    ``.spark svg`` rule only sets the width it is stretched to.
     """
     return JsCode(
         "class SparkCellRenderer{init(p){"
         "this.eGui=document.createElement('span');"
+        "this.eGui.className='spark';"
         "this.eGui.innerHTML=(p.data[" + repr(svg_col) + "]||'')+' '+(p.valueFormatted||'');"
         "}getGui(){return this.eGui;}}"
     )

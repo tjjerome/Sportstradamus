@@ -417,6 +417,28 @@ def test_the_grid_reruns_the_page_for_a_row_click_alone_and_fits_its_width(monke
     assert drawn["gridOptions"]["autoSizeStrategy"] == {"type": "fitGridWidth"}
 
 
+def test_the_grid_spends_no_column_on_what_a_row_already_says(monkeypatch, tmp_path):
+    """A line's label names its market, so its Market cell is blank where a player's names
+    his; League, the same on every row once one sport or one league is chosen, is hidden
+    then; and the Move trace is drawn narrower than the hover card's so its column is."""
+    at = _board(monkeypatch, tmp_path, _MIXED)
+    rows = _grid_rows(at)
+    lines = rows["Market Level"].ne("player")
+    assert lines.sum() == len(_LINES) and rows.loc[lines, "Market"].eq("").all()
+    assert rows.loc[~lines, "Market"].eq("Points").all()
+    assert "hide" not in _grid_defs(at)["League"]
+    assert _grid_defs(at)["Move"]["width"] == _grid_defs(at)["Move"]["minWidth"] == 120
+    drawn = json.loads(_grids(at)[0].proto.json_args)
+    assert drawn["custom_css"][".spark svg"] == {"width": "48px"}
+    assert "this.eGui.className='spark'" in _grid_defs(at)["Move"]["cellRenderer"]
+    at.multiselect(key="board_leagues").set_value(["NBA"]).run()
+    assert _grid_defs(at)["League"]["hide"] is True
+    at.multiselect(key="board_leagues").set_value([]).run()
+    assert "hide" not in _grid_defs(at)["League"]
+    at.segmented_control(key="_sport_widget").set_value("NBA").run()
+    assert _grid_defs(at)["League"]["hide"] is True
+
+
 def test_a_closed_offer_stays_closed_while_its_row_is_still_selected(monkeypatch, tmp_path):
     """The grid keeps the row selected behind the dialog, for the add button below it; a second
     click on that row opens the offer again."""

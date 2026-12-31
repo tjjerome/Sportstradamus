@@ -112,6 +112,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A phone Board card keeps its open and add buttons at its right edge: a long strip wraps inside the card, where it used to push them onto a row of their own.
 - The Games hero leaves out a Total or Spread no book has posted, where it printed a dash over the forecast panel's own figures.
 - The Games win bar parts its sides with a gap, and the away side takes the text token's neutral where the two team colours are close (two reds read as one bar).
+- Desktop Board grid: a game line's Market cell is blank (its label already names the market), League is hidden while one sport or one league is chosen, the Move trace is drawn 48px wide in a 120px column, and the grids' text cells load Spectral inside their own frame.
 
 ## [5.0.0] - 2026-12-28
 
