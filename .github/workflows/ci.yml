@@ -52,7 +52,9 @@ jobs:
         # Audits the installed lockfile. torch comes from the PyTorch CPU index, which
         # PyPI's advisory data does not cover, so it is skipped by pip-audit itself.
         # Each ignored advisory has no fixed release and is unreachable here:
-        #   GHSA-fhjh-xqqj-cjf5 (lightgbm): needs a crafted model file; only our own load.
+        #   GHSA-fhjh-xqqj-cjf5 (lightgbm): needs a SHAP prediction on a crafted model; only
+        #     training/shap.py asks for one, on models this box trained, and
+        #     tests/golden/test_declared_dependencies.py fails if another module does.
         #   GHSA-rr9w-vmjp-9cg9 (pillow): needs ImageMath on a crafted TIFF; never called.
         run: >
           poetry run pip-audit --local
