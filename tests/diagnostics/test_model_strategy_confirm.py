@@ -1264,17 +1264,19 @@ def test_confirm_accepts_a_retrain_whose_force_update_moved_the_matrix(monkeypat
 def test_a_refit_whose_files_cannot_be_read_names_the_cause_at_each_leg(monkeypatch, capsys):
     """Each read-back leg fails closed with the same verdict as before and prints why."""
     candidate = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
-    expected = mcr._candidate_identity(candidate, _MATRIX_SHA)
 
     def unreadable(*args, **kwargs):
         raise OSError("truncated footer")
 
     monkeypatch.setattr(mcr.pd, "read_parquet", unreadable)
     monkeypatch.setattr(mcr.pd, "read_csv", unreadable)
+    monkeypatch.setattr(mcr, "_failed_gates_after", lambda lg, mkt: [])
 
     assert mcr.refit_failures("WNBA", "AST", candidate) == ["no model_stats row"]
-    assert not mcr._produced_artifacts_match("WNBA", "AST", candidate, expected)
-    assert not mcr._ship_from_model_stats("WNBA", "AST", expected)
+    monkeypatch.setattr(mcr, "_retrained_matrix_hash", lambda lg, mkt: _MATRIX_SHA)
+    assert mcr.refit_failures("WNBA", "AST", candidate) == ["artifact identity"]
+    monkeypatch.setattr(mcr, "_produced_artifacts_match", lambda *args: True)
+    assert mcr.refit_failures("WNBA", "AST", candidate) == ["model_stats identity/ship"]
     printed = capsys.readouterr().out
     for leg in ("retrained matrix hash", "produced artifacts", "ship verdict"):
         assert f"WNBA AST: {leg} not read: OSError('truncated footer')" in printed
