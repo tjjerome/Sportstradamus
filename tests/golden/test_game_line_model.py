@@ -1,5 +1,6 @@
 """Weekly releases from earlier games and one coherent law per market."""
 
+import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -66,6 +67,18 @@ def test_weekly_game_model_replays_once_with_the_preceding_fit(monkeypatch, tmp_
     assert list(history.index) == list(fixtures.game_id.iloc[:2])
     assert np.isfinite(history.log_odds).all()
     assert history.won.tolist() == games.home_score.gt(games.away_score).iloc[-3:-1].tolist()
+
+
+def test_a_league_with_no_game_model_file_says_so_and_prices_nothing(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(
+        game_line_model, "artifact_path", lambda league: tmp_path / f"{league}_absent.pkl"
+    )
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        priced = game_line_model.model_distributions(SimpleNamespace(league="NHL"), pd.DataFrame())
+
+    assert priced == ("", {})
+    assert "NHL: no game-line model file NHL_absent.pkl" in caplog.text
 
 
 def test_football_percentiles_average_over_discrete_outcomes_and_preserve_probability():
