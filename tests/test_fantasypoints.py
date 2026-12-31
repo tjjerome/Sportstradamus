@@ -783,10 +783,9 @@ def test_parse_curl_handles_no_query_string():
         "-H 'Accept: application/json'",
         name="season_summary",
         output_subdir="season_summary",
-        weekly=False,
     )
     assert spec.url == "https://data.fantasypoints.com/api/nfl/season-summary"
-    assert spec.weekly is False
+    assert spec.params == {"seasons": "{season}", "regWeeks": "{week}"}
 
 
 def test_parse_curl_rejects_non_curl_input():

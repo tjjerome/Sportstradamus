@@ -9,7 +9,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -22,7 +21,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -35,7 +33,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -48,7 +45,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Per-QB coverage split. The plain passing tool's coverage_* counts are team totals repeated on every QB row; passing-situation splits them by passer, which is what the legacy per-QB column held."
   },
   {
@@ -61,7 +57,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -74,7 +69,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -87,7 +81,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -100,7 +93,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -113,7 +105,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -126,7 +117,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -139,7 +129,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Per-coverage separation panel; supplies the Man leg of rec_yprr_vs_* (man_rec_yards / man_routes). The four zone shells come from the player_wr_coverage_matchup_cover* entries."
   },
   {
@@ -153,7 +142,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 2; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
@@ -167,7 +155,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 3; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
@@ -181,7 +168,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 4; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
@@ -195,7 +181,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 6; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
@@ -208,7 +193,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -221,7 +205,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -234,7 +217,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -247,7 +229,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -260,7 +241,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -273,7 +253,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -286,7 +265,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -299,7 +277,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -312,7 +289,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -325,7 +301,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -338,7 +313,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -351,7 +325,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -364,7 +337,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -378,7 +350,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Inside-10 snaps; legacy playerStatsInside10SnapsOffenseTotal."
   },
   {
@@ -392,7 +363,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Inside-20 snaps; legacy playerStatsInside20SnapsOffenseTotal."
   },
   {
@@ -405,7 +375,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -418,7 +387,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -431,7 +399,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -444,7 +411,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -457,7 +423,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -470,7 +435,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -483,7 +447,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -496,7 +459,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -509,7 +471,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -522,7 +483,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -535,7 +495,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -548,7 +507,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -561,7 +519,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -574,7 +531,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -587,7 +543,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -600,7 +555,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -613,7 +567,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -626,7 +579,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
@@ -639,7 +591,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucketOverall"
   },
   {
@@ -653,7 +604,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_first_down"
   },
   {
@@ -667,7 +617,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_third_down"
   },
   {
@@ -681,7 +630,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_redzone"
   },
   {
@@ -695,7 +643,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_goalline"
   },
   {
@@ -710,7 +657,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_neutral"
   },
   {
@@ -724,7 +670,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_leading"
   },
   {
@@ -738,7 +683,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_trailing"
   },
   {
@@ -751,7 +695,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "QB context splits (pressured/clean/blitz/man/zone/two-high); ps_* recipes read the __raw counts."
   },
   {
@@ -764,7 +707,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Offensive pace; pace_* recipes read the __raw counts."
   },
   {
@@ -777,7 +719,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pace forced on opponents; def_pace_* / def_plays_* recipes."
   },
   {
@@ -789,7 +730,6 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "One row per OL unit per team-week; ol_* recipes snap-weight the displayed rates."
   }
 ]

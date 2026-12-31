@@ -229,8 +229,7 @@ def build_list(source: Source):
             click.echo("(empty catalog)")
             return
         for spec in specs:
-            cadence = "weekly" if spec.weekly else "season"
-            click.echo(f"{spec.name:30s} {cadence:7s} {spec.url}")
+            click.echo(f"{spec.name:30s} {spec.url}")
 
     return list_endpoints
 

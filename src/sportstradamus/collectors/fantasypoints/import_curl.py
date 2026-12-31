@@ -42,11 +42,6 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     "with --replace it defaults to the existing entry's value.",
 )
 @click.option(
-    "--weekly/--season-long",
-    default=True,
-    help="The cadence recorded on the entry and shown by list. run fetches both kinds alike.",
-)
-@click.option(
     "--replace",
     is_flag=True,
     help="Overwrite an existing entry of this name instead of erroring. "
@@ -60,7 +55,7 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     default=None,
     help="Catalog to write (default: bundled config); created when absent.",
 )
-def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -> None:
+def import_curl(curl_file, name, output_subdir, replace, catalog_path) -> None:
     """Register a new endpoint from a DevTools-copied curl command.
 
     With --replace, overwrite an existing catalog entry instead of
@@ -80,12 +75,7 @@ def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -
         raise click.ClickException("--output-subdir is required when registering a new entry.")
     effective_subdir = output_subdir or existing[existing_by_name[name]].output_subdir
     try:
-        spec = parse_curl_to_spec(
-            curl_file.read_text(),
-            name=name,
-            output_subdir=effective_subdir,
-            weekly=weekly,
-        )
+        spec = parse_curl_to_spec(curl_file.read_text(), name=name, output_subdir=effective_subdir)
     except ValueError as exc:
         raise click.ClickException(f"{curl_file}: {exc}") from exc
     if name in existing_by_name:
@@ -98,13 +88,7 @@ def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -
     click.echo(f"{verb} {spec.name} -> {spec.url}")
 
 
-def parse_curl_to_spec(
-    curl_text: str,
-    *,
-    name: str,
-    output_subdir: str,
-    weekly: bool = True,
-) -> EndpointSpec:
+def parse_curl_to_spec(curl_text: str, *, name: str, output_subdir: str) -> EndpointSpec:
     """Parse a ``curl '...' ...`` invocation into an :class:`EndpointSpec`.
 
     Accepts the format produced by Chromium / Firefox DevTools' "Copy as
@@ -117,7 +101,6 @@ def parse_curl_to_spec(
         curl_text: Raw text of the curl command.
         name: Catalog name to register.
         output_subdir: Relative output path, without extension.
-        weekly: Whether this endpoint refreshes weekly.
 
     Returns:
         A new :class:`EndpointSpec` ready to append to the catalog.
@@ -144,5 +127,4 @@ def parse_curl_to_spec(
         params=params,
         extra_headers=filtered_headers or None,
         output_subdir=output_subdir,
-        weekly=weekly,
     )

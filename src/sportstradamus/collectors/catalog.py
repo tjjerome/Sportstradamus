@@ -33,7 +33,6 @@ class EndpointSpec:
     params: dict[str, str] | None = None
     extra_headers: dict[str, str] | None = None
     response_format: ResponseFormat = "json"
-    weekly: bool = True
     notes: str = ""
 
     def render_params(self, **context: object) -> dict[str, str]:

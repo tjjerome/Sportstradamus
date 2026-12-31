@@ -130,10 +130,6 @@ either way. Keep every *other* captured filter: `mode=offense|defense`,
 `positions=`, and any situational slice (`down=3`, `ydsToScoreMax=10`,
 `scoreDiffMin=7`) are what define the entry.
 
-`--season-long` at `import-curl` time (or `"weekly": false` in the catalog
-entry) only records the cadence that `fetch fp list` shows: `run`, `backfill`
-and `season` fetch a season-long entry each week like any other.
-
 #### Patching an existing entry (`--replace`)
 
 When a tool gains a filter, re-capture it and overlay the new request

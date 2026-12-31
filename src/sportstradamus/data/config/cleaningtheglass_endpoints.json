@@ -8,7 +8,6 @@
       "seasontype": "regseason"
     },
     "response_format": "html",
-    "weekly": true,
     "notes": "Offensive overview, shooting, foul drawing and defense/rebounding tabs; one row per player."
   },
   {
@@ -20,7 +19,6 @@
       "seasontype": "regseason"
     },
     "response_format": "html",
-    "weekly": true,
     "notes": "On/off tabs; several rows per player-team, told apart by position."
   }
 ]
