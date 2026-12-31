@@ -217,7 +217,7 @@ def _starfield_background() -> str:
 _APP_CSS_TEMPLATE = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:ital,wght@1,600&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
-.celestial-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:10.5px;
+.celestial-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:11px;
   letter-spacing:.26em;text-transform:uppercase;color:#C9A227}
 .shot{flex:0 0 auto;width:44px;height:44px;border-radius:50%;object-fit:cover;background:#2A2E37;
   color:#8A91A0;display:inline-flex;align-items:center;justify-content:center;font-weight:600;
@@ -249,7 +249,7 @@ _APP_CSS_TEMPLATE = """
   background:linear-gradient(158deg,#1A1D24 0%,#0E1117 100%);
   box-shadow:inset 0 0 14px rgba(201,162,39,.05), inset 0 1px 0 rgba(255,255,255,.03)}
 .stat-strip .stat[title]{cursor:help}
-.stat-strip .stat-label{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;
+.stat-strip .stat-label{font-family:'Cinzel',serif;font-size:11px;letter-spacing:.14em;
   text-transform:uppercase;color:#8A91A0}
 .stat-strip .stat-value{font-family:'IBM Plex Mono',monospace;font-size:24px;font-weight:600;
   line-height:1.15;color:#E6E9EF}
@@ -285,7 +285,7 @@ _APP_CSS_TEMPLATE = """
 .tonight-card .tc-main{flex:1;min-width:0}
 .tonight-card .tc-side{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:6px}
-.tc-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:10px;letter-spacing:.2em;
+.tc-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:11px;letter-spacing:.2em;
   text-transform:uppercase;color:#8A91A0}
 /* A game tipping off soon turns its kicker red as a "time running out" cue. */
 .tc-kicker.tc-urgent{color:__RED_TEXT__}
@@ -361,7 +361,7 @@ _APP_CSS_TEMPLATE = """
   font-size:13px}
 .detail-row .num{font-family:'IBM Plex Mono',monospace;text-align:right;white-space:nowrap}
 .detail-row .dim{color:#8A91A0}
-.detail-row .stat-name{font-family:'Cinzel',serif;font-size:10.5px;letter-spacing:.1em;
+.detail-row .stat-name{font-family:'Cinzel',serif;font-size:11px;letter-spacing:.1em;
   text-transform:uppercase;color:#8A91A0}
 .detail-row svg{display:block}
 .stat-row{grid-template-columns:1fr 64px 110px 78px}
@@ -382,7 +382,7 @@ _APP_CSS_TEMPLATE = """
 .oc-head .shot{margin:0}
 .oc-title{font-size:15px;font-weight:700;line-height:1.2;color:#E6E9EF}
 .oc-sub{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;color:#E6E9EF;margin-top:2px}
-.oc-alt{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;
+.oc-alt{font-family:'Cinzel',serif;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
   color:#8A91A0;margin-left:6px}
 .oc-price{display:inline-flex;align-items:center;gap:6px;color:#8A91A0}
 .oc-price b{color:#E6E9EF;font-weight:600}
@@ -487,7 +487,7 @@ input[data-testid="stNumberInputField"]{font-family:'IBM Plex Mono',monospace}
 @media (max-width: __MOBILE_MAX__px){
   .page-hero{padding:10px 12px 3px}
   .page-hero .hero-kicker{font-size:13px;letter-spacing:.2em}
-  .celestial-kicker{font-size:9.5px;letter-spacing:.2em}
+  .celestial-kicker{letter-spacing:.2em}
   .game-hero-glyph{width:44px;height:44px;margin:0}
   .tonight-card{gap:8px;padding:12px 14px}
   .tonight-card .tc-side{flex:0 0 44px}

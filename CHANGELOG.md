@@ -91,6 +91,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The offer dialog's line slider draws the app line, its knob and label, the projection mark and the boost notch in the text token; they were pure white.
 - The star map's four colours of its own are theme tokens: a slip star's caption is the text token (was `#C7CEDA`), a lens star the fit did not price is `GRAY_SECONDARY` (was `#5f6b80`), and the two team tags are the diverging ramp's light warm and cool steps (were `#e2909b` and `#8ea6c9`).
 - Streamlit's Deploy button and its other developer options (rerun, clear cache) no longer show: `.streamlit/config.toml` sets `[client] toolbarMode = "viewer"`. They showed on localhost only.
+- Every Cinzel label in the theme and the custom components is at least 11px: kickers, stat-strip and kicker-stat labels, the Tonight card kicker, the offer dialog's stat names, the phone card's alt tag, the astrolabe's labels and the line slider's side marks ran from 9 to 10.5px.
 
 ## [5.0.0] - 2026-12-28
 

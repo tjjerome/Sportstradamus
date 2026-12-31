@@ -136,6 +136,28 @@ def test_stylesheets_and_component_pages_name_only_the_sanctioned_faces() -> Non
         assert loaded <= _SANCTIONED_FACES, f"{name}: {sorted(loaded)}"
 
 
+# The smallest a Cinzel label is set: small caps on wide tracking stop reading under it.
+_CINZEL_FLOOR_PX = 11
+
+
+def test_no_cinzel_label_is_set_under_eleven_pixels() -> None:
+    """Kickers, stat labels and the components' dial labels ran from 9 to 10.5px. A selector
+    set in Cinzel holds the floor in every rule that sizes it, the phone block's included."""
+    from sportstradamus.dashboard.components import hero
+
+    sizes = r"font-size\s*:\s*([\d.]+)px"
+    for name, css in _stylesheets().items():
+        rules = list(_css_rules(css))
+        cinzel = {selector for _, selector, body in rules if "Cinzel" in body}
+        for _, selector, body in rules:
+            if selector in cinzel:
+                for size in re.findall(sizes, body):
+                    assert float(size) >= _CINZEL_FLOOR_PX, f"{name}: {selector} at {size}px"
+    label = hero.kicker_stat("Total", "231.6").split("</div>")[0]
+    assert "Cinzel" in label
+    assert [float(size) for size in re.findall(sizes, label)] == [_CINZEL_FLOOR_PX]
+
+
 def test_design_md_present_with_rules() -> None:
     text = (_REPO / "DESIGN.md").read_text(encoding="utf-8")
     for needle in ("Design tokens (FIXED", "## 6. NEVER", "FIXED vs FLEXIBLE"):

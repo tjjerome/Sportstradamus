@@ -130,7 +130,7 @@ def desk_only_notice() -> None:
 def kicker_stat(label: str, value: str) -> str:
     """One Cinzel-kicker stat span: a small-caps label over its Plex Mono value."""
     return (
-        f"<span><div style=\"font-family:'Cinzel',serif;font-size:9px;"
+        f"<span><div style=\"font-family:'Cinzel',serif;font-size:11px;"
         f'letter-spacing:.14em;text-transform:uppercase;color:{GRAY}">{label}</div>'
         f"<div style=\"font-family:'IBM Plex Mono',monospace;font-size:16px;"
         f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
