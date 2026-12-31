@@ -11,21 +11,33 @@ gives way by itself the night a league's engine serves or its app's lines are pr
 from __future__ import annotations
 
 import html
+import math
 
 import pandas as pd
 import streamlit as st
+from plotly.colors import hex_to_rgb
 
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.hero import kicker_stat
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.narrative import game_mask
-from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GRAY_SECONDARY, team_colors
+from sportstradamus.dashboard.theme import (
+    BORDER,
+    GOLD,
+    GRAY,
+    GRAY_SECONDARY,
+    TEXT,
+    team_colors,
+)
 from sportstradamus.helpers.io import SIM_GAME_KEYS
 
 # What a league's first segment is called where it is not a half.
 _FIRST_SEGMENT = {"NHL": "First period", "MLB": "First inning"}
 # A tie chance under this prints as 0 %, so it is left out: a full game seldom ends level.
 _TIE_SHOWN = 0.005
+# Two team primaries closer than this in RGB read as one colour side by side: Atlanta's and
+# Chicago's reds are 45 apart, Boston's and Milwaukee's greens 56.
+_CLOSE_COLORS = 60
 
 
 def render_game_lines(
@@ -110,23 +122,28 @@ def _side_html(code: str, score, *, align: str) -> str:
 
 
 def _win_bar_html(league, home, away, home_win, tie) -> str:
-    """Away, tie and home chances as one bar, each side in its team's colour."""
+    """Away, tie and home chances as a bar of parted sides, each in its team's colour.
+
+    Where the two teams' colours are close the away side takes the text token's neutral, so
+    two reds do not read as one bar.
+    """
     away_color, home_color = team_colors(league, away)[0], team_colors(league, home)[0]
-    if away_color == home_color:
-        home_color = team_colors(league, home)[1]
+    if math.dist(hex_to_rgb(away_color), hex_to_rgb(home_color)) < _CLOSE_COLORS:
+        away_color = TEXT
     tie = tie if pd.notna(tie) and tie >= _TIE_SHOWN else 0.0
     away_win = 1 - home_win - tie
     mono = "font-family:'IBM Plex Mono',monospace;font-size:12px"
     tie_label = f'<span style="color:{GRAY}">Tie {tie:.0%}</span>' if tie else ""
+    sides = "".join(
+        f'<div style="flex:{share:.3f};background:{color}"></div>'
+        for share, color in ((away_win, away_color), (tie, GRAY_SECONDARY), (home_win, home_color))
+        if share
+    )
     return (
         f'<div style="display:flex;justify-content:space-between;{mono};margin-top:10px">'
         f"<span>{html.escape(away)} {away_win:.0%}</span>{tie_label}"
         f"<span>{html.escape(home)} {home_win:.0%}</span></div>"
-        f'<div style="display:flex;height:6px;border-radius:2px;overflow:hidden;'
-        f'background:{BORDER};margin-top:4px">'
-        f'<div style="width:{away_win:.1%};background:{away_color}"></div>'
-        f'<div style="width:{tie:.1%};background:{GRAY_SECONDARY}"></div>'
-        f'<div style="width:{home_win:.1%};background:{home_color}"></div></div>'
+        f'<div style="display:flex;gap:4px;height:6px;margin-top:4px">{sides}</div>'
     )
 
 

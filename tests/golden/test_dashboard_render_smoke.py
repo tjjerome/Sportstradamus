@@ -996,6 +996,19 @@ def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tm
     assert any("First half" in m.value and "19.9" in m.value for m in at.markdown)
     # The hero's glyph has no other text: its name is all a screen reader gets.
     assert any('role="img" aria-label="Coinflip: ' in m.value for m in at.markdown)
+    # The hero reads the books' total and spread, and says nothing of either where no book
+    # has posted one: a dash there sat over the forecast's own total and spread.
+    hero = next(m.value for m in at.markdown if 'class="game-hero-glyph"' in m.value)
+    assert [">Total<" in hero, "228.5" in hero, ">Spread<" in hero, "NYK -4.0" in hero] == [
+        True
+    ] * 4
+    pd.read_parquet(context).assign(game_total=float("nan"), spread=float("nan")).to_parquet(
+        context
+    )
+    st.cache_data.clear()
+    at.run()
+    hero = next(m.value for m in at.markdown if 'class="game-hero-glyph"' in m.value)
+    assert ">Total<" not in hero and ">Spread<" not in hero and "—" not in hero
 
 
 def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):

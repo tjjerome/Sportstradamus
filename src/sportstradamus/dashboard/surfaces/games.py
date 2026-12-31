@@ -11,7 +11,6 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.assets import ambient_css, constellation_credit
-from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
@@ -129,7 +128,7 @@ def _render_hero(
     home: str,
     away: str,
 ) -> None:
-    """Nebula game hero: matchup, shape glyph, prophecy subline, Total/Spread/Shape.
+    """Nebula game hero: matchup, shape glyph, prophecy subline, and the books' Total and Spread.
 
     ``strip`` is the game's :func:`narrative.context_strip` read; the hero is blank on a
     game with no context row (an unknown game). The matchup line speaks full team names (:func:`theme.team_name`, abbrev
@@ -138,13 +137,15 @@ def _render_hero(
     """
     if not strip:
         return
-    fav, spread = strip["fav_team"], strip["spread"]
-    if pd.isna(spread):
-        spread_text = "—"
-    elif fav and spread > 0:
-        spread_text = f"{fav} -{spread:.1f}"
-    else:
-        spread_text = "Even"
+    fav, spread, total = strip["fav_team"], strip["spread"], strip["game_total"]
+    # A figure no book has posted is left out: a dash here sat over the forecast panel's own.
+    stats = "" if pd.isna(total) else kicker_stat("Total", f"{total:.1f}")
+    if pd.notna(spread):
+        stats += kicker_stat("Spread", f"{fav} -{spread:.1f}" if fav and spread > 0 else "Even")
+    if stats:
+        stats = (
+            f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div>'
+        )
     headline = game_headline(
         stories, parlays, league=league, game=game, date=date, platform=platform
     )
@@ -157,12 +158,6 @@ def _render_hero(
         if headline
         else ""
     )
-    stats = "".join(
-        (
-            kicker_stat("Total", number_text(strip["game_total"], ".1f")),
-            kicker_stat("Spread", spread_text),
-        )
-    )
     st.markdown(
         f'<div style="overflow:hidden;border:1px solid {BORDER};border-radius:4px;'
         f'padding:16px 18px;background:{_HERO_BG}">'
@@ -174,8 +169,7 @@ def _render_hero(
         f"{html.escape(team_name(league, home))}</div>"
         f"{subline}</div>"
         f'<div class="game-hero-glyph" title="{shape_title}" role="img" '
-        f'aria-label="{shape_title}">{glyph}</div></div>'
-        f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div></div>',
+        f'aria-label="{shape_title}">{glyph}</div></div>{stats}</div>',
         unsafe_allow_html=True,
     )
 

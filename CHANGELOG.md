@@ -110,6 +110,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A note that lived in a hover title alone opens on a tap or a Tab too: a hinted section heading, a titled stat, the empty-state eclipse, a chart's seal and its legend glyphs take focus and print the title under themselves while they hold it.
 - Margins, paddings and gaps in the theme stylesheet, the page chrome and the four custom components sit on the 4 / 8 / 12 / 16 / 24 scale: each off-scale value moved to the nearest step, a tie to the smaller, except a button's padding, which took the larger.
 - A phone Board card keeps its open and add buttons at its right edge: a long strip wraps inside the card, where it used to push them onto a row of their own.
+- The Games hero leaves out a Total or Spread no book has posted, where it printed a dash over the forecast panel's own figures.
+- The Games win bar parts its sides with a gap, and the away side takes the text token's neutral where the two team colours are close (two reds read as one bar).
 
 ## [5.0.0] - 2026-12-28
 
