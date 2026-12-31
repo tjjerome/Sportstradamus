@@ -6,11 +6,14 @@ circular import a luckier import order hides) fails the job and no in-process te
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 # A fresh interpreter per module costs 2-8 s each.
 pytestmark = pytest.mark.slow
+
+_DASHBOARD = Path("src/sportstradamus/dashboard/app.py").resolve()
 
 
 @pytest.mark.parametrize(
@@ -39,16 +42,23 @@ def test_a_jobs_module_imports_on_its_own(module):
 
 # torch and the training command cost a serving process about 2.5 s of import and train nothing.
 @pytest.mark.parametrize(
-    "module",
-    ["sportstradamus.prediction.cli", "sportstradamus.nightly", "sportstradamus.dashboard.app"],
+    "load",
+    [
+        "import sportstradamus.prediction.cli",
+        "import sportstradamus.nightly",
+        # Run as Streamlit serves it: 1.69 refuses a page that a bare import builds.
+        "from streamlit.testing.v1 import AppTest;"
+        f" AppTest.from_file(r'{_DASHBOARD}', default_timeout=30).run()",
+    ],
+    ids=["prediction", "nightly", "dashboard"],
 )
-def test_a_module_that_never_trains_loads_neither_torch_nor_the_training_command(module):
+def test_a_process_that_never_trains_loads_neither_torch_nor_the_training_command(load):
     training_stack = {"torch", "lightgbmlss", "sportstradamus.training.cli"}
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            f"import sys, {module}; print(sorted({training_stack} & set(sys.modules)))",
+            f"import sys; {load}; print(sorted({training_stack} & set(sys.modules)))",
         ],
         capture_output=True,
         text=True,
