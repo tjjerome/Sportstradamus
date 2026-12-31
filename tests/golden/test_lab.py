@@ -185,6 +185,19 @@ def test_lifecycle_funnel_stage_values_in_order_monotonic_case():
     ]
 
 
+def test_the_funnel_and_the_pair_matrix_keep_no_title_band(subtests):
+    """Neither chart has a title, and each kept plotly's room for one above it and under it."""
+    figures = {
+        "funnel": lifecycle_funnel(trained=40, g1_pass=30, all_gates=10, graduated=5),
+        "pair matrix": corr_heatmap(_SUMMARY, "NBA", "same_team"),
+    }
+    for name, fig in figures.items():
+        with subtests.test(name):
+            assert (fig.layout.margin.t, fig.layout.margin.b) == (16, 16)
+    # The funnel's stages keep their height: the figure lost the bands alone.
+    assert figures["funnel"].layout.height == 4 * 36 + 2 * 16
+
+
 _META = pd.DataFrame(
     [
         {

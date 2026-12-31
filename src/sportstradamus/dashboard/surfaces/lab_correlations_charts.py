@@ -10,6 +10,13 @@ from sportstradamus.helpers import market_display_name
 # are too thin to trust — masked out of the heatmap rather than shown.
 MIN_PAIR_OBSERVATIONS = 3
 
+# Sizes (px): a market's row, the least the figure takes, and its top and bottom margins. The
+# matrix has no title, so plotly's default room for one stood empty; under it the axis grows the
+# margin to fit its own labels.
+_ROW_PX = 40
+_MIN_PX = 320
+_MARGIN_PX = 16
+
 # theme.DIVERGING_COLORS is light-centred (cream at rho ~ 0) for white backgrounds; on the
 # app's dark surface a full grid of near-zero cells reads as a jarring bright block. Re-anchor
 # the ramp's neutral at the page background so rho ~ 0 blends into the dark theme and only real
@@ -62,6 +69,7 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
     fig.update_layout(
         xaxis={"title": "Market", "tickvals": list(pivot.columns), "ticktext": column_labels},
         yaxis={"title": "Market", "tickvals": list(pivot.index), "ticktext": row_labels},
-        height=max(400, len(column_labels) * 40),
+        height=max(_MIN_PX, len(column_labels) * _ROW_PX),
+        margin={"t": _MARGIN_PX, "b": _MARGIN_PX},
     )
     return fig
