@@ -259,6 +259,7 @@ tail scorecard: never a gate, and nothing in it demotes or withholds a cell.
 `sportstradamus admin realized-replay` reads offline recommended legs against the live record's
 recommended even-pick legs, per cell and league (`data/training/realized_replay.parquet`;
 `gap = read − hit`, the sign of `live_gap_per_cell.parquet`; `gap_delta` = offline gap − live gap).
+A `--league` run replaces its own leagues' rows in the parquet and keeps the rest.
 
 Its `posted` scope is the one the tolerance reads. Each dump row is priced at the Underdog and
 Sleeper rungs the archive ladder held for it, by the dump's own pickle (`--models-dir`); only the

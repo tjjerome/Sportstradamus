@@ -4,7 +4,8 @@ Usage: sportstradamus admin realized-replay [OPTIONS]
   read it against live.
 
 Options:
-  --league TEXT                Replay only these leagues (repeatable).
+  --league TEXT                Replay only these leagues (repeatable); the
+                               parquet keeps the other leagues' rows.
   --test-sets-dir PATH         Directory of {LEAGUE}_{market}.csv dumps
                                (default: the package's data/test_sets).
   --models-dir DIRECTORY       The dumps' own pickles, which price the posted
