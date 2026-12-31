@@ -410,6 +410,19 @@ def test_edge_captured_reads_hit_model_and_book_on_the_legs_a_book_priced(monkey
     assert over["Edge captured"] == pytest.approx((0.25 - 0.575) / (0.6425 - 0.575))
 
 
+def test_edge_captured_header_says_which_legs_it_reads(monkeypatch, tmp_path):
+    """The header's tip gave a formula over Hit, Model and Book, which the columns beside it
+    stopped reproducing once the number read the priced legs alone."""
+    at = _receipts_page(monkeypatch, tmp_path)
+    grid = next(
+        c for c in at.get("component_instance") if c.proto.id.endswith("receipts_by_side_grid")
+    )
+    columns = json.loads(grid.proto.json_args)["gridOptions"]["columnDefs"]
+    tip = next(c["headerTooltip"] for c in columns if c["headerName"] == "Edge captured")
+    assert "legs a sportsbook priced" in tip
+    assert "(Hit" not in tip
+
+
 def _recommended_stats(history: pd.DataFrame = HISTORY) -> pd.DataFrame:
     offers = settled_offers(history)
     return by_split(offers[offers["Recommended"]])

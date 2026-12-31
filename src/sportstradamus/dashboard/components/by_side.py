@@ -30,8 +30,8 @@ _SIDE_ORDER = ["Over", "Under"]
 # −60 at a half-point floor).
 _EDGE_CLAIM_MIN = 0.02
 _EDGE_CAPTURED_HELP = (
-    "The share of the model's claimed edge over the book that realized: (Hit − Book) / "
-    "(Model − Book). 1 = the claim was right, 0 = the book was right."
+    "The share of the model's claimed edge over the book that came true, counted on the legs a "
+    "sportsbook priced: 1 means the claim was right, 0 means the book was."
 )
 
 
