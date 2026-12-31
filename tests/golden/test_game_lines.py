@@ -163,6 +163,8 @@ def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():
     assert "Books:" not in first.value
     assert not at.caption
     assert not at.button
+    # The panel's key is the class the theme paints an opaque ground on.
+    assert [b.proto.id.rsplit("-", 1)[1] for b in at.get("flex_container")] == ["game_forecast_sim"]
 
 
 def _win_bar(card: str) -> list[tuple[str, str]]:

@@ -71,10 +71,10 @@ def render_game_lines(
         else pd.DataFrame()
     )
     if not fitted.empty:
-        for _, forecast in fitted.iterrows():
-            _render_simulated(forecast, fitted=True)
+        for n, (_, forecast) in enumerate(fitted.iterrows()):
+            _render_simulated(forecast, f"game_forecast_{n}", fitted=True)
     elif not simulated.empty:
-        _render_simulated(simulated.iloc[0])
+        _render_simulated(simulated.iloc[0], "game_forecast_sim")
     has_market = "Game Market" in lines and lines["Game Market"].notna().any()
     has_forecast = not fitted.empty and fitted["Sim Available"].any()
     if simulated.empty and not has_forecast and (not fitted.empty or has_market):
@@ -91,12 +91,13 @@ def render_game_lines(
     coming_scar("Game lines", LINES_LANE, facts)
 
 
-def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:
+def _render_simulated(sim: pd.Series, key: str, *, fitted: bool = False) -> None:
     """One game's snapshot row as a card: the full game, then its first segment.
 
     Each window reads as a scoreboard (the mean scores, the books' team totals beside the
     full game's where one quotes them), a win-chance bar, and the even-money total and the
-    home team's spread at the mean margin.
+    home team's spread at the mean margin. ``key`` starts ``game_forecast``, the class the
+    theme gives an opaque ground: the starfield is never behind a stat grid (DESIGN §3).
     """
     first = _FIRST_SEGMENT.get(sim["League"], "First half")
     book = ""
@@ -104,7 +105,7 @@ def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:
         book = f"Books: {sim['Away']} {sim['Book Away']:.1f} · {sim['Home']} {sim['Book Home']:.1f}"
     windows = (("Game", "", book), (first, "First ", ""), ("First five innings", "F5 ", ""))
     heading = sim.get("Forecast Source", "Game forecasts") if fitted else "Simulated lines"
-    with st.container(border=True):
+    with st.container(border=True, key=key):
         st.html(f'<div class="celestial-kicker">◈ {heading}</div>')
         for label, segment, quoted in windows:
             card = _window_html(sim, label, segment, quoted)
