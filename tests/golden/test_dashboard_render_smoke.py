@@ -1269,6 +1269,16 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     *players, line = at.session_state["slip_legs"]
     assert [leg["player"] for leg in players] == ["J. Brunson", "K. Towns"]
     assert (line["game_option_id"], line["line"]) == ("under-221.5", 221.5)
+    # Over legs the slip holds, a load would replace them: the first press only arms it.
+    at.session_state["slip_legs"] = [line]
+    at.run()
+    at.button(key="cascade_load").click().run()
+    assert at.session_state["slip_legs"] == [line]
+    assert at.button(key="cascade_load").label == "Press again to replace your slip"
+    at.button(key="cascade_load").click().run()
+    assert not at.exception
+    assert len(at.session_state["slip_legs"]) == 3
+    assert at.button(key="cascade_load").label == "Load into constellation"
 
 
 @pytest.mark.slow

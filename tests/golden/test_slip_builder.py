@@ -503,6 +503,19 @@ def test_refused_pair_blocks_the_lock(monkeypatch, tmp_path):
     assert at.button(key="slip_dock_lock").disabled
 
 
+def test_the_slip_says_when_it_is_a_locked_one_reopened():
+    """Locking a reopened slip replaces it, and nothing on the slip said it was one."""
+    notice = "Editing a locked slip · locking replaces it"
+    at = _dock_test(
+        [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")],
+        open_sheet=True,
+    )
+    assert notice not in [caption.value for caption in at.caption]
+    at.session_state["edit_slip_id"] = "s1"
+    at.run()
+    assert notice in [caption.value for caption in at.caption]
+
+
 def test_the_dock_toggle_says_what_its_press_does():
     """In its hover title and, for a screen reader, in its label: the chevron is its icon."""
     at = _dock_test([_dk_leg("Jalen Brunson", "PTS", "NYK")])
@@ -803,10 +816,37 @@ def test_reopening_a_slip_says_how_many_legs_left_the_board(monkeypatch, tmp_pat
     at = _shelf(monkeypatch, tmp_path, slips, board)
     dropped = "Dropped 1 of 2 legs no longer on the board"
     for slip_id, said in (("s1", [dropped]), ("s2", [])):
+        at.session_state[LEGS] = []
+        at.run()
         at.button(key=f"shelf_edit_{slip_id}").click().run()
         assert not at.exception
         assert [leg["player"] for leg in at.session_state[LEGS]] == ["Jalen Brunson"]
         assert [toast.value for toast in at.toast] == said
+
+
+def test_reopening_a_slip_over_legs_not_yet_locked_takes_a_second_press(monkeypatch, tmp_path):
+    """Edit replaces the builder's legs, which it once did without a word. Over an empty
+    builder one press reopens the slip; over legs the first only arms, as the shelf's Delete
+    does."""
+    game = ("NYK/SAS", "NYK")
+    board = _pool_df(
+        _offer("Jalen Brunson", "PTS", "Over", 25.5, *game, "Underdog", 0.96),
+        _offer("Josh Hart", "AST", "Over", 4.5, *game, "Underdog", 0.9),
+    )
+    brunson, hart = (build_leg(row) for row in board.to_dict("records"))
+    monkeypatch.setattr(st, "switch_page", lambda _page: st.rerun())
+    at = _shelf(monkeypatch, tmp_path, [_slip("s1", legs=[brunson])], board)
+
+    def press(key: str) -> tuple[list[str], str | None]:
+        at.button(key=key).click().run()
+        assert not at.exception
+        return [leg["player"] for leg in at.session_state[LEGS]], at.session_state["edit_slip_id"]
+
+    at.session_state[LEGS] = [hart]
+    at.run()
+    assert press("shelf_edit_s1") == (["Josh Hart"], None)
+    assert at.button(key="shelf_confirm_edit_s1").label == "Press again to replace your slip"
+    assert press("shelf_confirm_edit_s1") == (["Jalen Brunson"], "s1")
 
 
 def test_a_shelf_slip_is_deleted_on_the_second_press_of_its_own_button(monkeypatch, tmp_path):

@@ -48,6 +48,7 @@ from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import (
     BANKROLL,
+    EDIT_ID,
     LEGS,
     PLATFORM,
     add_leg,
@@ -481,6 +482,8 @@ def render_lock_in(
     score: SlipScore, headline: str, shrink: float, key_prefix: str, *, can_lock: bool
 ) -> None:
     """Render the same lock and clear controls on both desktop and mobile."""
+    if st.session_state[EDIT_ID]:
+        st.caption("Editing a locked slip · locking replaces it")
     lock_col, clear_col = st.columns(2)
     if lock_col.button(
         "Lock it in!", key=f"{key_prefix}_lock", type="primary", disabled=not can_lock

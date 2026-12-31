@@ -36,8 +36,14 @@ BANKROLL = "slip_bankroll"
 # The number widget hands back a float; the bankroll is cut to the cent as it comes in.
 _CENT = Decimal("0.01")
 EDIT_ID = "edit_slip_id"
-# The locked slip whose next press of the shelf's Delete removes it.
-DELETE_ARMED = "shelf_delete_armed"
+# The press waiting on its second, as "<what> <which>" ("delete <slip id>", "edit <slip id>",
+# "load <story> <preset>"): one that deletes a locked slip, or replaces legs the builder holds
+# unlocked, only arms on its first.
+_ARMED = "slip_press_armed"
+# The replacing press that went through, for the run after it to carry out.
+_CONFIRMED = "slip_press_confirmed"
+# An armed Edit's and Load's label; an armed button shows its words.
+REPLACE_ARMED_LABEL = "Press again to replace your slip"
 _NOTICE = "slip_notice"
 # The app every page opens on (owner, 12-24): its button leads the platform toggle.
 DEFAULT_PLATFORM = "Underdog"
@@ -152,14 +158,50 @@ def _legs_from_records(
     return legs
 
 
-def disarm_delete() -> None:
-    """Stand down an armed Delete on the shelf, so its next press only arms it again."""
-    st.session_state.pop(DELETE_ARMED, None)
+def disarm() -> None:
+    """Stand down an armed press, so its next one only arms it again."""
+    st.session_state.pop(_ARMED, None)
+
+
+def armed(action: str) -> bool:
+    return st.session_state.get(_ARMED) == action
+
+
+def press_twice(action: str) -> bool:
+    """Whether this press of ``action`` acts: the first arms it and the next one acts.
+
+    Armed by what it does and to which slip: a deleted slip's place is taken by the next
+    one's button, which a double click would otherwise press.
+    """
+    if armed(action):
+        disarm()
+        return True
+    st.session_state[_ARMED] = action
+    return False
+
+
+def press_to_replace(action: str) -> None:
+    """``on_click`` of a button that replaces the active slip's legs.
+
+    Over an empty slip the press goes through; over legs it takes a second. The run that
+    follows carries it out where ``replace_confirmed`` says so: a callback cannot change
+    the page.
+    """
+    if not st.session_state[LEGS] or press_twice(action):
+        st.session_state[_CONFIRMED] = action
+
+
+def replace_confirmed(action: str) -> bool:
+    """Whether the press before this run was ``action`` going through; read once."""
+    if st.session_state.get(_CONFIRMED) != action:
+        return False
+    del st.session_state[_CONFIRMED]
+    return True
 
 
 def _slip_changed() -> None:
     clear_quotes()
-    disarm_delete()
+    disarm()
 
 
 def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:

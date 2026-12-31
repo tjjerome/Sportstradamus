@@ -28,8 +28,12 @@ from sportstradamus.dashboard.components.slip_state import (
     EDIT_ID,
     LEGS,
     PLATFORM,
+    REPLACE_ARMED_LABEL,
+    armed,
     load_story,
     platform_toggle,
+    press_to_replace,
+    replace_confirmed,
 )
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -246,8 +250,17 @@ def _render_story(
         label_visibility="collapsed",
     )
     preset = rows.loc[rows["objective"] == objective].iloc[0]
-    # Loading replaces the slip; choosing a script alone leaves it untouched.
-    if st.button("Load into constellation", key="cascade_load", type="primary"):
+    # Loading replaces the slip, so over legs it takes a second press; choosing a script alone
+    # leaves the slip untouched.
+    load = f"load {story_id} {objective}"
+    st.button(
+        REPLACE_ARMED_LABEL if armed(load) else "Load into constellation",
+        key="cascade_load",
+        type="primary",
+        on_click=press_to_replace,
+        args=(load,),
+    )
+    if replace_confirmed(load):
         load_story(preset["legs"], platform, offers)
         st.rerun()
 

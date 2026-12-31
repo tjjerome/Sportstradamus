@@ -114,6 +114,11 @@ pair adjustment, and an estimate flag. Confirm the in-app schedule to override e
 The Board hides locked player stats across platforms, sides and alternate lines, and Games does
 by default. Another stat for the same player is available on another entry.
 
+The shelf's Edit and a game script's Load replace the builder's legs, so over legs not yet
+locked each takes a second press ("Press again to replace your slip"), as the shelf's Delete
+always does; a change to the slip stands an armed press down. A reopened slip says so beside
+its lock ("Editing a locked slip · locking replaces it").
+
 The shelf's **Float slips** toggle shows a button per app holding locked slips. A tap floats that
 app's slips over whatever app is in front, in the phone's picture-in-picture window, for copying
 them in: entry type and stake, then each leg's last name, market and side, with its line only off
