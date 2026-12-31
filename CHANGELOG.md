@@ -60,6 +60,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Removed
 - The simulation's readers for weekly tables older than football's layout 4 and basketball's 6, for a table with no layout stamp, and for a stored game from before score windows; both boxes hold the current layouts.
+### Fixed
+- The short-line drop on yards markets exempts only a real "A vs. B" matchup, not any name with "vs" and one more character.
 
 ## [5.0.0] - 2026-12-28
 

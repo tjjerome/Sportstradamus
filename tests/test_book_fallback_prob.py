@@ -95,10 +95,10 @@ def _quote_rows(player="Test Player", book="fanduel", under=_BOOK_UNDER, line=_L
     return {player: [ArchivedBookQuote(book, ev, under, line, _TS)]}
 
 
-def _patch_cell(monkeypatch, dist="NegBin", cv=_CV):
+def _patch_cell(monkeypatch, dist="NegBin", cv=_CV, market=_RAW_MARKET):
     """Point the config dicts at one synthetic cell, keyed on the normalized
     market so the lookup inside the fallback resolves."""
-    norm = mp.normalize_market(_LEAGUE, _RAW_MARKET, _PLATFORM)
+    norm = mp.normalize_market(_LEAGUE, market, _PLATFORM)
     monkeypatch.setattr(mp, "stat_dist", {_LEAGUE: {norm: dist}})
     monkeypatch.setattr(mp, "stat_cv", {_LEAGUE: {norm: cv}})
     monkeypatch.setattr(mp, "stat_zi", {})
@@ -201,6 +201,22 @@ def test_neutral_fill_when_no_feature_matrix(monkeypatch):
     assert np.isnan(rec["Avg 5"])
     # Home defaults to False, not NaN (NaN is truthy and would render the row as host).
     assert rec["Home"] is False
+
+
+def test_a_short_yards_line_is_dropped_for_a_name_that_only_looks_like_a_matchup(monkeypatch):
+    """Only a real "A vs. B" matchup is exempt from the short-line drop, not "vs" plus a letter."""
+    short_line = 5.5
+    name = "Juraj Slafkovsky"
+    _patch_cell(monkeypatch, market="rushing yards")
+    monkeypatch.setattr(
+        book_quotes, "archive", _StubArchive(_quote_rows(player=name, line=short_line))
+    )
+    stats = _StubStats(_feature_frame([name]))
+    offer = _offer(player=name, line=short_line) | {"Market": "rushing yards"}
+
+    assert (
+        mp.book_fallback_prob([offer], _LEAGUE, "rushing yards", _PLATFORM, stats, _PASS_DATE) == []
+    )
 
 
 def test_returns_empty_when_market_unknown(monkeypatch):

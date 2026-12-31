@@ -1085,7 +1085,7 @@ def _offer_frame_for_market(offers: list[dict], market: str) -> pd.DataFrame:
     offer_df.index = offer_df.Player
     if "yards" in market:
         offer_df = offer_df.loc[
-            (offer_df.Player.str.contains("vs.")) | (offer_df.Line > _MIN_YARDS_LINE)
+            (offer_df.Player.str.contains("vs.", regex=False)) | (offer_df.Line > _MIN_YARDS_LINE)
         ]
     return offer_df
 
