@@ -212,11 +212,11 @@ else:
         height=min(720, max(200, 40 + 32 * len(market_df))),
     )
     st.download_button(
-        ":material/download:",
+        "Export the market table (CSV)",
         partial(market_df.to_csv, index=False),
         "market_diagnostics.csv",
         "text/csv",
-        help="Export the market table (CSV)",
+        icon=":material/download:",
         type="tertiary",
     )
 

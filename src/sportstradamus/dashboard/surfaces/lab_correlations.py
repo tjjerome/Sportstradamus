@@ -172,11 +172,11 @@ else:
         empty_mark(f"No {_SCOPES[scope].lower()} pair is on record for {heatmap_league}.")
 
 st.download_button(
-    ":material/download:",
+    "Export the filtered parlays (CSV)",
     partial(resolved.to_csv, index=False),
     "parlays_filtered.csv",
     "text/csv",
-    help="Export the filtered parlays (CSV)",
+    icon=":material/download:",
     type="tertiary",
 )
 

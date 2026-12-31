@@ -339,10 +339,10 @@ def render_entry_results(results: pd.DataFrame) -> None:
         )
         st.line_chart(daily, y_label="Cumulative profit (units)")
         st.download_button(
-            ":material/download:",
+            "Download entry results",
             partial(selected.to_csv, index=False),
             "entry_results.csv",
             "text/csv",
-            help="Download entry results",
+            icon=":material/download:",
             type="tertiary",
         )

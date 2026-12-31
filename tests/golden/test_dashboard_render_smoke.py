@@ -557,10 +557,16 @@ def _empty_marks(at: AppTest) -> list[str]:
     return [html.unescape(t) for m in at.markdown for t in re.findall(pattern, m.value)]
 
 
+def _download_labels(at: AppTest) -> list[str]:
+    """Each download button's label, what a screen reader names it by: words, not an icon."""
+    return [button.proto.label for button in at.get("download_button")]
+
+
 def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
     assert _hero_kicker(at) == "CORRELATIONS"
+    assert _download_labels(at) == ["Export the filtered parlays (CSV)"]
 
 
 def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path):
@@ -690,6 +696,7 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     the "start here" tiles, and the Family/Norm meta columns."""
     at = _diagnostics_lab(monkeypatch, tmp_path, _DIAG_ROWS)
     assert _hero_kicker(at) == "DIAGNOSTICS"
+    assert _download_labels(at) == ["Export the market table (CSV)"]
     assert any("Posted sides only" in m.value for m in at.markdown)
     tile_labels = set(_stat_cells(at))
     assert {"NBA - PTS", "NBA - AST"} <= tile_labels

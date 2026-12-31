@@ -819,6 +819,11 @@ def test_receipts_separates_paper_results_from_partial_replay(monkeypatch, tmp_p
     ]
     pd.DataFrame(rows).to_parquet(path)
     at = _receipts_page(monkeypatch, tmp_path)
+    # A screen reader names a button by its label, and an icon's is the icon's code name.
+    assert [(b.proto.label, b.proto.icon) for b in at.get("download_button")] == [
+        ("Download entry results", ":material/download:"),
+        ("Export the filtered history (CSV)", ":material/download:"),
+    ]
     assert at.selectbox(key="entry_evidence").value == "Partial history"
     assert at.dataframe[0].value["Graded ROI"].iloc[0] == 0.5
     at.selectbox(key="entry_evidence").select("Forward paper").run()

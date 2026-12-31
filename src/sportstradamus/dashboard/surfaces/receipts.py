@@ -140,11 +140,11 @@ with history_sections:
         st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
 
     st.download_button(
-        ":material/download:",
+        "Export the filtered history (CSV)",
         partial(df.to_csv, index=False),
         "history_filtered.csv",
         "text/csv",
-        help="Export the filtered history (CSV)",
+        icon=":material/download:",
         type="tertiary",
     )
 
