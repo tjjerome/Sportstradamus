@@ -5,6 +5,7 @@ import base64
 import importlib
 import json
 import logging
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -577,6 +578,37 @@ def test_a_game_waits_for_its_posted_lines_to_be_graded(night):
     early = kept("games").query("game_id == 'early'")
     assert early["posted_lines"].tolist() == [4, 4]
     assert early["replayed_at"].eq(REPLAY_NOW + DAY).all()
+
+
+def test_a_frame_without_a_row_leaves_a_replay_files_column_types_alone(night):
+    """A file's stamps are read back in the unit parquet keeps (``fitted_at`` to the
+    millisecond), and a replay's new rows carry the unit of the table's own (the second). A
+    frame with no row, the file's with its one game taken out or a game's with no line
+    posted, has no say in the types of the file written."""
+    night.unstored = {"late"}
+    # Three nights, each as ``reflect`` reads its clock.
+    nights = [(REPLAY_NOW + number * DAY).as_unit("us") for number in range(3)]
+    early_only = HISTORY[HISTORY["Date"] != f"{LATE.date:%Y-%m-%d}"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        replay(night, early_only[early_only["Team"] == "FAR"], nights[0])
+        before = {name: kept(name) for name in ("lines", "teams", "games")}
+
+        # The one game the files hold is replayed again, now that its lines are graded.
+        replay(night, early_only, nights[1])
+
+        assert kept("games")["replayed_at"].eq(nights[1]).all()
+        for name, held in before.items():
+            assert kept(name).dtypes.equals(held.dtypes), name
+        posted = kept("posted")
+        assert len(posted) == 3
+
+        # The late game, which no run posted a line of, joins the early game's.
+        night.unstored = set()
+        replay(night, early_only, nights[2])
+
+    assert failures.recorded().empty and logged() == ["early", "late"]
+    pd.testing.assert_frame_equal(kept("posted"), posted)
 
 
 def test_a_night_stops_at_its_budget_and_the_next_takes_up_what_was_left(night):

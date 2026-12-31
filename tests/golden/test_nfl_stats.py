@@ -23,6 +23,7 @@ Each test pins a production incident or a leakage rule:
   (2026-05-25 research diagnostic: PROE +8.4 pp on W19-22 vs W11-18).
 """
 
+import warnings
 from datetime import date, timedelta
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
@@ -522,9 +523,12 @@ def _stored_games(gamelog: pd.DataFrame) -> dict:
     return {row.team: (row.gameday, row.moneyline, row.totals) for row in gamelog.itertuples()}
 
 
-def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(
-    monkeypatch, tmp_path
-):
+def _never_loaded(monkeypatch, tmp_path) -> tuple[StatsNFL, dict]:
+    """A ``StatsNFL`` nobody loaded, on the night the Thursday game's two players are out.
+
+    Returns:
+        It, and under ``gamelog`` the gamelog its last update wrote.
+    """
     monkeypatch.setattr(nfl_module, "LEAGUES_DIR", tmp_path)
     written = {}
     monkeypatch.setattr(base, "archive", _LinePerDate())
@@ -547,6 +551,43 @@ def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameda
     monkeypatch.setattr(stats, "_load_player_ids", lambda: None)
     # The week's play-by-play is not out yet.
     monkeypatch.setattr(stats, "parse_pbp", lambda *args: {})
+    return stats, written
+
+
+def test_a_gamelog_never_loaded_takes_its_first_rows_in_the_types_every_later_run_keeps(
+    monkeypatch, tmp_path
+):
+    """``reset_stat_structs`` updates a ``StatsNFL`` it never loaded, whose gamelog is the
+    constructor's: no row, every column object. The first rows' numbers stay numbers through
+    the update, by no rule of pandas' for an empty frame."""
+    stats, written = _never_loaded(monkeypatch, tmp_path)
+    joined = []
+    monkeypatch.setattr(stats, "_load_player_ids", lambda: joined.append(stats.gamelog.dtypes))
+    monkeypatch.setattr(stats, "_late_source_games", lambda season: (set(), set()))
+    with warnings.catch_warnings():
+        # Every FutureWarning: the frame the update assembles warns, apart from this, of a
+        # write to a slice.
+        warnings.simplefilter("error", FutureWarning)
+        stats._update()
+        first, stored = joined[-1], written["gamelog"].dtypes
+        monkeypatch.setattr(
+            nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=_player_stats)
+        )
+        stats._update()
+
+    numbers = first.index[first == "float64"]
+    lines = [column.replace("_", " ") for column in FETCHED_STAT_COLUMNS]
+    assert {*lines, "snap pct", "moneyline", "totals"} <= set(numbers)
+    assert first.drop(numbers).eq("object").all()
+    # The rows of a gamelog that holds some join it in the same types, and are stored in them.
+    assert joined[-1][numbers].eq("float64").all()
+    assert written["gamelog"].dtypes.equals(stored) and len(written["gamelog"]) == 4
+
+
+def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(
+    monkeypatch, tmp_path
+):
+    stats, written = _never_loaded(monkeypatch, tmp_path)
     stats._update()
     # The stored Thursday team rows read zero, so the reopen asks FTN and PFR: neither
     # holds a game yet.

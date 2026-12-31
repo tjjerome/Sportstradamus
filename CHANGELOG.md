@@ -56,6 +56,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A dobbersports game page the NHL update cannot fetch raises an error naming the page; it raised `TypeError` from the date parse.
 - A failed read of the NFL schedule behind the comp and FantasyPoints week lookup raises; it answered week 18 of the season for every date until the process ended.
 - An NFL backfill over rows of another season no longer moves `season_start`: each row is parsed from its own season's files, and a 404 is read as "not published yet" only for this season's.
+- The replay keeper (`simulation/monitor.py`) and the NFL update's first rows no longer take a column's type by pandas' rule for an empty frame in a concat, which pandas 3 changes; the frames written keep the types they had and the FutureWarning is gone from both.
 
 ### Removed
 - The simulation's readers for weekly tables older than football's layout 4 and basketball's 6, for a table with no layout stamp, and for a stored game from before score windows; both boxes hold the current layouts.

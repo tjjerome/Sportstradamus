@@ -341,8 +341,15 @@ class StatsNFL(Stats):
         nfl_data = self._assemble_gamelog_frame(nfl_data, sched, snaps)
         if not nfl_data.empty:
             self._enrich_new_rows(nfl_data)
+        held = self.gamelog
+        if held.empty:
+            # A gamelog never loaded is the constructor's, object in every column for want of
+            # a row. Its first rows' number columns keep their type; pandas 3 would have the
+            # empty frame's win.
+            numbers = nfl_data.select_dtypes("float").columns.intersection(held.columns)
+            held = held.astype(nfl_data.dtypes[numbers])
         self.gamelog = (
-            pd.concat([self.gamelog, nfl_data], ignore_index=True)
+            pd.concat([held, nfl_data], ignore_index=True)
             .drop_duplicates(["season", "week", "player id"], ignore_index=True)
             .reset_index(drop=True)
         )

@@ -222,5 +222,10 @@ def _keep(name: str, rows: pd.DataFrame, game_id: str, layout: int) -> None:
     held = read_parquet_safe(path)
     if len(held):
         replaced = (held["game_id"] == game_id) & (held["layout"] == layout)
-        rows = pd.concat([held[~replaced], rows], ignore_index=True)
+        # A frame without a row adds none, so it is left out and its column types with it:
+        # pandas 3 would count them, and a file's stamps are read back in another unit than
+        # new rows carry.
+        filled = [frame for frame in (held[~replaced], rows) if len(frame)]
+        if filled:
+            rows = pd.concat(filled, ignore_index=True)
     atomic_write_parquet(rows, path)
