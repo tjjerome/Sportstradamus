@@ -910,7 +910,18 @@ def test_the_slip_float_keeps_keyboard_focus_and_says_why_a_window_failed():
     assert '"aria-pressed"' in rebuild
     assert re.search(r"\.catch\(function \((\w+)\) \{\s*console\.error\(\1\);", script)
     page = (SLIP_FLOAT_JS.parent / "index.html").read_text()
-    assert re.search(r'<div id="note" role="alert" hidden>', page)
+    # The note said "This browser can't float a slip" for every cause, a blocked page and an
+    # expired tap included. It takes its words from the error now, so the page holds none.
+    assert re.search(r'<div id="note" role="alert" hidden></div>', page)
+    causes = re.search(r"const FAILURES = \{(.*?)\n  \};", script, re.S).group(1)
+    assert set(re.findall(r"^\s+(\w+):", causes, re.M)) == {
+        "TypeError",
+        "NotSupportedError",
+        "SecurityError",
+        "NotAllowedError",
+        "InvalidStateError",
+    }
+    assert "note.textContent = FAILURES[error.name] ||" in script
 
 
 def test_the_astrolabes_dials_are_decoration_to_a_screen_reader():
