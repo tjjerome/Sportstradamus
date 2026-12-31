@@ -7,14 +7,13 @@ with every corner's margin over the serving recipe.
 """
 
 import contextlib
-import functools
 import math
-import subprocess
 from datetime import UTC, datetime
 
 import optuna
 import pandas as pd
 
+from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.training.model_strategy import priced_select
 from sportstradamus.training.model_strategy.progress import NORMAL, SearchProgress
 from sportstradamus.training.model_strategy.registry import (
@@ -29,11 +28,7 @@ from sportstradamus.training.model_strategy.sweep_board import (
     cell_timeout_seconds,
     upsert_cell,
 )
-from sportstradamus.training.model_strategy.sweep_cells import (
-    REPO_ROOT,
-    cell_context,
-    cell_families,
-)
+from sportstradamus.training.model_strategy.sweep_cells import cell_context, cell_families
 from sportstradamus.training.model_strategy.sweep_corners import (
     enqueued_corners,
     incumbent_corner,
@@ -74,21 +69,6 @@ _PRUNED_SUGGESTION_SLACK = 3
 # brief L1': how many top distinct base recipes get their CDF-stage twin scored after the study.
 # Two, not one — the top exact-tie group spans more than one base on 44% of cells.
 _SHAPING_PROBE_ANCHORS: int = 2
-
-
-@functools.lru_cache(maxsize=1)
-def _code_rev() -> str:
-    """Short git SHA of the tree a board run was swept at — attribution stamped onto every row."""
-    try:
-        return subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return "unknown"
 
 
 def _record_scored(
@@ -452,5 +432,5 @@ def rank_cell_board(
         ignore_index=True,
     )
     ranked["swept_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-    ranked["code_rev"] = _code_rev()
+    ranked["code_rev"] = git_sha()
     return ranked.reindex(columns=BOARD_COLUMNS)
