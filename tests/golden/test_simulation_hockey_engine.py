@@ -8,10 +8,11 @@ import pandas as pd
 import pytest
 
 from sportstradamus.simulation import anchor
-from sportstradamus.simulation.hockey import fit, levels
+from sportstradamus.simulation.hockey import fit, levels, pregame
 from sportstradamus.simulation.hockey import plays as pl
 from sportstradamus.simulation.hockey.engine import simulate
 from sportstradamus.simulation.hockey.history import (
+    GOALIE,
     GOALIE_RATES,
     PLAYER_RATES,
     TEAM_RATES,
@@ -291,6 +292,55 @@ def test_each_rate_moves_its_own_count_and_no_other(inputs, draws):
     net = means(pl.SEC, start_chance=chance)
     starters = np.flatnonzero(inputs.start_chance)
     assert net[starters] / usual[starters, pl.SEC] == pytest.approx(0.8, abs=0.04)
+
+
+def _in_net_before(inputs, uniform):
+    """``pregame._in_net`` as it was while it took every side to dress two goalies."""
+    starter, relief = (np.empty(uniform.shape, dtype=np.int64) for _ in range(2))
+    for side in range(2):
+        goalies = np.flatnonzero((inputs.team == side) & (inputs.group < 0))
+        chance = inputs.start_chance[goalies]
+        order = goalies[np.argsort(-chance, kind="stable")]
+        reached = np.cumsum(chance) / chance.sum()
+        starter[:, side] = goalies[(uniform[:, [side]] >= reached[:-1]).sum(axis=1)]
+        relief[:, side] = np.where(starter[:, side] == order[0], order[1], order[0])
+    return starter, relief
+
+
+def test_a_side_with_one_goalie_has_him_start_and_relieve_himself(inputs):
+    # A side nobody has been in net for of late, as a new team's first game, lists only its
+    # ``other goalie``.
+    listed = past_roster(LEAGUE.history, LAST)
+    its_goalies = (listed["position"] == GOALIE) & (listed["side"] == 0)
+    alone = build_inputs(LEAGUE, LAST, listed[~its_goalies])
+    only = alone.players.index(f"{LAST.away} other goalie")
+
+    drawn = pregame.draw_pregame(alone, SIMS, np.random.default_rng(5))
+
+    assert (drawn.goalie[:, 0] == only).all() and (drawn.relief[:, 0] == only).all()
+    games = simulate(alone, 200, np.random.default_rng(5))
+    assert (games.box[:, only, pl.SEC] > 0).all()
+
+
+def test_sides_of_two_goalies_or_more_draw_the_starter_and_relief_they_always_did(inputs):
+    in_net = np.flatnonzero(inputs.group < 0)
+    assert min((inputs.team[in_net] == side).sum() for side in range(2)) >= 2
+    rng = np.random.default_rng(3)
+    # The roster's own chances to start, then others: some level, some nil.
+    for weights in (inputs.start_chance[in_net], *rng.integers(0, 3, (6, len(in_net)))):
+        chance = inputs.start_chance.copy()
+        chance[in_net] = weights + (inputs.start_chance[in_net] > 0)
+        dealt = replace(inputs, start_chance=chance)
+        # ``draw_pregame`` deals who is active and the night's ice before the goalies.
+        before = np.random.default_rng(9)
+        before.random((SIMS, len(dealt.players)))
+        before.standard_normal((SIMS, len(dealt.players)))
+        starter, relief = _in_net_before(dealt, before.random((SIMS, 2)))
+
+        now = pregame.draw_pregame(dealt, SIMS, np.random.default_rng(9))
+
+        assert np.array_equal(now.goalie, starter) and np.array_equal(now.relief, relief)
+        assert now.goalie.dtype == starter.dtype and now.relief.dtype == relief.dtype
 
 
 def test_a_power_plays_goal_ends_it(inputs):

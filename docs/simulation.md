@@ -1517,7 +1517,8 @@ their day's level, and the level of the game simulated is put back in `build_inp
 goalies so named did, by how long before the game the run is (0.94 at the start, 0.89 three
 hours before and 0.73 at eight). The rest of the chance, all of it where nobody is named, goes
 to the team's other goalies by their starts of its last 20 games, none of it to one the injury
-report lists.
+report lists. A side nobody has been in net for in those games, as a new team's, plays its
+`other goalie` slot the whole game.
 
 **The weekly table** (`data/leagues/nhl/sim_tables.json`) reads two years of games: the league
 tables, the levels' half-lives, the half-life and prior of each rate of a skater, a team and a
