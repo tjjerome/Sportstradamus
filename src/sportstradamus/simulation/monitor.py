@@ -23,10 +23,10 @@ from sportstradamus import simulation
 from sportstradamus.helpers import BOARD_TEAMS
 from sportstradamus.helpers.archive import Archive, archive_market
 from sportstradamus.helpers.io import SIM_REPLAY_DIR, atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.simulation import report, validate
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_of
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
 # Days back a finished game is still replayed: the drift window and its week's lag, with two

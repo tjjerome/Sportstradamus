@@ -17,7 +17,7 @@ logger.setLevel(logging.INFO)
 # delay=True opens the file on the first record, so a process that never logs
 # (e.g. each cron pull's fold step) leaves no empty file
 fh = logging.FileHandler(
-    pkg_resources.files(logs) / datetime.now().strftime("%Y_%m_%d_%H:%M:%S.log"),
+    str(pkg_resources.files(logs) / datetime.now().strftime("%Y_%m_%d_%H:%M:%S.log")),
     mode="w",
     delay=True,
 )

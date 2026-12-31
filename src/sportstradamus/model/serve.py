@@ -19,8 +19,8 @@ import pandas as pd
 
 from sportstradamus.helpers import LazyArchive, odds_budget, stat_map, stat_meta
 from sportstradamus.helpers.io import VOLUME_STATS, model_pickle_path
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.model_prob import book_fallback_prob, model_prob, normalize_market
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import earliest_last
 from sportstradamus.training.ship_config import WITHHELD
 

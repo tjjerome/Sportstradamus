@@ -182,9 +182,6 @@ ignore = [
 "src/sportstradamus/helpers/stages.py" = ["T201"]
 # Streamlit runs this file as a script: src/ goes on sys.path before the package imports.
 "src/sportstradamus/dashboard/app.py" = ["E402"]
-# The shared logger's import name predates the naming rule: 43 modules and the owner's
-# research scripts import it, so it is renamed once, when the two logging modules are joined.
-"src/sportstradamus/spiderLogger.py" = ["N999"]
 # Research-gated distribution classes keep torch.distributions' own conventions.
 "src/sportstradamus/skew_normal.py" = ["N812", "RUF012", "B008", "D415"]
 "src/sportstradamus/double_poisson.py" = ["N812", "RUF012", "B008"]
@@ -352,7 +349,6 @@ module = [
     "sportstradamus.simulation.validate",
     "sportstradamus.simulation.walks",
     "sportstradamus.skew_normal_centered",
-    "sportstradamus.spiderLogger",
     "sportstradamus.stats.availability",
     "sportstradamus.stats.base",
     "sportstradamus.stats.collector_snapshots",

@@ -60,6 +60,7 @@ from sportstradamus.helpers.io import (
     write_history,
     write_ledger_pool,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.stages import Stages
 from sportstradamus.history_schema import HISTORY_COLS, HISTORY_RETENTION_DAYS, PREDICTION_KEY
 from sportstradamus.model.feature_log import prune_feature_log
@@ -88,7 +89,6 @@ from sportstradamus.prediction.stories import (
 from sportstradamus.prediction.stories.details import build_offer_details
 from sportstradamus.prediction.stories.lead import attach_prominence
 from sportstradamus.prediction.stories.lineup import attach_lineup_columns
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.game_scores import lineup_games
 from sportstradamus.stats.live import LIVE_LEAGUES, load_live
 from sportstradamus.strategies.entry_boards import BET_MARGIN, capture_board

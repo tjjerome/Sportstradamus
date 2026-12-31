@@ -10,11 +10,11 @@ import pandas as pd
 from scipy.special import expit, logit, ndtr
 
 from sportstradamus.helpers.io import model_pickle_path
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import team_code
 from sportstradamus.model import football_centers as nfl
 from sportstradamus.model import game_calibration as calibration
 from sportstradamus.model import game_thresholds as thresholds
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_inputs import game_references, nfl_schedule
 

@@ -12,7 +12,7 @@ import pandas as pd
 
 from sportstradamus.helpers import predictive_std, set_model_start_values
 from sportstradamus.helpers.io import market_file_slug, model_pickle_path
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.stats.model_dependencies import load_model_dependency
 
 # Clip bounds for per-player projection scale ratios in get_volume_stats.

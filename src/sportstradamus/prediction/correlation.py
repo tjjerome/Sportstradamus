@@ -25,6 +25,7 @@ from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import pair_correlation, team_legs
 from sportstradamus.prediction.game_correlation import with_simulation
@@ -38,7 +39,6 @@ from sportstradamus.prediction.parlay import (
     resolve_leg_stat,
 )
 from sportstradamus.prediction.payouts import MAX_PRODUCT_BOOST, payout_curve_for
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import pair_links
 from sportstradamus.stats.base import earliest_last
 

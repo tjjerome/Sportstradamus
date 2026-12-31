@@ -50,7 +50,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_weekly
 from sportstradamus.stats.nfl_fp_aggregation import (
     TEAM_GROUP_COL,

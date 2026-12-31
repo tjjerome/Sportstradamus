@@ -33,8 +33,8 @@ from typing import NamedTuple
 from nba_api.stats.endpoints import scheduleleaguev2
 from nba_api.stats.library.http import NBAStatsHTTP
 
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import BROWSER_USER_AGENT
-from sportstradamus.spiderLogger import logger
 
 # Header set captured from a live, working stats.nba.com browser session. We
 # deliberately omit the x-nba-stats-token/origin headers some guides recommend:

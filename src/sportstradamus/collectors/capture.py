@@ -9,7 +9,7 @@ import pandas as pd
 
 from sportstradamus.helpers import stages
 from sportstradamus.helpers.io import write_capture_parquet
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 # The captures this run could not write, by name. A capture never raises, so beside the log
 # this count is the only trace of a failure; the job's summary gets it from ``note_failures``.

@@ -48,6 +48,7 @@ from sportstradamus.helpers.io import (
     atomic_write_parquet,
     read_history,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PICKEM
 from sportstradamus.model.offer_records import MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
 from sportstradamus.scripts.tail_pricing import (
@@ -62,7 +63,6 @@ from sportstradamus.scripts.tail_scorecard import (
     replay_edge_rule,
     with_live_sides,
 )
-from sportstradamus.spiderLogger import logger
 from sportstradamus.training.labels import over_label
 
 # A sportsbook row priced within this of even is a market-centre line (the L2 frozen definition).

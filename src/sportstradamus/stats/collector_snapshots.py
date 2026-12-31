@@ -32,8 +32,8 @@ from pathlib import Path
 import pandas as pd
 
 from sportstradamus import data
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.spiderLogger import logger
 
 _DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

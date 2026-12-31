@@ -20,10 +20,10 @@ from sportstradamus.game_lines import (
     contract_ev,
     game_results,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.game_line_model import ScoreDistribution, model_distributions
 from sportstradamus.simulation import snapshot
 from sportstradamus.simulation.anchor import even_line, weighed_counts
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_scores import lineup_games
 

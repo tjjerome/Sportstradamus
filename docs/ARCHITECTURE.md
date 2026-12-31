@@ -124,6 +124,7 @@ Sportstradamus/
 | `locks.py` | Advisory file locks serializing the long-running jobs that share one checkout |
 | `stages.py` | `Stages`, a cron job's named stages: a stage that raises is logged and recorded, the stages after it still run, one whose `needs` failed is skipped, an `optional` one is skipped past the job's deadline (`SPORTSTRADAMUS_JOB_DEADLINE`, set by `scripts/run_job.sh`), and `run_due` runs a weekly or monthly stage once per date. Each stage prints one `STAGE` line to the job log, which `scripts/stage_summary.sh` reads into the Healthchecks ping; `plan`, `progress` and `note` print the lines `meditate`'s live view reads |
 | `logging.py` | Structured JSON logging for CLI entry points (`get_logger`) |
+| `plain_log.py` | The shared `log` logger the pipeline modules import: INFO to a timestamped file under `logs/`, WARNING and above to stdout, an uncaught exception logged at CRITICAL. Importing it installs the handlers, which `logging.py` never does |
 | `market_display.py` | Market slug → human display name |
 | `parlay_modifiers.py` | Expected-vs-actual quote reconciliation for pick'em correlation modifiers |
 | `provenance.py` | Code-version stamps for training artifacts |

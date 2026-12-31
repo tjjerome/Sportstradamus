@@ -9,11 +9,11 @@ from tqdm import tqdm
 
 from sportstradamus.game_lines import game_results
 from sportstradamus.helpers import key_rng
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.simulation import anchor, store
 from sportstradamus.simulation.draws import GameDraws, chance_over, market_values, stat_weights
 from sportstradamus.simulation.inputs import Game, book_totals, margin_of
 from sportstradamus.simulation.store import Stored
-from sportstradamus.spiderLogger import logger
 
 # Simulated games behind every price: a chance read off them is good to about half a point.
 N_SIMS = 10_000

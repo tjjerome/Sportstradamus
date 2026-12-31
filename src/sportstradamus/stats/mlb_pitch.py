@@ -18,7 +18,7 @@ from time import sleep
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.stats.base import scraper
 
 GAME_FEED_URL = "https://baseballsavant.mlb.com/gf?game_pk={game_id}"

@@ -33,8 +33,8 @@ from sportstradamus.helpers import (
     stat_map,
     team_code,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import CAPTURE_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 
 _UD_BASE = "https://api.underdogfantasy.com"
 # The legacy bulk feed: every player prop across all sports in one request. A

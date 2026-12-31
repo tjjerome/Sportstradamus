@@ -23,8 +23,8 @@ from sportstradamus.helpers.io import (
     read_gamelog,
     write_gamelog,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import BOARD_TEAMS
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_team_weekly_aggregate
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.combo_quote import ComboSpec

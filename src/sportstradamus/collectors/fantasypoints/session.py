@@ -30,8 +30,8 @@ import os
 import requests
 
 from sportstradamus.collectors.auth import load_keys, update_keys
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 
 # Fantasy Points' own Firebase web config, read out of the sign-in bundle. A
 # Firebase web API key names the project rather than authorizing anything —

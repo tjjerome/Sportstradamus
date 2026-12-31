@@ -37,13 +37,13 @@ from nba_api.stats.endpoints import playbyplayv3
 from tqdm import tqdm
 
 from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.simulation import play_store
 from sportstradamus.simulation.baseball import usage as baseball
 from sportstradamus.simulation.basketball import pbp
 from sportstradamus.simulation.basketball import usage as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.hockey import usage as hockey
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nba_client
 from sportstradamus.stats.base import Stats, scraper
 

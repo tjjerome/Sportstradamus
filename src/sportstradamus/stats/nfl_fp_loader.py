@@ -24,8 +24,8 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus import data
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.nfl_pbp_agg import compute_pbp_season_aggregates
 
 # Per-file column-name prefix scheme. Many FP files publish the same short

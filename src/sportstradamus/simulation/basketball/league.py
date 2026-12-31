@@ -18,6 +18,7 @@ import pandas as pd
 
 from sportstradamus.helpers import Archive
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.simulation import anchor, past, weekly
 from sportstradamus.simulation.basketball import fit, usage
 from sportstradamus.simulation.basketball.engine import simulate
@@ -39,7 +40,6 @@ from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_starts import game_starts
 

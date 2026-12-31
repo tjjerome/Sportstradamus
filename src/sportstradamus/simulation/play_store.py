@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 import pandas as pd
 
 from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet, read_parquet_safe
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 # The frame every league's store keeps its events in: a game is held once its events are.
 EVENTS = "events"

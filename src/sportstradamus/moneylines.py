@@ -80,9 +80,9 @@ from sportstradamus.helpers.io import (
     write_upcoming_events,
 )
 from sportstradamus.helpers.locks import ARCHIVE_LOCK_FILE, LockTimeoutError, file_lock
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.helpers.stages import Stages
-from sportstradamus.spiderLogger import logger
 
 # Closing-line capture window. Run `vigil` every 10 minutes
 # during American-sports hours; only events commencing inside this window

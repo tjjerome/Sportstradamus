@@ -9,6 +9,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `admin backfill-gamelog --dry-run` counts the rows and games a run would fill; it fetches and writes nothing.
 
 ### Changed
+- `sportstradamus.spiderLogger` is `sportstradamus.helpers.plain_log`: same logger, handlers and uncaught-exception hook under a snake-case name. A script importing the old name must be updated.
 - `dashboard/slip_engine.py` is `strategies/slip_engine.py`, and `NFL_REGULAR_SEASON_WEEKS` lives in `helpers.config`: the bettor ledger no longer imports the dashboard and NFL stats no longer import a collector.
 - `prophecize` reads the board's consensus and reference lines in one archive read a slate (`Archive.get_slate_lines`) and matches a game's legs to their board rows once a game; the board is the same, the line read about a sixth of its time and the partner lists under half.
 - `tail-scorecard`, `realized-replay`, `play-replay` and `feature-parity` are commands of a new `sportstradamus report` group; they left `admin`, which keeps archive and data maintenance.

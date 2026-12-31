@@ -23,7 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 from sportstradamus import data
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 _WEEK_DIR_RE = re.compile(r"^week_(\d{2})$")
 _WEEK_DIR_FMT = "week_{week:02d}"

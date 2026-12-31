@@ -22,8 +22,8 @@ from typing import Literal
 
 import requests
 
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import BROWSER_USER_AGENT, REQUEST_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 
 # A 2 s pause between catalog endpoints keeps a weekly walk of ~50 tools
 # well under any plausible rate ceiling.

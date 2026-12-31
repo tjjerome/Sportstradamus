@@ -16,8 +16,8 @@ import nflreadpy as nflr
 import pandas as pd
 
 from sportstradamus import data
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.spiderLogger import logger
 
 # Minimum dropbacks/run plays required before a QB's mean qb_epa per play is
 # considered stable (rookies/spot starters with only a few plays produce wildly

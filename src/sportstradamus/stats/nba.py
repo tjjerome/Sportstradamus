@@ -17,7 +17,7 @@ from sportstradamus.collectors import game_absences
 from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
 from sportstradamus.helpers import combo_props, remove_accents, stat_cv, stat_dist
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.stats import availability, nba_client, nba_season_tables
 from sportstradamus.stats.base import (
     GAMELOG_RETENTION_DAYS,

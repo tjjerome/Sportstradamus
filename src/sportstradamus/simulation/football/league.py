@@ -19,6 +19,7 @@ import requests
 
 from sportstradamus.collectors import weather_history
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import BOARD_TEAMS
 from sportstradamus.simulation import anchor, roster, weekly
 from sportstradamus.simulation.draws import GameDraws
@@ -45,7 +46,6 @@ from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.weather_features import history_weather
 
