@@ -140,7 +140,7 @@ def promote_for_main(
 )
 @click.option(
     "--model-stats",
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
     help=(
         "Gate 1 parquet path (defaults to data/training/model_stats.parquet). "
@@ -149,7 +149,7 @@ def promote_for_main(
 )
 @click.option(
     "--live-metrics",
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
     help=(
         "Gate 2 parquet path (defaults to data/runtime/live_metrics_per_market.parquet). main only."
