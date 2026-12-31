@@ -530,8 +530,8 @@ Landed: the declarative `StrategySpec` registry in `model_strategy/specs.py` /
 controls, persistence, selector, required columns, and artifact paths); exact cached-matrix schema
 and streamed-SHA scoping; signature/matrix/split-aware resumable board runs; `--dry-run` scope
 preview; and **model-version stamping**
-(`model_version = yyyymmdd.norm-slug.sha8`, train→serve→history→dashboard, plus
-`sportstradamus admin backfill-history-eras` for legacy rows — the §6.10 era-attribution spine).
+(`model_version = yyyymmdd.norm-slug.sha8`, train→serve→history→dashboard — the §6.10
+era-attribution spine).
 Family is a swept registry strategy today. Still deferred: the confirm **queue manifest** (ETA +
 outcome journal; per-cell logs in `research/logs/confirm/` cover today's need) and automatic
 archive **snapshot copy** per confirm run (a manual `cp` + `SPORTSTRADAMUS_ARCHIVE_DB` is the
@@ -1548,8 +1548,8 @@ decision packet, never a session edit.
    `model_pickle._model_version` and written onto every scored offer as `Model Version`, so it reaches
    `history.parquet`). Rows from before the stamp (2026-07-09) carry none: approximate their era
    with the per-cell **calibration fingerprint** `(Dist, CV, Temperature, Disp Cal, Step)` +
-   `stat_meta.json` git flip dates (one-shot `sportstradamus admin backfill-history-eras` →
-   `data/runtime/history_eras.parquet`).
+   `stat_meta.json` git flip dates (the one-shot command that wrote them to
+   `history_eras.parquet` was removed in 5.1: nothing read the file).
 2. **Benchmark reconciliation (the core finding → owner packet).** Three benchmarks disagree
    (§3.3): app-line hit rate (the money), sharp-book BSS (the graduation criterion), CLV. The five
    demoted WNBA cells hit ~67% on app lines while the book-BSS soak demoted them. **Autopsy each

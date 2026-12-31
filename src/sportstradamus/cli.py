@@ -98,7 +98,6 @@ cli.add_command(
             "merge-archives": "sportstradamus.scripts.merge_archives:main",
             "fold-overrides": "sportstradamus.scripts.fold_modifier_overrides:fold_modifier_overrides",
             "backfill-live-metrics": "sportstradamus.scripts.backfill_live_metrics:main",
-            "backfill-history-eras": "sportstradamus.scripts.backfill_history_eras:backfill_history_eras",
             "backfill-gamelog": "sportstradamus.scripts.backfill_gamelog:main",
             "backfill-play-by-play": "sportstradamus.scripts.backfill_play_by_play:main",
             "tail-scorecard": "sportstradamus.scripts.tail_scorecard:main",

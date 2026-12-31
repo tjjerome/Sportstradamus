@@ -294,7 +294,6 @@ module = [
     "sportstradamus.prediction.scoring",
     "sportstradamus.prediction.stories.why",
     "sportstradamus.scripts.backfill_historical_odds",
-    "sportstradamus.scripts.backfill_history_eras",
     "sportstradamus.scripts.constellation_art",
     "sportstradamus.scripts.entry_recheck",
     "sportstradamus.scripts.evaluate_comp_features",

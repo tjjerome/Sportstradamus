@@ -10,6 +10,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Removed
 - `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.
+- `admin backfill-history-eras` and `scripts/backfill_history_eras.py`: nothing read the `history_eras.parquet` it wrote.
 
 ### Fixed
 - `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
