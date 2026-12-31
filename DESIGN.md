@@ -135,7 +135,10 @@ Altair / Vega-Lite inherit these automatically.
   Cinzel kicker and fading rule, its longer wording in the hover `title`), never a stock
   `st.subheader`; `empty_mark` (a faint eclipse glyph) replaces an empty-state sentence that asks nothing of
   the user; `reading` (a faint gold seal, legend glyphs beside it) carries a chart's caption in its
-  hover `title`, where no section sits close enough to hold it.
+  hover `title`, where no section sits close enough to hold it. A hover title never shows on a
+  phone or to a keyboard, so each of these marks that carries one (a hinted `section`, a titled
+  stat, `empty_mark`, `reading` and its legend glyphs) is a tab stop, and prints its title
+  under itself while it holds focus, by a tap or a Tab (`theme.APP_CSS`).
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
   (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of
   figures is a `hero.stat_strip` (Cinzel labels over Plex Mono values, a delta colored by its

@@ -10,6 +10,10 @@ from sportstradamus.dashboard.narrative import script_label
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED_TEXT
 from sportstradamus.dashboard.viewport import is_mobile
 
+# A hover title never shows on a phone or to a keyboard, so a mark that carries one is a tab
+# stop: theme.APP_CSS prints the title under the mark that holds focus.
+_NOTED = 'tabindex="0"'
+
 
 def page_hero(kicker: str, updated: str | None = None) -> None:
     """Render a surface header: the gold Cinzel page name with a bare timestamp beside it.
@@ -36,9 +40,9 @@ def section(text: str, hint: str | None = None) -> None:
     """Render a section heading as a gold Cinzel kicker trailed by a fading gold rule.
 
     ``hint`` carries the longer wording (what the section used to say in a caption) as the
-    heading's hover title.
+    heading's hover title, which a tap or a Tab onto the heading prints under it.
     """
-    title = f' title="{html.escape(hint, quote=True)}"' if hint else ""
+    title = f' {_NOTED} title="{html.escape(hint, quote=True)}"' if hint else ""
     st.markdown(
         f'<div class="section-kicker" role="heading" aria-level="2"{title}>'
         f"◈ {html.escape(text)}</div>",
@@ -50,7 +54,8 @@ def empty_mark(title: str) -> None:
     """A faint eclipse in place of an empty-state sentence; the sentence rides its hover title."""
     name = html.escape(title, quote=True)
     st.markdown(
-        f'<div class="empty-mark" title="{name}" role="img" aria-label="{name}">{ECLIPSE}</div>',
+        f'<div class="empty-mark" title="{name}" role="img" aria-label="{name}" {_NOTED}>'
+        f"{ECLIPSE}</div>",
         unsafe_allow_html=True,
     )
 
@@ -62,7 +67,7 @@ def reading(text: str, marks: str = "") -> None:
     """
     name = html.escape(text, quote=True)
     st.markdown(
-        f'<div class="reading" title="{name}">'
+        f'<div class="reading" title="{name}" {_NOTED}>'
         f'<span class="reading-seal" role="img" aria-label="{name}">◈</span>{marks}</div>',
         unsafe_allow_html=True,
     )
@@ -72,7 +77,7 @@ def legend_mark(glyph: str, color: str, name: str) -> str:
     """One legend glyph for :func:`reading`, in ``color``, naming itself on hover."""
     named = html.escape(name, quote=True)
     return (
-        f'<span style="color:{color}" title="{named}" role="img" aria-label="{named}">'
+        f'<span style="color:{color}" title="{named}" role="img" aria-label="{named}" {_NOTED}>'
         f"{glyph}</span>"
     )
 
@@ -95,7 +100,7 @@ class Stat:
 
 
 def _stat_html(stat: Stat) -> str:
-    title = f' title="{html.escape(stat.title, quote=True)}"' if stat.title else ""
+    title = f' title="{html.escape(stat.title, quote=True)}" {_NOTED}' if stat.title else ""
     value_style = f' style="color:{stat.color}"' if stat.color else ""
     note = ""
     if stat.note:

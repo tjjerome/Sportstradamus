@@ -1364,9 +1364,44 @@ def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(mo
 
     hero.section("By side", hint="Realized by side at platform payouts")
     assert drawn == [
-        '<div class="section-kicker" role="heading" aria-level="2" '
+        '<div class="section-kicker" role="heading" aria-level="2" tabindex="0" '
         'title="Realized by side at platform payouts">◈ By side</div>'
     ]
+
+
+def test_a_hover_note_opens_on_a_tap_or_a_tab_too(monkeypatch):
+    """A title shows on hover alone, which a phone and a keyboard never do. Every mark of the
+    page chrome that carries one takes focus, and the stylesheet prints the title under the
+    mark that holds it; a mark with no note is no tab stop."""
+    from sportstradamus.dashboard import theme
+    from sportstradamus.dashboard.components import hero
+
+    drawn = []
+    monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.section("By side", hint="Realized by side at platform payouts")
+    hero.section("Slips")
+    hero.empty_mark("No slips yet")
+    hero.reading("Dots on the line are fair", hero.legend_mark("●", hero.GRAY, "Standard line"))
+    hero.stat_strip(
+        [hero.Stat("ROI", "+4.0%", title="Units won per unit staked"), hero.Stat("Legs", "12")]
+    )
+    hinted, plain, empty, reading, strip = drawn
+    assert 'tabindex="0"' in hinted
+    assert "tabindex" not in plain
+    assert 'tabindex="0"' in empty
+    assert reading.count('tabindex="0"') == 2
+    titled, bare = strip.split('<span class="stat"')[1:]
+    assert 'tabindex="0"' in titled
+    assert "tabindex" not in bare
+
+    shown = re.search(r"([^{}]*)\{content:attr\(title\);", theme.APP_CSS).group(1)
+    assert {" ".join(selector.split()) for selector in shown.split(",")} == {
+        ".section-kicker[tabindex]:focus::before",
+        ".stat[tabindex]:focus::after",
+        ".empty-mark:focus::after",
+        ".reading:focus::after",
+        ".reading span[tabindex]:focus::after",
+    }
 
 
 def test_marks_that_speak_only_through_a_hover_title_carry_an_accessible_name(monkeypatch):

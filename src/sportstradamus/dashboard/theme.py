@@ -261,6 +261,21 @@ _APP_CSS_TEMPLATE = """
 .reading{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:13px;color:#8A91A0;cursor:help}
 .reading .reading-seal{color:#C9A227;opacity:.65}
 .reading span[title]{cursor:help}
+/* A hover title never shows on a phone or to a keyboard. The page chrome's marks that carry
+   one (a section kicker, a stat, the empty eclipse, a chart's seal and its legend glyphs) are
+   tab stops (hero.py), and the one that holds focus, by a tap or a Tab, prints its title
+   under itself: on a line of its own in the kicker's and the seal's rows, beside a legend
+   glyph. */
+.section-kicker[tabindex]:focus,.reading:focus{flex-wrap:wrap}
+.section-kicker[tabindex]:focus::before,.stat[tabindex]:focus::after,.empty-mark:focus::after,
+.reading:focus::after,.reading span[tabindex]:focus::after{content:attr(title);display:block;
+  order:1;flex-basis:100%;padding-top:4px;font-family:'Spectral',serif;font-size:13px;
+  font-weight:400;letter-spacing:normal;text-transform:none;line-height:1.4;color:#E6E9EF}
+.stat[tabindex]:focus::after{max-width:240px}
+.reading span[tabindex]:focus::after{display:inline;padding:0 0 0 4px}
+.section-kicker[tabindex]:focus-visible,.stat[tabindex]:focus-visible,.empty-mark:focus-visible,
+.reading:focus-visible,.reading span[tabindex]:focus-visible{outline:2px solid __TEXT__;
+  outline-offset:2px}
 /* Tonight prophecy cards (mockup p8-tonight.html .card): matchup-first in sober Plex,
    the oracle voice demoted to a gold Cormorant subline (DESIGN §1 broadcast-fact +
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through
