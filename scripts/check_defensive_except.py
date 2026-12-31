@@ -7,9 +7,8 @@ Two patterns are rejected:
   ``KeyboardInterrupt``; catch the specific exception instead (§11).
 * Optional-dependency imports — ``except ImportError`` / ``except
   ModuleNotFoundError``, or the same names passed to ``contextlib.suppress``,
-  make a dependency optional (§5). cvxpy / pyyaml / tabulate are core deps now
-  and the first-party clv / training.report guards were dead code; a dependency
-  is either a core import or it is not used.
+  make a dependency optional (§5). A dependency is either a core import or it
+  is not used.
 
 Deferred imports for heavy-dependency or cycle isolation are still fine: they
 import unconditionally inside the function that needs them and do not catch

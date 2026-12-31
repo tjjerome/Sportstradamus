@@ -13,7 +13,7 @@ import pytest
 # A fresh interpreter per module costs 2-8 s each.
 pytestmark = pytest.mark.slow
 
-_DASHBOARD = Path("src/sportstradamus/dashboard/app.py").resolve()
+_DASHBOARD = Path(__file__).resolve().parents[2] / "src/sportstradamus/dashboard/app.py"
 
 
 @pytest.mark.parametrize(

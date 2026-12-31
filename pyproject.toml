@@ -188,6 +188,8 @@ ignore = [
 # list of "?" placeholders; values are bound parameters.
 "src/sportstradamus/helpers/archive.py" = ["S608"]
 "src/sportstradamus/scripts/merge_archives.py" = ["D", "PLR", "T201", "T203", "S108", "S608"]
+# Its findings on stdout are what pre-commit shows the committer.
+"scripts/check_defensive_except.py" = ["T201"]
 # The STAGE/PLAN/PROGRESS/NOTE lines on stdout are the protocol the job runner reads.
 "src/sportstradamus/helpers/stages.py" = ["T201"]
 # Streamlit runs this file as a script: src/ goes on sys.path before the package imports.
@@ -539,7 +541,9 @@ addopts = "-m 'not integration and not diagnostics and not slow' -n auto --maxpr
 filterwarnings = [
     "error::DeprecationWarning:sportstradamus",
     "error::FutureWarning:sportstradamus",
-    # pandas 3 changes what an empty or all-NA frame contributes to a concat. Eight call sites
-    # persist frames whose column dtypes ride on today's rule; they move with that upgrade.
+    # pandas 3 changes what an empty or all-NA frame contributes to a concat. The board
+    # publisher's two stacks of platform frames (prediction/cli.py) persist columns whose dtype
+    # rides on today's rule, which for a column blank in every frame follows the frames' block
+    # layout, so helpers.frames.concat_rows is not a drop-in there; they move with that upgrade.
     "default:The behavior of DataFrame concatenation with empty or all-NA entries:FutureWarning",
 ]
