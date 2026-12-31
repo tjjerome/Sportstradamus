@@ -23,7 +23,6 @@ and by the file's own date once none is, except a volume denominator's, whose mo
 from __future__ import annotations
 
 import gzip
-import importlib
 import importlib.resources as pkg_resources
 import os
 import pickle
@@ -38,6 +37,7 @@ import pytest
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.io import resolve_model_version
 from sportstradamus.training import artifacts, model_pickle, prior_models
+from sportstradamus.training import report as report_module
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
@@ -317,10 +317,6 @@ def test_resolve_model_version_synthesizes_stable_legacy(tmp_path):
     other.write_bytes(pickle.dumps({"cv": 0.5}))
     assert resolve_model_version(str(other), {"cv": 0.5}) != v1
 
-
-# ``sportstradamus.training`` re-exports the ``report`` function under its submodule's name,
-# which shadows the submodule on attribute access.
-report_module = importlib.import_module("sportstradamus.training.report")
 
 OUTGOING = "20260917.none.aaaaaaaa"
 INCOMING = "20260924.none.bbbbbbbb"

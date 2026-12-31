@@ -9,7 +9,6 @@ served cell at the temperature cap is reported though every gate passes.
 """
 
 import math
-import sys
 from unittest import mock
 from unittest.mock import MagicMock
 
@@ -18,6 +17,7 @@ import pytest
 
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.training import cli as training_cli
+from sportstradamus.training import report as report_module
 from sportstradamus.training.model_strategy import (
     artifact_identity_columns,
     build_artifact_identity,
@@ -26,8 +26,6 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
 )
 from sportstradamus.training.report import GATE_TWIN_COLUMNS, write_model_stats
-
-report_module = sys.modules["sportstradamus.training.report"]
 
 
 def _model_with_diag(diag: dict) -> dict:

@@ -18,7 +18,6 @@ import contextlib
 import dataclasses
 import datetime
 import math
-import sys
 from unittest import mock
 
 import numpy as np
@@ -46,9 +45,8 @@ from sportstradamus.helpers.training_quotes import (
 )
 from sportstradamus.stats import base as base_mod
 from sportstradamus.stats import combo_quote
+from sportstradamus.training import report as report_module
 from sportstradamus.training.report import write_model_stats
-
-report_module = sys.modules["sportstradamus.training.report"]
 
 _LEAGUE, _MARKET = "NFL", "receptions"
 _LINE, _EV = 4.5, 4.1
