@@ -120,6 +120,12 @@ _TICKETS_PER_ROW = 2
 # has no per-side/per-color border of its own — a top strip is the plain-HTML equivalent
 # that still nests inside the container ahead of the native st.* calls below it).
 _RAIL_HEIGHT_PX = 4
+# Whole dollars below this read a 40-cent stake as $0, so a small slip looked free.
+_CENTS_BELOW = 10
+
+
+def _dollars(amount: Decimal) -> str:
+    return f"${amount:,.2f}" if abs(amount) < _CENTS_BELOW else f"${amount:,.0f}"
 
 
 def render_tickets(tickets: list[dict]) -> None:
@@ -142,10 +148,10 @@ def render_tickets(tickets: list[dict]) -> None:
                     st.caption(f"{label}  :{_OUTCOME_COLOR_KEYWORD[outcome]}[{tag}]")
                 metrics = [
                     *ev_metrics(ticket["ev"], ticket["model_ev"]),
-                    ("Stake", f"${ticket['stake']:,.0f}"),
+                    ("Stake", _dollars(ticket["stake"])),
                     (
                         ticket["value_label"],
-                        "—" if ticket["value"] is None else f"${ticket['value']:,.0f}",
+                        "—" if ticket["value"] is None else _dollars(ticket["value"]),
                     ),
                 ]
                 stat_strip([Stat(label, value) for label, value in metrics])

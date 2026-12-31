@@ -703,6 +703,23 @@ def test_a_partial_slip_shows_its_return_and_a_dash_when_none_was_recorded():
     assert returns == ["$30", "—"]
 
 
+def test_a_ticket_under_ten_dollars_shows_its_cents():
+    """Whole dollars made a $0.40 stake read $0, so a small slip looked free."""
+    at = AppTest.from_function(_tickets, default_timeout=15)
+    at.session_state["slips"] = [_slip(stake=Decimal("0.40")), _slip()]
+    at.run()
+    assert not at.exception
+    money = [
+        re.findall(r'(Stake|To win)</div><div class="stat-value">([^<]*)<', m.value)
+        for m in at.markdown
+        if "Stake" in m.value
+    ]
+    assert money == [
+        [("Stake", "$0.40"), ("To win", "$2.40")],
+        [("Stake", "$12"), ("To win", "$72")],
+    ]
+
+
 def test_a_ticket_carries_the_fitted_ev_beside_the_model_ev_and_the_stake():
     t = build_tickets(pd.DataFrame([_slip(ev=0.97)]))[0]
     assert t["ev"] == pytest.approx(0.97)

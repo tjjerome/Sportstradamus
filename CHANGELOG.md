@@ -52,6 +52,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A slip float that fails to open says why under its buttons: no picture-in-picture in the browser, not allowed for the page, a tap that had expired, or the browser's own message; it said "This browser can't float a slip" for every cause.
 - The Games star map says in one line that it did not load when the Plotly script cannot be downloaded; the frame was blank.
 - Receipts and Lab Correlations warn under their timestamp when the nightly run failed a grade or settle stage, as Lab Diagnostics does; the fresh timestamp alone read as up to date.
+- A Receipts ticket shows cents on a stake or return under $10; whole dollars read a $0.40 stake as $0.
 
 ### Changed
 - Receipts' Edge captured header tip says what the number is, the share of the claimed edge that came true on the legs a sportsbook priced; its formula no longer reproduced from the Hit and Model columns beside it, which count every leg.
