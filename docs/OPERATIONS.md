@@ -577,7 +577,8 @@ Quick checks when collection or serving looks wrong:
 - **A ledger stage fails** when the latest board is over two hours old or the paper
   selection fails. Check the publish and entry replay board stages. After a fresh
   publish, retry with `sportstradamus bet ledger-commit --run-slot morning` (use
-  `afternoon` from 17:00 Central). Replaying a committed board adds nothing.
+  `afternoon` from 17:00 Central). Replaying a committed board adds nothing; on a board
+  still over two hours old the command says to run `prophecize` and exits 1.
 - **Whole league unfit to serve** (retrain in flight, schema break): prefix the
   cron line with `SPORTSTRADAMUS_HOLD_LEAGUES=NFL` (comma-separated for several).
   `league_is_live` then reports the league idle, so `prophecize` skips it while

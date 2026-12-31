@@ -7,6 +7,7 @@ import datetime
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.books import PLATFORMS
@@ -465,3 +466,22 @@ def test_ledger_rejects_stale_inputs(monkeypatch, tmp_path):
     entry_boards.capture_board(pd.DataFrame([_offer_row("Player", "NYK/LAL")]), [], stale, stale)
     with pytest.raises(RuntimeError, match="too old"):
         ledger.run_commit(stale.tz_localize("UTC").tz_convert(OWNER_ZONE).date(), "morning")
+
+
+def test_ledger_commit_command_answers_an_old_board_in_one_line(monkeypatch, tmp_path):
+    """The stage raises on an old board; the command the operator retries with says what to run."""
+    _redirect_store(monkeypatch, tmp_path)
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    # Any board is old at once, so the capture lands in today's folder at any hour.
+    monkeypatch.setattr(ledger, "LEDGER_POOL_MAX_AGE", datetime.timedelta(0))
+    stamp = pd.Timestamp.now("UTC").tz_localize(None)
+    entry_boards.capture_board(pd.DataFrame([_offer_row("Player", "NYK/LAL")]), [], stamp, stamp)
+
+    result = CliRunner().invoke(ledger.ledger_commit, ["--run-slot", "morning"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output.count("\n") == 1
+    assert "run prophecize" in result.output
+    with pytest.raises(RuntimeError, match="too old"):
+        ledger.commit_slot("morning")
