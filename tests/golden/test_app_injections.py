@@ -40,6 +40,17 @@ def test_the_starfield_is_shut_out_behind_the_games_forecast():
     assert forecast.group(1) == f"background:{theme.BACKGROUND}"
 
 
+def test_an_icon_only_buttons_word_is_kept_for_a_screen_reader_and_hidden_from_sight():
+    """A phone card's Detail and Add and the shelf's View, Edit and Delete carry a word as
+    their label and show an icon. An armed shelf button, keyed shelf_confirm_*, shows its words."""
+    hidden = re.search(
+        r"([^{}/]*)\{position:absolute;width:1px;\s*height:1px;overflow:hidden", theme.APP_CSS
+    ).group(1)
+    keys = set(re.findall(r'st-key-([a-z_]+?)_?"\]', hidden))
+    assert keys == {"offer_card_detail", "offer_card_add", "shelf_view", "shelf_edit", "shelf_del"}
+    assert hidden.count('button [data-testid="stMarkdownContainer"]') == len(keys)
+
+
 def test_app_injects_css_once_via_markdown():
     # The global <style> block must be injected via st.markdown(unsafe_allow_html=True),
     # NOT st.html: st.html's DOMPurify (USE_PROFILES {html:true}) strips <style> outright,
