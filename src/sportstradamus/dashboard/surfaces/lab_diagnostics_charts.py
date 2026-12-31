@@ -117,6 +117,16 @@ def reliability_diagram(cal_stats: pd.DataFrame) -> go.Figure:
     return fig
 
 
+# The diverging ramp less its pale middle: on a bar, cream reads as a value gone missing, so a
+# skill at zero starts on the first full step of its side.
+_SKILL_SCALE = [
+    [0.0, theme.DIVERGING_COLORS[0]],
+    [0.5, theme.DIVERGING_COLORS[2]],
+    [0.5, theme.DIVERGING_COLORS[7]],
+    [1.0, theme.DIVERGING_COLORS[9]],
+]
+
+
 def bss_bar(bss_df: pd.DataFrame) -> go.Figure:
     """Horizontal bar chart of Brier Skill Scores by league-market."""
     fig = px.bar(
@@ -125,7 +135,7 @@ def bss_bar(bss_df: pd.DataFrame) -> go.Figure:
         y="Label",
         orientation="h",
         color="BSS",
-        color_continuous_scale=theme.DIVERGING_COLORS,
+        color_continuous_scale=_SKILL_SCALE,
         color_continuous_midpoint=0,
         labels={"BSS": "Brier Skill Score", "Label": ""},
     )

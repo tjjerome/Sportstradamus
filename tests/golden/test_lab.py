@@ -28,6 +28,7 @@ from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
 )
 from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import (
     bias_bar,
+    bss_bar,
     coverage_bar,
     reliability_diagram,
 )
@@ -185,6 +186,19 @@ def test_reference_lines_wear_the_gray_token(subtests):
         with subtests.test(name):
             assert {shape.line.color for shape in fig.layout.shapes} == {theme.GRAY}
     assert reliability_diagram(bins).data[0].line.color == theme.GRAY
+
+
+def test_a_skill_bar_at_zero_keeps_a_colour_of_its_side():
+    """The diverging ramp's middle is cream, so a market with no skill either way drew a pale
+    bar that read as a value gone missing."""
+    skill = pd.DataFrame({"Label": ["NBA - PTS", "NBA - AST", "NBA - REB"], "BSS": [-0.2, 0, 0.1]})
+    axis = bss_bar(skill).layout.coloraxis
+    assert axis.cmid == 0
+    pale = set(theme.DIVERGING_COLORS[3:7])
+    assert not pale & {colour for _, colour in axis.colorscale}
+    # Either side of zero starts on its own first step: no blend through the middle.
+    middle = [colour for place, colour in axis.colorscale if place == 0.5]
+    assert middle == [theme.DIVERGING_COLORS[2], theme.DIVERGING_COLORS[7]]
 
 
 def test_lifecycle_funnel_stage_values_in_order_monotonic_case():
