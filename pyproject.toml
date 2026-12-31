@@ -481,9 +481,10 @@ ignore_names = [
     "xk", "convergence",
     # Schema constants the tests hold a frame's columns to.
     "CALIBRATION_COLS", "LEG_FIELDS",
-    # Hand tools the docs name: the prop price scorecard (docs/data_collectors.md) and the
-    # story-log reader (docs/story_voice.md, docs/OPERATIONS.md).
-    "prop_price_scorecard", "read_story_log",
+    # Hand tools the docs name: the prop price scorecard (docs/data_collectors.md), the
+    # story-log reader (docs/story_voice.md, docs/OPERATIONS.md) and the SHAP CSV rebuild
+    # (docs/ARCHITECTURE.md "Refresh the per-cell SHAP diagnostic CSVs").
+    "prop_price_scorecard", "read_story_log", "see_features",
     # Kept unwired on purpose for a marginalized-ZINB head (docs/operation_ship_references.md).
     "ZeroTruncatedNB",
     # The exact integer kernel, research-only until the owner picks a push contract

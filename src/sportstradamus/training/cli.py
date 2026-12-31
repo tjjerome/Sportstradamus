@@ -65,9 +65,6 @@ from sportstradamus.training.ship_config import (
     resolve_flag_target_normalization,
 )
 
-warnings.simplefilter("ignore", UserWarning)
-np.seterr(divide="ignore", invalid="ignore")
-
 # A native extension can abort the interpreter outright — LightGBM's cv corrupted the heap and
 # took both NFL carries confirm nominees with it — leaving no traceback in a log that captures
 # stderr, which reads as a swallowed exception. The fault stack is the only evidence there is.
@@ -749,6 +746,8 @@ def meditate(
     # stages plus per-league/-cell guards, not nested logic.
     # style: allow-length — the CLI orchestrator: one parameter line per option, then the
     # per-cell knob resolution that forwards them.
+    warnings.simplefilter("ignore", UserWarning)
+    np.seterr(divide="ignore", invalid="ignore")
     _validate_mode_flags(
         deterministic=deterministic,
         holdout_blind=holdout_blind,

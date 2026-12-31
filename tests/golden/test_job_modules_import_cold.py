@@ -35,3 +35,41 @@ def test_a_jobs_module_imports_on_its_own(module):
     )
 
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+# torch and the training command cost a serving process about 2.5 s of import and train nothing.
+@pytest.mark.parametrize(
+    "module",
+    ["sportstradamus.prediction.cli", "sportstradamus.nightly", "sportstradamus.dashboard.app"],
+)
+def test_a_module_that_never_trains_loads_neither_torch_nor_the_training_command(module):
+    training_stack = {"torch", "lightgbmlss", "sportstradamus.training.cli"}
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"import sys, {module}; print(sorted({training_stack} & set(sys.modules)))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout.splitlines()[-1] == "[]"
+
+
+def test_importing_the_training_command_silences_nothing():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import warnings, numpy, sportstradamus.training.cli;"
+            "print([f[0] for f in warnings.filters if f[2] is UserWarning and f[1] is None],"
+            " numpy.geterr()['divide'], numpy.geterr()['invalid'])",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout.splitlines()[-1] == "[] warn warn"

@@ -73,6 +73,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `double_poisson.py` clamps phi to `helpers.distributions`' `DP_PHI_FLOOR` and `DP_PHI_CEILING` instead of its own copies; the centered SkewNormal docstring states the 0.99 skew bound the code applies.
 - The parlay history's upsert and read and the book stamp stack frames through `helpers.frames.concat_rows`: same stored dtypes, no pandas concat `FutureWarning`.
 - Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
+- `sportstradamus.training` re-exports nothing; import each name from its own module. `prophecize` and `reflect` no longer load torch and the training command at import, and `meditate`'s `UserWarning` filter and numpy divide/invalid silence apply only inside `meditate`.
 
 ### Removed
 - `--confirm`'s league activation guard, empty since MLB and NHL went live.

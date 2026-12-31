@@ -212,7 +212,7 @@ Sportstradamus/
 | `lineage.py` / `matrix_audit.py` | Deterministic matrix manifests for quarantined rebuilds; read-only cache integrity audit |
 | `model_strategy/` | Per-cell strategy sweep/confirm harness: registry, TPE search, the sweep (`sweep` is the command and the parallel board run; `sweep_cells` the cells in scope and their training-matrix contract, `sweep_corners` the corners scored ahead of the sampler, `sweep_trials` one `meditate` trial, `sweep_scoring` a corner through the ship gates, `sweep_search` one cell's study and its ranking, `sweep_board` the board CSV and what a resume reuses, `sweep_priced` the PR-1 objective, `sweep_ledger` the nominee-ledger discounts, `sweep_report` the printed summaries), and the confirm walk (`confirm` walks the cells, `confirm_nominees` picks each cell's nominees, `confirm_runs` runs and scores them); `priced_select` is rule PR-1, which ranks and guards a priced cell's recipes on the rows we price |
 | `role_specs.py`, `structural_context.py`, `structural_strategies.py` | Role/position group columns and shared context for the structural calibration methods |
-| `__init__.py` | Re-exports the public API |
+| `__init__.py` | A docstring only: its re-exports loaded `training.cli`, torch and SHAP into every job that touched one training module, so import each module by its own path |
 
 ### `prediction/` — The `prophecize` pipeline
 

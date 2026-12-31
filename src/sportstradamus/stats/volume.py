@@ -209,8 +209,7 @@ def load_volume_model_params(stat_data, offers, market, date, position_filter=No
     for c in categories:
         playerStats[c] = playerStats[c].astype("category")
 
-    # training/__init__ imports training.cli, which imports this package, so the
-    # decode registry can only be reached once sportstradamus.stats is loaded.
+    # Deferred: the decode registry imports lightgbm, which loading a league's stats never needs.
     from sportstradamus.training.baselines import decode_model_params, serve_offset_mode
 
     set_model_start_values(
