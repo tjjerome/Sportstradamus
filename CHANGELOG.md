@@ -64,6 +64,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The short-line drop on yards markets exempts only a real "A vs. B" matchup, not any name with "vs" and one more character.
 - The two-part CDF correction raises on a positive value whose role and position group the blob never fitted, where it returned unset memory.
 - Training no longer stops on a test set whose settled rows all went one way.
+- `model_stats` fills `ece_equal_mass`, `ece_null_bias`, `ece_debiased`, `g1_ci_lo/hi` and `g1_ci_lo/hi_oracle`, blank until now, from the gate layer's values.
 
 ### Changed
 - A league with no game-line model file logs a warning when its games are priced.
