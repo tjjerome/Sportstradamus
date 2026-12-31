@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ import pandas as pd
 import pytest
 from scipy.stats import norm
 
+from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.columns import (
     CONSENSUS_EDGE,
     LABELS,
@@ -49,6 +51,7 @@ from sportstradamus.helpers.io import LINE_MOVEMENT_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction import cli as prediction_cli
 from sportstradamus.prediction.line_movement import build_line_movement
+from tests.golden.test_design_tokens import _contrast, _rgb
 
 # A signed percent column the generic grid tests paint as the heatmap.
 _EDGE = "Edge"
@@ -103,6 +106,22 @@ def test_heatmap_thresholds_are_absolute_not_fraction_of_max() -> None:
     # set the scale and everything looked extreme).
     for edge in ("<= -10.0", "<= -4.0", "< 4.0", "< 10.0"):
         assert f"params.value {edge} ?" in js
+
+
+# WCAG AA for text under 24px.
+_AA_TEXT = 4.5
+
+
+def test_every_heat_fill_carries_text_that_clears_aa() -> None:
+    """The light text token sat on all four fills at 1.96 to 4.15:1. A light fill takes the
+    dark token and a deep one the light, each fill a step of the diverging ramp."""
+    options = build_themed_grid_options(_GRID_DF, numeric_cols=_NUMERIC, heatmap_col=_EDGE)
+    js = _column_defs(options)[_EDGE]["cellStyle"].js_code
+    painted = re.findall(r"'backgroundColor':'(#\w{6})','color':'(#\w{6})'", js)
+    assert len(painted) == len(set(painted)) == 4
+    for fill, ink in painted:
+        assert fill in theme.DIVERGING_COLORS and ink in (theme.TEXT, theme.BACKGROUND)
+        assert _contrast(_rgb(ink), _rgb(fill)) >= _AA_TEXT, (fill, ink)
 
 
 def test_glow_col_adds_the_row_class_beside_the_rail() -> None:

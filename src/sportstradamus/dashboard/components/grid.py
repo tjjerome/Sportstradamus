@@ -86,14 +86,19 @@ _BOARD_WIDTHS = {
     "Boost": 82,
 }
 
-# Light text (textColor token) reads on every painted bucket because only the saturated
-# ramp ends are painted — the near-neutral band stays unpainted.
-_HEAT_TEXT = theme.TEXT
-# Saturated diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the
-# centre (negative edge), mild/strong blue above it. The deepest ramp ends ([0]/[9]) and
-# the neutral middle stay unpainted so only genuine outliers carry a tint.
-_NEG_STRONG, _NEG_MILD = theme.DIVERGING_COLORS[1], theme.DIVERGING_COLORS[2]
-_POS_MILD, _POS_STRONG = theme.DIVERGING_COLORS[6], theme.DIVERGING_COLORS[7]
+# Diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the centre (negative
+# edge), mild/strong blue above it. The neutral middle stays unpainted so only genuine
+# outliers carry a tint. Each is a step whose text clears WCAG AA (4.5:1): the light text
+# token on the two deep steps (6.27 and 5.94), the dark background token on the two light
+# ones (6.25 and 7.93). On the steps between ([1] and [7]) neither token reaches 4.2.
+_NEG_STRONG, _NEG_MILD = theme.DIVERGING_COLORS[0], theme.DIVERGING_COLORS[2]
+_POS_MILD, _POS_STRONG = theme.DIVERGING_COLORS[6], theme.DIVERGING_COLORS[8]
+_HEAT_INK = {
+    _NEG_STRONG: theme.TEXT,
+    _NEG_MILD: theme.BACKGROUND,
+    _POS_MILD: theme.BACKGROUND,
+    _POS_STRONG: theme.TEXT,
+}
 # Absolute |edge − centre| thresholds (in the heatmap column's own units — percentage
 # points for the by-side panel's ROI) that split the buckets: below MILD stays unpainted,
 # MILD..STRONG paints the mild bucket, at/beyond STRONG the saturated one. Absolute, not a
@@ -253,7 +258,7 @@ def _heat_expr(bg: str) -> str:
         "{'backgroundColor':'"
         + bg
         + "','color':'"
-        + _HEAT_TEXT
+        + _HEAT_INK[bg]
         + "','textAlign':'right','fontFamily':'IBM Plex Mono, monospace'}"
     )
 
