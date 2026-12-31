@@ -10,6 +10,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - `tail-scorecard`, `realized-replay`, `play-replay` and `feature-parity` are commands of a new `sportstradamus report` group; they left `admin`, which keeps archive and data maintenance.
+- One spelling per option. Date windows are `--start` / `--end`: `report play-replay` and the `dashboard_pillars`, `entry_recheck` and `entry_audit` scripts (were `--since` / `--until`), `simulate validate` (was `--from` / `--to`), `report realized-replay --live-start` / `--live-end` (were `--live-since` / `--live-until`). Output paths are `--out`: `admin merge-archives`, `comp_feature_stability`, `optimize_comp_weights` (were `--output`).
 
 ### Removed
 - `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.

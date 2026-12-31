@@ -750,7 +750,7 @@ separate forward evidence before claiming profitability. The model gates in
 
 #### Repeated Board prices
 
-Run `poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --since START --until END`
+Run `poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --start START --end END`
 on captured Boards. Dates are inclusive. Use `--boards-dir` for a local copy of
 `entry_boards`. This read-only diagnostic covers NBA, NFL and NHL players on both
 apps. It keeps every supported date seen in history or on a pregame Board. Review
@@ -793,7 +793,7 @@ mismatch leaves the publication unverified.
 Run the read-only forward audit on a matching Board and ledger snapshot.
 
 ```bash
-poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --since START --until END --boards-dir BOARDS --ledger-dir data/ledger
+poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --start START --end END --boards-dir BOARDS --ledger-dir data/ledger
 ```
 
 The audit replays each decision from the earlier Board with its original
@@ -831,7 +831,7 @@ paper ledger and from the last-retained-price report.
 #### Reproduce the partial-history audit
 
 ```bash
-poetry run python -m sportstradamus.scripts.entry_audit src/sportstradamus/data/runtime/history.parquet --since 2026-11-30 --until 2026-12-15 --ledger-dir data/ledger --parlay-dir src/sportstradamus/data/runtime/parlay_hist
+poetry run python -m sportstradamus.scripts.entry_audit src/sportstradamus/data/runtime/history.parquet --start 2026-11-30 --end 2026-12-15 --ledger-dir data/ledger --parlay-dir src/sportstradamus/data/runtime/parlay_hist
 ```
 
 History retains last scores and misses earlier boards. The top five pool counts one
@@ -850,7 +850,7 @@ to +80.4%). It reached two entries on 12 dates and three on nine. No Flex entrie
 qualified and only one strongest entry was on Sleeper. These data do not establish
 positive returns or consistent daily availability.
 
-Including the five earlier partial dates (use `--since 2026-11-25`) tests sensitivity to
+Including the five earlier partial dates (use `--start 2026-11-25`) tests sensitivity to
 the start date. Of 92 top-five legs in the two-pick context, 88 graded at +2.85%
 expected and −3.87% observed reference return. Their 26 overlapping same-time pairs
 returned −34.31% against +6.72% expected. Across all 21 available dates the broader

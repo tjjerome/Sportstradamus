@@ -449,7 +449,8 @@ def write_replay(table: pd.DataFrame, path: Path, leagues: set[str]) -> None:
     help="Test rows dated before this are the cell, league and l2 scopes' offline sample.",
 )
 @click.option(
-    "--live-since",
+    "--live-start",
+    "live_since",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=realized.COUNT_ONCE_FROM.strftime("%Y-%m-%d"),
     show_default=True,
@@ -457,7 +458,8 @@ def write_replay(table: pd.DataFrame, path: Path, leagues: set[str]) -> None:
     "(count-once holds from COUNT_ONCE_FROM).",
 )
 @click.option(
-    "--live-until",
+    "--live-end",
+    "live_until",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=None,
     help="Live legs, and the posted scope's offline legs, dated before this day count "

@@ -350,7 +350,7 @@ read-only) or the stored simulations, so a report can run beside any cron job.
 
 ### 8.1 What a league must show before it serves
 
-`simulate validate LEAGUE --from --to --out` walks game dates forward
+`simulate validate LEAGUE --start --end --out` walks game dates forward
 (`football/walk.py` for the NFL). Each game is built as of its date on tables fitted on the
 seasons before its own, simulated at the serving count and weighed to the book's closing
 line, and set beside what happened. `--listed` replays a game on the roster its week's

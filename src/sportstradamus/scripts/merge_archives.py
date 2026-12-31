@@ -23,7 +23,7 @@ old copy is dropped, so an in-place merge's peak disk grows by about that much o
 the ~1.8 GB file.
 
 The source is attached read-only and never modified. The target is rebuilt in
-place (a timestamped ``.bak-<epoch>`` is written first) unless ``--output``
+place (a timestamped ``.bak-<epoch>`` is written first) unless ``--out``
 directs the union to a fresh file instead. The CLI holds ``scripts/run_job.sh``'s
 shared archive flock, so an in-place rebuild serializes against a live cron write.
 
@@ -31,7 +31,7 @@ Usage
 -----
     sportstradamus admin merge-archives --source /tmp/prod_archive_snapshot.duckdb --dry-run
     sportstradamus admin merge-archives --source /tmp/prod_archive_snapshot.duckdb
-    sportstradamus admin merge-archives --source other.duckdb --output merged.duckdb
+    sportstradamus admin merge-archives --source other.duckdb --out merged.duckdb
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ def merge_archives(
     if output is not None:
         output = Path(output)
         if output.resolve() in (source.resolve(), target.resolve()):
-            raise ValueError("--output must differ from both --source and --target")
+            raise ValueError("--out must differ from both --source and --target")
 
     if not dry_run:
         if output is not None:
@@ -240,7 +240,8 @@ def merge_archives(
     "(default: $SPORTSTRADAMUS_ARCHIVE_DB or archive/archive.duckdb).",
 )
 @click.option(
-    "--output",
+    "--out",
+    "output",
     default=None,
     type=click.Path(path_type=Path),
     help="Write the union to a NEW file instead of mutating --target.",

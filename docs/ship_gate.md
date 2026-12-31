@@ -289,7 +289,7 @@ plus pick'em rows of cells whose test over-rate sits in [.40, .60], the recommen
 claimed mean plus the one-sided 90 % lower bound of `hit − read`) and
 `l2_flag = implied_live_hit_lb > 1/1.83`. Its
 pre-registered read: over six league-windows (two 30-day windows each for NBA, NFL, NHL, run with
-`--live-since`/`--live-until`) the flag agrees with live's side of .5464 in ≥ 5 of 6 and the gaps sit
+`--live-start`/`--live-end`) the flag agrees with live's side of .5464 in ≥ 5 of 6 and the gaps sit
 within .03 in ≥ 4 of 6; killed at ≤ 3 of 6 or misses > .05 in ≥ 3 of 6. Never a gate.
 
 ### The priced-row verdict (`ship priced`)

@@ -18,10 +18,10 @@ Options:
   --offline-before [%Y-%m-%d]  Test rows dated before this are the cell, league
                                and l2 scopes' offline sample.  [default:
                                2026-10-09]
-  --live-since [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
+  --live-start [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
                                dated from this day count (count-once holds from
                                COUNT_ONCE_FROM).  [default: 2026-10-09]
-  --live-until [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
+  --live-end [%Y-%m-%d]        Live legs, and the posted scope's offline legs,
                                dated before this day count (default: every
                                settled leg).
   --out PATH                   Sandbox CSV of the same scope rows.  [default:

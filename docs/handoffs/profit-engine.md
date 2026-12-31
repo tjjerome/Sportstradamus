@@ -65,7 +65,7 @@ Those weights, not the error at the line, are what the model lane must move.
 ## 3. Verify before you trust
 
 Run `sportstradamus report play-replay --history <frozen history> --entries <frozen parlay_hist>
---since 2026-10-09 --until 2026-11-24` on the frozen copies in the lane directory (§8). A correct
+--start 2026-10-09 --end 2026-11-24` on the frozen copies in the lane directory (§8). A correct
 build prints:
 
 - Play `model_edge`, all leagues and kinds: 9,386 legs, claim .601, hit .493, return −8.8 %.
@@ -219,7 +219,7 @@ on record. It leaves missing book and simulation prices missing. The old archive
 backfills remain part of the historical evidence and cannot be distinguished from all live
 forecasts. A model change earns weight only on predictions published after it takes effect.
 The research comparison runs with
-`python -m sportstradamus.scripts.dashboard_pillars HISTORY --since YYYY-MM-DD --until YYYY-MM-DD`.
+`python -m sportstradamus.scripts.dashboard_pillars HISTORY --start YYYY-MM-DD --end YYYY-MM-DD`.
 It uses saved posted rungs, groups by original scoring run, freezes each fit at the earlier of
 the scoring day and game date and never writes fitted weights. Its monotone curves are a
 threshold-only diagnostic. Promotion still requires a complete path replay and §7 gates.

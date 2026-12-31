@@ -18,7 +18,7 @@ ladder step skipped, reported as `ladder: skipped`. It is also the expensive tab
 (~22.5M rows), so an in-place merge's peak disk grows by roughly its size.
 
 The source archive is opened read-only and never modified. The target is rebuilt in
-place — with a timestamped `.bak-<epoch>` written first — unless `--output` sends the
+place — with a timestamped `.bak-<epoch>` written first — unless `--out` sends the
 union to a new file instead.
 
 ## Pull production into dev
@@ -68,7 +68,7 @@ there with dev's snapshot as `--source`. Re-running on already-merged data is a 
 |---|---|
 | `--source FILE` | Archive to merge FROM (read-only, never modified). Required. |
 | `--target FILE` | Archive to merge INTO, rebuilt in place. Defaults to `$SPORTSTRADAMUS_ARCHIVE_DB` or `archive/archive.duckdb`. |
-| `--output PATH` | Write the union to a new file and leave both inputs untouched. |
+| `--out PATH` | Write the union to a new file and leave both inputs untouched. |
 | `--dry-run` | Report row counts only; write nothing. |
 | `--no-backup` | Skip the pre-merge `.bak-<epoch>` copy of the target. |
 
