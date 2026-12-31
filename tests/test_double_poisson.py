@@ -10,6 +10,7 @@ import pytest
 import torch
 
 from sportstradamus.double_poisson import DoublePoisson, DoublePoissonTorch
+from sportstradamus.helpers.distributions import DP_PHI_CEILING, DP_PHI_FLOOR
 
 PARAM_GRID = [(0.5, 0.5), (0.5, 1.0), (0.5, 2.0), (0.5, 4.0), (2.0, 0.5), (2.0, 2.0), (6.0, 1.0)]
 
@@ -78,6 +79,12 @@ def test_zero_and_low_mean_edges():
     # Under-dispersion pulls P(0) below the Poisson's (the zero-deflation fix).
     p0_poisson = torch.distributions.Poisson(torch.tensor(0.5)).log_prob(torch.tensor(0.0))
     assert lp0.item() < p0_poisson.item()
+
+
+def test_phi_is_clamped_to_the_limits_the_numpy_decode_uses():
+    assert (DP_PHI_FLOOR, DP_PHI_CEILING) == (0.02, 25.0)
+    railed = DoublePoissonTorch(torch.tensor([3.0, 3.0]), torch.tensor([1e-9, 1e9]))
+    assert railed.phi.tolist() == pytest.approx([DP_PHI_FLOOR, DP_PHI_CEILING])
 
 
 def test_wrapper_contract():
