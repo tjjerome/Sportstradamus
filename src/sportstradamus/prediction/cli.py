@@ -34,6 +34,7 @@ from sportstradamus.blend.game_app_replay import captured_slate_starts
 from sportstradamus.blend.game_lines import forecasts
 from sportstradamus.blend.game_validation import game_replay_starts
 from sportstradamus.books import PLATFORMS, get_sleeper, get_ud
+from sportstradamus.collectors import capture
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
 from sportstradamus.collectors.weather import nfl_kickoffs
@@ -294,6 +295,8 @@ def main(progress, contest_variant, log_level):
         for platform, scrape in scrapes.items()
     }
     pool.shutdown()
+    # Here, once Underdog's scrape has ended: its poll capture runs inside it.
+    capture.note_failures()
     # The later stages read the apps Underdog first, the order the curves pool their lines in.
     records = {platform: scored[platform] for platform in PLATFORMS if scored[platform] is not None}
     if records:

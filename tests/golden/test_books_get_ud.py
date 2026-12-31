@@ -34,6 +34,7 @@ import pytest
 import requests
 
 from sportstradamus.books import underdog
+from sportstradamus.collectors import capture
 from sportstradamus.helpers import scraping
 from sportstradamus.helpers.scraping import BROWSER_USER_AGENT, Scrape
 
@@ -665,7 +666,7 @@ def test_get_ud_captures_alternate_game_prices_at_their_observation_time(
 
 
 def test_get_ud_serves_the_board_when_the_capture_fails(
-    monkeypatch: pytest.MonkeyPatch, offline, tmp_path
+    monkeypatch: pytest.MonkeyPatch, offline, tmp_path, capsys
 ) -> None:
     scraper = _FakeScraper(_CAPTURE_ROUTES)
     monkeypatch.setattr(underdog, "_get_scraper", lambda: scraper)
@@ -673,11 +674,17 @@ def test_get_ud_serves_the_board_when_the_capture_fails(
     def _fail(*args, **kwargs):
         raise OSError("capture disk full")
 
+    # The count lives for the process: drop what an earlier test's failed capture left in it.
+    capture.note_failures()
+    capsys.readouterr()
     for step in ("write_poll_capture", "_ud_pills", "write_entry_capture"):
         with monkeypatch.context() as patch:
             patch.setattr(underdog, step, _fail)
 
             assert underdog.get_ud(capture_dir=tmp_path / step, scored_at=_SCORED_AT) == _EXPECTED
+        # The failure is counted for the job's summary, where the log line never reached.
+        capture.note_failures()
+        assert capsys.readouterr().out == "NOTE\t1 capture not written: Underdog poll\n"
         # The line states need no request, so only a failure writing them loses them.
         written = (tmp_path / step / "lines" / "date=2026-06-03" / "215007.parquet").is_file()
         assert written == (step != "write_poll_capture")

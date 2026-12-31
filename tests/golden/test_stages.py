@@ -120,6 +120,7 @@ def test_the_summary_names_failed_skipped_unfinished_and_slowest_stages():
         # tqdm redraws with carriage returns, so a STAGE line can follow a bar frame.
         "\r 50%|##| 5/10 [00:01<00:01, 3.2it/s]STAGE\tfail\tscore Underdog\t630\tKeyError: 'x'\n"
         "STAGE\tskip\tentries Underdog\t\tneeds score Underdog\n"
+        "\r 80%|##| 8/10 [00:02<00:01, 3.2it/s]NOTE\t2 captures not written: NBA lineup, MLB weather\n"
         "STAGE\tstart\thistory\t\t\n"
         "Traceback (most recent call last):\n"
     )
@@ -128,11 +129,21 @@ def test_the_summary_names_failed_skipped_unfinished_and_slowest_stages():
         "failed: score Underdog (KeyError: 'x')",
         "skipped: entries Underdog (needs score Underdog)",
         "unfinished: history",
+        "notes: 2 captures not written: NBA lineup, MLB weather",
         "slowest: score Underdog 630s, load NBA 12s",
     ]
 
 
-def test_the_live_view_lines_leave_the_summary_alone(capsys):
+def test_the_summary_keeps_the_first_notes_and_counts_the_rest():
+    """meditate's ship-gate table is a note per row: the ping names it, the log holds it."""
+    log = "".join(f"NOTE\t| NFL market {row} | g4 |\n" for row in range(1, 8))
+
+    assert _summary("NOTE\tSHIP-GATE WARNINGS\nNOTE\t\n" + log) == [
+        "notes: SHIP-GATE WARNINGS; | NFL market 1 | g4 |; | NFL market 2 | g4 |; and 5 more"
+    ]
+
+
+def test_the_plan_and_progress_lines_leave_the_summary_alone_and_the_notes_join_it(capsys):
     stages_module.plan("train NFL tds")
     stages_module.progress("hyperparameter search", 12, 150, 300.0)
     stages_module.progress("matrix")
@@ -146,7 +157,10 @@ def test_the_live_view_lines_leave_the_summary_alone(capsys):
         ["NOTE", "SHIP-GATE WARNINGS"],
         ["NOTE", "| cell |"],
     ]
-    assert _summary(out + "STAGE\tstart\ta\t\t\nSTAGE\tok\ta\t3\t\n") == ["slowest: a 3s"]
+    assert _summary(out + "STAGE\tstart\ta\t\t\nSTAGE\tok\ta\t3\t\n") == [
+        "notes: SHIP-GATE WARNINGS; | cell |",
+        "slowest: a 3s",
+    ]
 
 
 def _missing_actual():

@@ -25,6 +25,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `backfill_historical_odds --check-all` logs a bought date as `YYYY-MM-DD`, as every other run does, so a date is not bought twice; an older resume log is read in either format and rewritten in the one, atomically.
 - `bankroll.parquet`'s `n_entries_pending` counts the slate's committed entries the trajectory still holds unsettled; every row had carried a placeholder 0 (rows written before stay 0).
 - `prophecize --contest-variant` help no longer names a `bet pickem` path through `prophecize` or a 2-3 / 4-6 leg split the pools do not have.
+- A job's Healthchecks ping carries a `notes:` line from the run's NOTE lines (`scripts/stage_summary.sh`): `prophecize` counts there the captures it could not write (lineup, weather, injury, Underdog poll), which were only an ERROR in the log, and `meditate`'s ship-gate warnings show there too. Neither changes the job's exit status.
+
 ### Removed
 - `fetch fp import-curl --weekly/--season-long`, the catalog field `weekly` and the cadence column of `fetch <source> list`: `run`, `backfill` and `season` fetched both kinds alike.
 - The catalog fields `method` and `json_body`, and the method in `fetch <source> list`, `run --dry-run` and the run report: every collector request is a GET.

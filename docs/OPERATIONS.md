@@ -112,8 +112,13 @@ status=<verdict> duration=… limit=…`, then the run's stages as
 failed: score Sleeper (KeyError: 'Platform')
 skipped: entries Sleeper (needs score Sleeper)
 unfinished: history
+notes: 2 captures not written: NBA lineup, Underdog poll
 slowest: score Underdog 630s, update NFL 212s, entries Underdog 190s
 ```
+
+`notes:` carries what a run reports without failing (`helpers/stages.py` `note`): the
+captures `prophecize` could not write, and `meditate`'s ship-gate warnings. It shows the
+first three notes and counts the rest; the log holds them all.
 
 The verdict is `ok`, `fail` (a non-zero exit), `overran` (a clean run that ended past its
 limit) or `killed` (`unfinished` names the stage it was in). Every verdict but `ok` pings

@@ -24,6 +24,7 @@ from click.testing import CliRunner
 
 from sportstradamus.blend import ev_stamp
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves
+from sportstradamus.collectors import capture
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers.stages import DEADLINE_ENV
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
@@ -381,6 +382,36 @@ def test_a_late_run_drops_its_optional_stages_and_still_publishes(monkeypatch, t
     assert result.exit_code == 1
     assert _stages(result) == _ended({"captures": "skip", "prune feature log": "skip"})
     writers.write_current_offers.assert_called_once()
+
+
+def test_a_capture_that_failed_is_counted_in_a_note_and_costs_the_run_nothing(
+    monkeypatch, tmp_path
+):
+    """A failed capture never raises, so it was an ERROR in the log and nothing in the ping."""
+    # The count lives for the process: drop what an earlier test's failed capture left in it.
+    capture.note_failures()
+    result, _ = _run_board(monkeypatch, tmp_path)
+
+    assert "NOTE\t" not in result.output
+
+    def refused():
+        raise ConnectionError("lineups feed refused")
+
+    writers = Mock()
+    writers.capture_lineups.side_effect = lambda stats, scored_at: capture.capture_league(
+        "NBA", "lineup", refused, tmp_path, scored_at
+    )
+    writers.capture_injuries.side_effect = lambda scored_at: capture.capture_league(
+        "MLB", "injury", refused, tmp_path, scored_at
+    )
+    result, _ = _run_board(monkeypatch, tmp_path, writers=writers)
+
+    assert result.exit_code == 0, result.output
+    assert _stages(result) == _ended({})
+    assert "NOTE\t2 captures not written: NBA lineup, MLB injury\n" in result.output
+    # The count is one run's: the next run's note starts from nothing.
+    result, _ = _run_board(monkeypatch, tmp_path)
+    assert "NOTE\t" not in result.output
 
 
 def _nhl_assists_slate() -> pd.DataFrame:

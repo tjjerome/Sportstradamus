@@ -17,6 +17,7 @@ import requests
 from tqdm import tqdm
 
 from sportstradamus.books.underdog_game import alternate_game_contracts, game_contracts
+from sportstradamus.collectors.capture import record_failure
 from sportstradamus.collectors.underdog_capture import (
     GameAlternateSnapshot,
     by_id,
@@ -597,4 +598,5 @@ def get_ud(
             write_entry_capture(pills, statuses, capture_dir, scored_at)
         except Exception:
             logger.exception("Underdog poll capture failed")
+            record_failure("Underdog poll")
     return offers
