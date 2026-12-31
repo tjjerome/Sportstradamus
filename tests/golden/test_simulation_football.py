@@ -689,6 +689,20 @@ def test_refit_refuses_plays_that_lack_a_season_and_leaves_the_held_table(quick_
     assert league.TABLE_PATH.read_text() == held
 
 
+@pytest.mark.slow
+def test_refit_refuses_a_pass_lean_that_carried_nothing_and_leaves_the_held_table(
+    quick_refit, nflverse, monkeypatch
+):
+    reported(monkeypatch, [])
+    monkeypatch.setattr(anchor, "lean_told", lambda *told: np.array([0.0, 1.0, 4.0]))
+    held = hold(through="2026-01-04")
+
+    with pytest.raises(league.RefitRefused, match="carried"):
+        league.refit(quick_refit)
+
+    assert league.TABLE_PATH.read_text() == held
+
+
 @pytest.fixture
 def period_store(nflverse, monkeypatch):
     """The made-up season, stored.

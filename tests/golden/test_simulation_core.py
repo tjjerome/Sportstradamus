@@ -25,6 +25,7 @@ from sportstradamus.simulation import (
     validate,
 )
 from sportstradamus.simulation.draws import GameDraws
+from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import (
     Game,
     Margin,
@@ -219,6 +220,22 @@ def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells
     missed = [((played - anchor.target_scores(own, lifted, each)) ** 2).sum() for each in tried]
     assert weight(played) == pytest.approx(tried[np.argmin(missed)], abs=1e-3)
     assert 0.05 < weight(played) < 0.95
+
+
+def test_a_lean_spread_is_refused_where_the_pilots_leans_carried_nothing():
+    rng = np.random.default_rng(0)
+    leans = 0.2 * rng.standard_normal((2_000, 1))
+    value = 30 + 40 * leans[:, 0] + rng.standard_normal(2_000)
+    told = [anchor.lean_told(value, leans, seen) for seen in (21.0, 33.0, 38.0)]
+    carried, rest, missed = sum(told)
+    # A fit whose leans carried is read as it was.
+    assert anchor.fit_lean(told, 0.2) == float(
+        0.2 * np.clip(np.sqrt((missed - rest) / carried) / 0.2, *anchor.FORM_RANGE)
+    )
+    # One whose leans moved nothing, or less than their own noise, has no spread to read.
+    for nothing in (0.0, -3.0):
+        with pytest.raises(RefitRefused, match="carried"):
+            anchor.fit_lean([np.array([nothing, rest, missed])], 0.2)
 
 
 def _game_draws() -> draws.GameDraws:
