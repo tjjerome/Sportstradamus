@@ -349,7 +349,7 @@ def test_four_tabs_each_name_the_window_and_the_rows_they_read(monkeypatch, tmp_
 
 @pytest.mark.slow
 def test_game_replay_pairs_shared_scores_with_pooled_prices_before_history_loads(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, printed_cells
 ):
     row = {
         "League": "NFL",
@@ -393,6 +393,8 @@ def test_game_replay_pairs_shared_scores_with_pooled_prices_before_history_loads
         0.18,
     ]
     assert pd.isna(long.loc[0, "ROI"]) and long.loc[0, "Wagers"] == 0
+    # No week of the long window has settled: its return prints a dash, where it read "None".
+    assert printed_cells(at.dataframe[0]).loc[0, ["Brier", "ROI"]].tolist() == ["0.1800", "—"]
 
 
 CV = 0.35

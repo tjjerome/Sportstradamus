@@ -269,30 +269,22 @@ def _label(col: str) -> str:
     return " ".join(words)[:1].upper() + " ".join(words)[1:]
 
 
-def _column_config(view: pd.DataFrame, cols: list[str]) -> dict[str, st.column_config.Column]:
-    """Streamlit column_config: a readable header on every column, a 3-decimal NumberColumn
-    for float metric columns, and the ↑/↓ direction help where one is known. Float detection
-    is by dtype, so integer counts and boolean gate flags keep their natural rendering.
-    """
-    config: dict[str, st.column_config.Column] = {}
-    for c in cols:
-        help_str = DIRECTIONS.get(c)
-        if pd.api.types.is_float_dtype(view[c]):
-            config[c] = st.column_config.NumberColumn(_label(c), help=help_str, format="%.3f")
-        else:
-            config[c] = st.column_config.Column(_label(c), help=help_str)
-    return config
-
-
 def _render_tab(tab_name: str, metric_cols: list[str], view: pd.DataFrame) -> None:
+    """One tab's table: a readable header on every column with its ↑/↓ direction help where
+    one is known, floats to three places and a blank cell as a dash.
+    """
     reading(TAB_CAPTIONS[tab_name])
     cols = [c for c in ID_COLS + metric_cols if c in view.columns]
+    floats = [c for c in cols if pd.api.types.is_float_dtype(view[c])]
     st.dataframe(
-        view[cols].sort_values(["league", "market"]),
+        view[cols]
+        .sort_values(["league", "market"])
+        .style.format(dict.fromkeys(floats, "{:.3f}"), na_rep="—"),
         width="stretch",
         height=560,
         hide_index=True,
-        column_config=_column_config(view, cols),
+        # No number format here: Streamlit would print it over the Styler's dash.
+        column_config={c: st.column_config.Column(_label(c), help=DIRECTIONS.get(c)) for c in cols},
     )
 
 

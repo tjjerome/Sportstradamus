@@ -895,6 +895,18 @@ def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
     assert columns["g6_recent_corr"]["help"] == "informational"
 
 
+def test_lab_training_prints_a_blank_cell_as_a_dash(monkeypatch, tmp_path, printed_cells):
+    """A cell no live window has read yet printed "None" under its tail and live gaps."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+    at.run()
+    assert not at.exception
+    overview = printed_cells(next(d for d in at.dataframe if "live_gap" in d.value.columns))
+    assert overview[["brier_skill_score", "live_gap"]].values.tolist() == [
+        ["-0.020", "—"],
+        ["0.100", "—"],
+    ]
+
+
 def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path):
     """A filter no trained cell matches drew a funnel of zeros, a bare Gate matrix heading and
     nine empty tables; the page now says so and stops."""

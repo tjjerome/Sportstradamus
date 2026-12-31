@@ -402,3 +402,12 @@ def test_lab_shows_each_weight_its_standard_error_a_fold_below_and_the_whole_rec
         "Power 4 lo",
         "Power 4 hi",
     ]
+
+
+def test_lab_prints_a_blank_weight_or_rate_as_a_dash(monkeypatch, tmp_path, printed_cells):
+    """A weight a fit has no term for, and a rate no leg settled, printed "None"."""
+    at = _lab(monkeypatch, tmp_path, fit=_FIT, record=_RECORD)
+    weights, errors, record, _ = map(printed_cells, at.dataframe)
+    assert weights.loc[0, ["App price", "Books", "Simulation"]].tolist() == ["—", "0.310", "—"]
+    assert errors.loc[0, ["App price SE", "Books SE"]].tolist() == ["—", "0.050"]
+    assert record.loc[0, ["Legs", "Claim", "ROI"]].tolist() == ["900", "—", "-0.081"]

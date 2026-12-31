@@ -80,18 +80,22 @@ def _show(frame: pd.DataFrame, labels: dict) -> None:
     """Draw ``frame`` under readable column names with hover help.
 
     ``labels`` maps a raw column to ``(label, help, is_rate)``; a column it leaves out keeps its
-    name. Floats show three places, rates a percent.
+    name. Floats show three places, rates a percent, a blank cell a dash.
     """
     shown = frame.rename(columns={col: spec[0] for col, spec in labels.items()})
-    config = {}
+    config, formats = {}, {}
     for col in frame.columns:
         label, hint, is_rate = labels.get(col, (col, None, False))
-        config[label] = (
-            st.column_config.NumberColumn(help=hint, format="percent" if is_rate else "%.3f")
-            if pd.api.types.is_float_dtype(frame[col])
-            else st.column_config.Column(help=hint)
-        )
-    st.dataframe(shown, hide_index=True, width="stretch", column_config=config)
+        # No number format here: Streamlit would print it over the Styler's dash.
+        config[label] = st.column_config.Column(help=hint)
+        if pd.api.types.is_float_dtype(frame[col]):
+            formats[label] = "{:.2%}" if is_rate else "{:.3f}"
+    st.dataframe(
+        shown.style.format(formats, na_rep="—"),
+        hide_index=True,
+        width="stretch",
+        column_config=config,
+    )
 
 
 def _show_folded(
