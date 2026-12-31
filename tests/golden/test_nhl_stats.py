@@ -283,6 +283,17 @@ def test_each_team_gets_its_opponent_side_and_predicted_goalie(monkeypatch):
     }
 
 
+def test_a_game_page_that_fails_is_named(monkeypatch):
+    schedule_alone = SimpleNamespace(
+        get=lambda url: _WEEKLY if url.endswith("weekly-games?week=0") else {}
+    )
+    monkeypatch.setattr(nhl, "scraper", schedule_alone)
+    stats = StatsNHL.__new__(StatsNHL)
+
+    with pytest.raises(RuntimeError, match=f"{_API}/game/g1"):
+        stats._fetch_upcoming_games_nhl(date(2026, 11, 30))
+
+
 _NHL_LAST_SEASON = {
     8470001: {"playerName": "A", "team": "BOS", "position": "C"},
     8470002: {"playerName": "B", "team": "NYR", "position": "G"},
