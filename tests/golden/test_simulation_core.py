@@ -2,6 +2,7 @@
 markets, the stored simulations, the book's totals and injury reports, rosters, the replay's
 scoring and the report's tables."""
 
+import json
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
@@ -352,6 +353,18 @@ def test_a_stored_simulation_reads_back_as_it_was_written():
     assert back.draws.exposure is None
 
 
+def test_a_file_an_older_engine_stored_is_no_stored_simulation():
+    store.write(GAME, stored())
+    # One from before a game's score windows were stored names none.
+    with np.load(store.path_of(GAME)) as file:
+        arrays = dict(file)
+    about = json.loads(str(arrays["about"]))
+    del about["score_windows"]
+    np.savez(store.path_of(GAME), **arrays | {"about": json.dumps(about)})
+
+    assert store.read(GAME) is None
+
+
 def test_a_stored_simulation_keeps_what_its_events_rates_led_to_expect():
     written = stored()
     sims = len(written.draws.score)
@@ -612,6 +625,16 @@ def test_a_listed_roster_holds_each_player_at_the_chance_his_status_or_his_absen
             "missed two": 0.15,
         }
     )
+
+
+def test_a_listed_roster_reads_no_table_older_than_the_promoted_and_absent_shares():
+    report = pd.DataFrame(columns=["team", "player id", "status"])
+    without_promoted = {name: share for name, share in PLAY_SHARE.items() if name != "promoted"}
+    without_away = {name: share for name, share in PLAY_SHARE.items() if name != "away"}
+
+    for older, lacks in ((without_promoted, "promoted"), (without_away, "away")):
+        with pytest.raises(KeyError, match=lacks):
+            roster.listed(ROSTER_PLAYED, ROSTER_GAME, report, older)
 
 
 def test_a_past_roster_plays_who_appeared_and_sits_who_of_late_did_not():

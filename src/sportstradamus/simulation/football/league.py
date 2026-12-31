@@ -39,7 +39,6 @@ from sportstradamus.simulation.football.plays import ATTEMPTS, CARRIES, SACKS_TA
 from sportstradamus.simulation.football.pregame import (
     FORM_START,
     PASS_LEAN_START,
-    UNFITTED_FOCUS,
     pass_logit,
 )
 from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
@@ -90,14 +89,7 @@ def load(stat_data: Stats) -> League:
 def as_league(history: History, table: dict) -> League:
     """A league from its usage history and a table ``fit_tables`` built."""
     plays = {name: np.asarray(values) for name, values in table["plays"].items()}
-    # An older table is read at the spreads its pilots were drawn at until its refit.
-    unfitted = {
-        "form_sd": FORM_START,
-        "usage_focus": UNFITTED_FOCUS,
-        "pass_lean_sd": PASS_LEAN_START,
-    }
-    rates = unfitted | table["league"]
-    return League(history=history, tables=compile_tables(plays), rates=rates)
+    return League(history=history, tables=compile_tables(plays), rates=table["league"])
 
 
 def update(stat_data: Stats) -> int:

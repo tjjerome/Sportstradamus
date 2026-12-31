@@ -232,7 +232,9 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 
 A table's layout belongs to the code that reads it. A push that changes what `refit` writes
 bumps the league's `TABLE_LAYOUT`, which makes the table due that night; until then the new
-code must read the old layout.
+code must read the old layout. That reader is deleted once every box holds the new one: the
+code reads football's layout 4 and basketball's 6 and none older, and a table with no layout
+stamp is an error, not an old table.
 
 ### 6.1 The nightly health check
 

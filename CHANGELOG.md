@@ -52,6 +52,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A weekly simulation refit whose pilots' leans carried nothing is refused and the held table stays; it wrote a spread that was not a number, or one from a division by zero.
 - Every MLB statsapi read (schedule, teams, box score, players) gives up after `REQUEST_TIMEOUT_S`; a hung MLB host held the board run and the nightly update for good.
 
+### Removed
+- The simulation's readers for weekly tables older than football's layout 4 and basketball's 6, for a table with no layout stamp, and for a stored game from before score windows; both boxes hold the current layouts.
+
 ## [5.0.0] - 2026-12-28
 
 A cleanup release: nine review passes over the whole codebase and new permanent gates. Major

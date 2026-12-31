@@ -353,7 +353,12 @@ PLAY_SHARE = {
     "listed": {"Questionable": 0.7, "Doubtful": 0.02},
     "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
     "last_game": [0.9] * TIERS,
-    "promoted": {"unlisted": [0.95, 0.6, 0.5, 0.3, 0.2], "last_game": [0.95] * TIERS},
+    "away": [[share] * TIERS for share in (0.3, 0.1, 0.05, 0.02)],
+    "promoted": {
+        "unlisted": [0.95, 0.6, 0.5, 0.3, 0.2],
+        "last_game": [0.95] * TIERS,
+        "away": [[share] * TIERS for share in (0.6, 0.5, 0.3, 0.2)],
+    },
 }
 WEATHER_PULLS = {"level": 0.01, "gale": -0.02, "wet": -0.1, "frost": -0.3}
 
@@ -703,6 +708,21 @@ def test_refit_refuses_a_pass_lean_that_carried_nothing_and_leaves_the_held_tabl
     assert league.TABLE_PATH.read_text() == held
 
 
+def test_a_league_is_read_at_its_tables_own_spreads_and_at_no_older_tables(fitted, fitted_league):
+    plays = {name: values.tolist() for name, values in fitted.items()}
+    spreads = ("form_sd", "usage_focus", "pass_lean_sd")
+
+    held = league.as_league(fitted_league.history, {"plays": plays, "league": fitted_league.rates})
+
+    assert held.rates == fitted_league.rates and set(spreads) <= set(held.rates)
+    # A table fitted before a spread was holds none, and no game is built at a stand-in.
+    for spread in spreads:
+        older = {name: rate for name, rate in fitted_league.rates.items() if name != spread}
+        without = league.as_league(fitted_league.history, {"plays": plays, "league": older})
+        with pytest.raises(KeyError, match=spread):
+            build_inputs(without, FORTIETH, past_roster(without.history, FORTIETH))
+
+
 @pytest.fixture
 def period_store(nflverse, monkeypatch):
     """The made-up season, stored.
@@ -720,9 +740,13 @@ def test_a_refit_is_due_without_a_table_or_one_of_this_codes_layout(nflverse):
     # Neither reads a game, so a Stats with no gamelog answers.
     assert league.due(SimpleNamespace(), now) == "no table yet"
     fitted = {"through": "2026-11-22", "fitted_at": "2026-11-24T11:00:00"}
-    for layout in ({}, {"layout": league.TABLE_LAYOUT - 1}, {"layout": league.TABLE_LAYOUT + 1}):
-        hold(**fitted, **layout)
+    for layout in (league.TABLE_LAYOUT - 1, league.TABLE_LAYOUT + 1):
+        hold(**fitted, layout=layout)
         assert "layout" in league.due(SimpleNamespace(), now)
+    # Every table held is stamped with its layout: one without is not read as an old one.
+    hold(**fitted)
+    with pytest.raises(KeyError, match="layout"):
+        league.due(SimpleNamespace(), now)
 
 
 def test_a_refit_is_due_each_week_that_brought_games_after_the_tables(period_store, subtests):
