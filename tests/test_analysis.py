@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import skewnorm
 from sklearn.metrics import brier_score_loss
 
 from sportstradamus.analysis import (
@@ -249,6 +250,7 @@ def test_interval_hits_read_each_family_and_its_zero_gate():
             "CV": [0.5, 0.5, 0.5, np.nan, np.nan, 0.5],
             "Projection": [10.0, 10.0, 2.0, 5.0, 5.0, 4.0],
             "Model Param": [np.nan, np.nan, 2.0, 1.0, 1.0, np.nan],
+            "Served Skew": np.nan,
             # Every tail of every interval sits inside a 0.95 gate, so each bound is 0.
             "Gate": [np.nan, np.nan, 0.95, np.nan, np.nan, np.nan],
             "Actual": [10.0, 40.0, 0.0, 5.0, 25.0, np.nan],
@@ -258,3 +260,41 @@ def test_interval_hits_read_each_family_and_its_zero_gate():
     assert hits.index.tolist() == [0, 1, 2, 3, 4]
     assert hits.all(axis=1).tolist() == [True, False, True, True, False]
     assert not hits.loc[[1, 4]].any(axis=None)
+
+
+def test_interval_hits_draw_a_skewnormal_row_from_its_own_skewnormal():
+    # The curve each row describes (sigma, skew, gate), the marginal Projection history keeps
+    # and the settled value.
+    rows = [
+        # A Gamma read of sigma 9 as its shape spans 16 to 50 at 90%; the SkewNormal stops near 43.
+        (9.0, 3.0, 0.0, 31.0, 45.0),
+        (9.0, 3.0, 0.0, 31.0, 30.0),
+        (9.0, -2.0, 0.0, 31.0, 36.0),
+        # A book-fallback row keeps neither shape: the Normal of its mean and CV.
+        (10.0, 0.0, 0.0, 20.0, 31.0),
+        # A gated row: the gate is an atom at 0 and Projection the mean after it.
+        (9.0, 3.0, 0.2, 24.8, 0.0),
+        (9.0, 3.0, 0.2, 24.8, 26.0),
+        (9.0, 3.0, 0.2, 24.8, 44.0),
+    ]
+    predictions = pd.DataFrame(
+        rows, columns=["Model Param", "Served Skew", "Gate", "Projection", "Actual"]
+    ).assign(Dist="SkewNormal", CV=0.5)
+    predictions.loc[3, ["Model Param", "Served Skew"]] = np.nan
+    predictions["Gate"] = predictions["Gate"].replace(0.0, np.nan)
+    levels = (0.5, 0.8, 0.9)
+
+    expected = []
+    for sigma, skew, gate, projection, actual in rows:
+        delta = skew / np.sqrt(1 + skew**2)
+        loc = projection / (1 - gate) - sigma * delta * np.sqrt(2 / np.pi)
+        base = (1 - gate) * skewnorm.cdf(actual, skew, loc=loc, scale=sigma)
+        below, at_most = base + gate * (actual > 0), base + gate * (actual >= 0)
+        expected.append([at_most >= (1 - lv) / 2 and below <= (1 + lv) / 2 for lv in levels])
+
+    hits = interval_hits(predictions, levels)
+    assert hits.to_numpy().tolist() == expected
+    # Both sides of a bound are in the rows: no constant answer passes.
+    assert expected[0] == [False, False, False]
+    assert expected[1] == [True, True, True]
+    assert expected[4] == [False, True, True]

@@ -76,7 +76,7 @@ _COVERAGE_TOLERANCE = 0.05
 _START_HERE_COUNT = 3
 
 # The columns interval coverage reads: caching on them alone keeps the cache key's hash small.
-_COVERAGE_COLS = ["Dist", "CV", "Projection", "Model Param", "Gate", "Actual"]
+_COVERAGE_COLS = ["Dist", "CV", "Projection", "Model Param", "Served Skew", "Gate", "Actual"]
 # Filter settings kept: enough to flip between a few windows without recomputing.
 _COVERAGE_CACHE_ENTRIES = 4
 

@@ -39,6 +39,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `fetch fp|ctg|savant run --refetch` (and `fetch fp backfill|season --refetch`) keeps the stored snapshot when the reply is empty, and records the reply as `empty`; it used to write the empty table over the rows.
 ### Fixed
 - A blank `Win Prob` scores as missing in the Brier skill scores and the Murphy decomposition; `Model EV` no longer stands in for it.
+- Lab Diagnostics' interval coverage draws a SkewNormal prediction from its own curve (sigma, served skew, gate), where it read a Gamma with sigma as the shape.
 
 ## [5.0.0] - 2026-12-28
 

@@ -133,8 +133,16 @@ _STATIC_CONFIG_TTL_SECONDS = 3600
 # only research reads, to hold down a frame of about 1 GB. realized.last_scored_lines counts a
 # moved prop once by Scored At. A game line settles by its own result at its posted price
 # (analysis.annotate_offer_outcomes, realized.settled_offers): without the Game columns it reads
-# as a player prop, graded on Actual against Line and paid at the pick'em baseline.
-_PAGE_DECISION_COLS = ("Scored At", "Game Market", "Game Result", "Game ID", "Game Option ID")
+# as a player prop, graded on Actual against Line and paid at the pick'em baseline. Interval
+# coverage (analysis.interval_hits) draws a SkewNormal row by its Served Skew.
+_PAGE_DECISION_COLS = (
+    "Scored At",
+    "Game Market",
+    "Game Result",
+    "Game ID",
+    "Game Option ID",
+    "Served Skew",
+)
 
 # Graded offer frames kept per filter setting: each is a few hundred MB pickled, and a few
 # cover flipping between the Receipts and Diagnostics filters.

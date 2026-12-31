@@ -633,6 +633,7 @@ def _diag_row(league: str, market: str, i: int) -> dict:
         "Dist": "SkewNormal",
         "CV": 0.3,
         "Model Param": None,
+        "Served Skew": None,
         "Gate": None,
         "Temperature": None,
         "Disp Cal": None,

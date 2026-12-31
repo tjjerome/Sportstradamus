@@ -15,13 +15,17 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 from scipy.stats import gamma as gamma_dist
-from scipy.stats import nbinom
+from scipy.stats import nbinom, skewnorm
 from sklearn.metrics import brier_score_loss
 from tqdm import tqdm
 
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
-from sportstradamus.helpers.distributions import dp_mu_from_mean, dp_ppf
+from sportstradamus.helpers.distributions import (
+    dp_mu_from_mean,
+    dp_ppf,
+    skewnormal_loc_from_mean,
+)
 from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
@@ -487,12 +491,36 @@ def _gate_split(q, gate):
     return np.where(zero, 0.5, rescaled), zero
 
 
+def _skewnormal_quantiles(q, projection, cv, sigma, skew, gate):
+    """A SkewNormal row's quantile at each level of ``q``, read as ``predictive_cdf`` reads it.
+
+    ``sigma`` is the row's ``Model Param`` and ``skew`` its ``Served Skew``; a book-fallback
+    row keeps neither and reads the Normal of its mean and ``cv``. The gate is an atom at 0
+    and ``projection`` the mean after it, so the base mean is ``projection / (1 - gate)``.
+    """
+    gate = np.nan_to_num(gate)
+    mean = projection / (1 - gate)
+    sigma = np.where(np.isnan(sigma), mean * cv, sigma)
+    skew = np.nan_to_num(skew)
+    loc = skewnormal_loc_from_mean(mean, sigma, skew)
+    # The atom lifts the CDF from ``under`` to ``under + gate`` at 0: a level inside that
+    # step has quantile 0, one below it reads the base's negative side.
+    under = (1 - gate) * skewnorm.cdf(0.0, skew, loc=loc, scale=sigma)
+    negative = q < under
+    zero = ~negative & (q <= under + gate)
+    level = np.where(negative, q, q - gate) / (1 - gate)
+    # Any level in (0, 1) stands in where the atom already decides the quantile.
+    # The standard quantile, scaled here: scipy takes twice as long handed loc and scale.
+    standard = skewnorm.ppf(np.where(zero, 0.5, level), skew)
+    return np.where(zero, 0.0, loc + sigma * standard)
+
+
 def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
     """Each row's predicted quantile at each level of ``qs``, shaped ``(len(qs), rows)``.
 
-    DPO reads the double Poisson, NegBin and ZINB the negative binomial, every other family
-    the gamma (ZAGamma with its gate). A NaN ``Model Param`` falls back to the moment fit
-    from ``CV``.
+    DPO reads the double Poisson, NegBin and ZINB the negative binomial, SkewNormal its own
+    curve, every other family the gamma (ZAGamma with its gate). A NaN ``Model Param`` falls
+    back to the moment fit from ``CV``.
     """
     dist = valid["Dist"].to_numpy()
     cv = valid["CV"].to_numpy(float)
@@ -516,7 +544,11 @@ def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
     q_nb, zero = _gate_split(q, np.where(dist == "ZINB", gate, np.nan)[nb])
     out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + ev[nb])))
 
-    gm = ~dp & ~nb
+    sn = dist == "SkewNormal"
+    skew = valid["Served Skew"].to_numpy(float)
+    out[:, sn] = _skewnormal_quantiles(q, ev[sn], cv[sn], param[sn], skew[sn], gate[sn])
+
+    gm = ~dp & ~nb & ~sn
     alpha = np.where(np.isnan(param), 1 / cv**2, param)[gm]
     q_gm, zero = _gate_split(q, np.where(dist == "ZAGamma", gate, np.nan)[gm])
     out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=ev[gm] / alpha))
