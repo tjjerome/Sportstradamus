@@ -133,6 +133,11 @@ _DEFAULT_TEAM_TOTALS = {
     "NHL": 2.674,
 }
 
+# The version ``Archive._upgrade_schema`` leaves an archive at, kept in its ``schema_version``
+# table. An archive stamped with it skips the upgrade on connect, so bump it with every change
+# to the schema or the upgrade.
+_SCHEMA_VERSION = 1
+
 # No PRIMARY KEY: DuckDB's PK creates an ART index that bloats the DB ~10x for
 # this row count. Lookups don't need the index — zone-map pruning on naturally
 # sorted data scans 15M rows in ~1ms. ``observed_at`` is left nullable in DDL
@@ -383,10 +388,11 @@ class Archive:
         db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", DEFAULT_DB_PATH))
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = self._connect_with_wal_recovery(db_path)
-        if os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1":
-            self._connection.execute(_SCHEMA_DDL)
-            self._auto_migrate_observed_at()
-            self._auto_migrate_shapefree_columns()
+        if (
+            os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1"
+            and self._stored_schema_version() != _SCHEMA_VERSION
+        ):
+            self._upgrade_schema()
 
         self.default_totals = _DEFAULT_TEAM_TOTALS
 
@@ -395,6 +401,24 @@ class Archive:
         self._pending_odds: list[tuple] = []
         self._pending_lines: list[tuple] = []
         self._pending_ladder: list[tuple] = []
+
+    def _stored_schema_version(self) -> int | None:
+        try:
+            stamp = self._connection.execute("SELECT version FROM schema_version").fetchall()
+        except duckdb.CatalogException:
+            return None
+        return stamp[0][0]
+
+    def _upgrade_schema(self) -> None:
+        """Bring an archive of any age to today's schema, then stamp it with the version."""
+        self._connection.execute(_SCHEMA_DDL)
+        self._auto_migrate_observed_at()
+        self._auto_migrate_shapefree_columns()
+        # Stamped last, in one statement: a run killed mid-upgrade leaves the old stamp or none,
+        # and the next connect runs the whole idempotent pass again.
+        self._connection.execute(
+            f"CREATE OR REPLACE TABLE schema_version AS SELECT {_SCHEMA_VERSION} AS version"
+        )
 
     def _table_columns(self, table: str) -> set[str]:
         return {

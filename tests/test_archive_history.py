@@ -470,6 +470,52 @@ def test_archive_auto_migrates_pre_observed_at_schema(tmp_path, monkeypatch):
         Archive._instance._initialized = False
 
 
+def test_the_schema_upgrade_runs_once_per_version_and_not_on_every_connect(tmp_path, monkeypatch):
+    """An unstamped or older archive is upgraded and stamped; a current one is left as it is."""
+    import duckdb
+
+    db_path = tmp_path / "archive.duckdb"
+    monkeypatch.setenv("SPORTSTRADAMUS_ARCHIVE_DB", str(db_path))
+
+    def reopened_after(*statements):
+        """What a fresh process finds: the odds columns and the stamp once ``Archive`` connects."""
+        if Archive._instance is not None:
+            with contextlib.suppress(Exception):
+                Archive._instance._connection.close()
+            Archive._instance._initialized = False
+        if statements:
+            con = duckdb.connect(str(db_path))
+            for statement in statements:
+                con.execute(statement)
+            con.close()
+        a = Archive()
+        try:
+            stamp = a._connection.execute("SELECT version FROM schema_version").fetchall()
+            return a._table_columns("odds"), stamp
+        finally:
+            a._connection.close()
+            Archive._instance._initialized = False
+
+    # ``sample_ts`` is a column the upgrade pass drops, so it tells whether the pass ran.
+    leftover = "ALTER TABLE odds ADD COLUMN sample_ts TIMESTAMP"
+
+    columns, current = reopened_after()
+    assert "sample_ts" not in columns
+    assert len(current) == 1
+
+    columns, stamp = reopened_after(leftover)
+    assert "sample_ts" in columns, "a current archive is not upgraded again"
+    assert stamp == current
+
+    columns, stamp = reopened_after("UPDATE schema_version SET version = version - 1")
+    assert "sample_ts" not in columns, "an older archive is upgraded"
+    assert stamp == current
+
+    columns, stamp = reopened_after(leftover, "DROP TABLE schema_version")
+    assert "sample_ts" not in columns, "an unstamped archive is upgraded"
+    assert stamp == current
+
+
 # --------------------------------------------------------------------------
 # ladder capture (WS1 — alt-line rungs)
 # --------------------------------------------------------------------------
