@@ -191,21 +191,18 @@ def test_client_sends_no_authorization_header(monkeypatch):
     assert "Authorization" not in captured["headers"]
 
 
-def test_client_post_sends_json_body(monkeypatch):
+def test_client_get_sends_no_body_and_a_timeout(monkeypatch):
     captured = {}
 
-    def capture(method, url, headers=None, params=None, json=None, timeout=None):
+    def capture(method, url, headers=None, params=None, timeout=None):
         captured["method"] = method
-        captured["json"] = json
         captured["timeout"] = timeout
         return FakeResponse(200, body={"ok": True})
 
     _patch_request(monkeypatch, capture)
-    body = {"context": {"grouping": "team"}, "useCache": True}
-    out = _client().post("https://example/", json_body=body)
+    out = _client().get("https://example/")
     assert out == {"ok": True}
-    assert captured["method"] == "POST"
-    assert captured["json"] == body
+    assert captured["method"] == "GET"
     assert captured["timeout"] == REQUEST_TIMEOUT_S
 
 
@@ -235,13 +232,13 @@ def test_client_raises_decode_error_with_diagnostic_on_non_json_body(monkeypatch
             content=b"\x83\xaa\xbf",
             headers={"Content-Type": "application/json", "Content-Encoding": "zstd"},
             url="https://example/v2/ds/nfl/tools/team/line-matchups",
-            method="POST",
+            method="GET",
             json_error=ValueError("Expecting value: line 1 column 1 (char 0)"),
         )
 
     _patch_request(monkeypatch, respond_with_garbage)
     with pytest.raises(CollectorDecodeError) as exc_info:
-        _client().post("https://example/", json_body={"x": 1})
+        _client().get("https://example/")
     msg = str(exc_info.value)
     assert "Content-Encoding" in msg and "zstd" in msg
     assert "body_len=" in msg

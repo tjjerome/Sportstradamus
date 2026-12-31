@@ -4,25 +4,3 @@
 ``ledger`` commits the simulated bettors' entries. ``profit_sim`` is the Kelly-sized backtest.
 Underscore-prefixed modules are internal to this package.
 """
-
-from sportstradamus.strategies.kelly import (
-    DEFAULT_KELLY_FRACTION,
-    MAX_FRACTION_OF_BANKROLL,
-    SHRINKAGE_FLOOR,
-    fractional_kelly_stake,
-)
-from sportstradamus.strategies.underdog_pickem import (
-    PickemConfig,
-    RecommendedEntry,
-    construct_entries,
-)
-
-__all__ = [
-    "DEFAULT_KELLY_FRACTION",
-    "MAX_FRACTION_OF_BANKROLL",
-    "SHRINKAGE_FLOOR",
-    "PickemConfig",
-    "RecommendedEntry",
-    "construct_entries",
-    "fractional_kelly_stake",
-]

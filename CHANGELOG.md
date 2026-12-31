@@ -16,6 +16,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.
 - `strategies.kelly.joint_kelly_portfolio` and `KellyCandidate`, which nothing called, and with them the `cvxpy` dependency.
 - `admin backfill-history-eras` and `scripts/backfill_history_eras.py`: nothing read the `history_eras.parquet` it wrote.
+- `CookieClient.post` and the collector client's JSON request body: no catalog entry has been a POST since `import-curl` began refusing them.
+- The names `sportstradamus.strategies` re-exported (`construct_entries`, `fractional_kelly_stake` and five more); nothing imported them there. Import each from its module.
 
 ### Fixed
 - `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
