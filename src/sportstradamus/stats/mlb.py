@@ -20,6 +20,7 @@ from sportstradamus import data
 from sportstradamus.helpers import combo_props, get_ev, get_odds, remove_accents, stat_cv, stat_dist
 from sportstradamus.helpers.combined_markets import POST_RNG_SEED
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
+from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.helpers.text import ABBR_MAP, MLB_FINAL_BOX_SCORE_STATES, mlb_game_is_over
 from sportstradamus.stats.base import (
     GAMELOG_RETENTION_DAYS,
@@ -57,6 +58,10 @@ _MLB_DEFAULT_SERIES_WINS: int = 3
 # statsapi's sport id for Major League Baseball; every other id is a minor or
 # foreign league whose players never reach our gamelog.
 MLB_SPORT_ID: int = 1
+# statsapi asks with no timeout, and its schedule and box score readers take none to hand its
+# ``get``: a hung MLB host would hold a board run for good. Every read of the library goes
+# through ``get``, so the collectors' timeout is bound there once.
+mlb.get = partial(mlb.get, request_kwargs={"timeout": REQUEST_TIMEOUT_S})
 
 # Batting-order plate-appearance structure, measured from the backfilled ~2-season
 # MLB gamelog. The batting slot fixes a hitter's PA regardless of who fills it, so a

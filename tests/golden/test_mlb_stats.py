@@ -30,8 +30,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 from sportstradamus.helpers import text
+from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.stats import mlb as stats_mlb
 from sportstradamus.stats import mlb_pitch, mlb_profile
 from sportstradamus.stats.mlb_pitch import PITCH_COLUMNS, fill_pitch_columns, pitch_columns
@@ -318,6 +320,39 @@ def test_the_schedule_request_reaches_two_days_past_today(
     assert parsed == []
     assert stats.gamelog["game type"].tolist() == ["D"]
     assert stats.teamlog["game type"].tolist() == ["D"]
+
+
+def test_every_statsapi_read_gives_up_on_a_hung_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The schedule and box score readers hand statsapi's ``get`` no timeout of their own."""
+    waited = []
+
+    def hung(url: str, **asked):
+        if "timeout" not in asked:
+            pytest.fail(f"{url} was asked with no timeout: a hung host holds the run for good")
+        waited.append(asked["timeout"])
+        raise requests.ReadTimeout(url)
+
+    monkeypatch.setattr(requests, "get", hung)
+    stats = stats_mlb.StatsMLB.__new__(stats_mlb.StatsMLB)
+    stats.season_start = date.today()
+    stats.gamelog = pd.DataFrame()
+
+    def teams_after_an_empty_schedule() -> None:
+        with monkeypatch.context() as answered:
+            answered.setattr(stats_mlb.mlb, "schedule", lambda **window: [])
+            stats._update()
+
+    reads = (
+        stats._update,
+        teams_after_an_empty_schedule,
+        lambda: stats_mlb.build_mlb_upcoming_games([_game("Scheduled")], _TEAMS, _TODAY),
+        stats._refresh_handedness,
+    )
+    for read in reads:
+        with pytest.raises(requests.ReadTimeout):
+            read()
+
+    assert waited == [REQUEST_TIMEOUT_S] * len(reads)
 
 
 def test_a_game_whose_box_score_is_final_is_parsed() -> None:

@@ -50,6 +50,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A slip's bankroll and stake are `Decimal` from the bankroll widget to the saved file: `user_slips.parquet` and `user_slips_settled.parquet` hold them as `decimal128(12, 2)`. A file with float columns reads as the same amounts and is converted by the next save, delete or nightly archive.
 ### Fixed
 - A weekly simulation refit whose pilots' leans carried nothing is refused and the held table stays; it wrote a spread that was not a number, or one from a division by zero.
+- Every MLB statsapi read (schedule, teams, box score, players) gives up after `REQUEST_TIMEOUT_S`; a hung MLB host held the board run and the nightly update for good.
 
 ## [5.0.0] - 2026-12-28
 
