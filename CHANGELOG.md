@@ -8,6 +8,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Added
 - `admin backfill-gamelog --dry-run` counts the rows and games a run would fill; it fetches and writes nothing.
 
+### Changed
+- `tail-scorecard`, `realized-replay`, `play-replay` and `feature-parity` are commands of a new `sportstradamus report` group; they left `admin`, which keeps archive and data maintenance.
+
 ### Removed
 - `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.
 - `strategies.kelly.joint_kelly_portfolio` and `KellyCandidate`, which nothing called, and with them the `cvxpy` dependency.
@@ -16,7 +19,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Fixed
 - `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
 - `bet ledger-commit` on a board over two hours old answers in one line (run `prophecize`) and exits 1; it ended in a traceback.
-- `admin realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
+- `report realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
 - `scripts/run_job.sh` takes its lock folder from `SPORTSTRADAMUS_LOCK_DIR`, the name `helpers/locks.py` reads; under its own `LOCK_DIR`, setting either left the shell and Python locking different files.
 - `backfill_historical_odds --check-all` logs a bought date as `YYYY-MM-DD`, as every other run does, so a date is not bought twice; an older resume log is read in either format and rewritten in the one, atomically.
 - `bankroll.parquet`'s `n_entries_pending` counts the slate's committed entries the trajectory still holds unsettled; every row had carried a placeholder 0 (rows written before stay 0).

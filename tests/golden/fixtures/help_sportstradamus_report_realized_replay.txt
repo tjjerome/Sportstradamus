@@ -1,4 +1,4 @@
-Usage: sportstradamus admin realized-replay [OPTIONS]
+Usage: sportstradamus report realized-replay [OPTIONS]
 
   Replay the 5%-edge rule on held-out rows at posted rungs and market lines;
   read it against live.

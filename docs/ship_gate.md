@@ -241,14 +241,14 @@ priced at .5, where the model's tail is calibrated against its own average, whil
 pick'em lines it is 13–15 pp over-confident (October 2026 NBA;
 [handoffs/live-gap-2.md](handoffs/live-gap-2.md) §5 item 5), so read any tail by `QuoteAuthenticity`
 and price band, never pooled.
-`sportstradamus admin tail-scorecard` replays the 5 %-edge rule on the held-out test rows
+`sportstradamus report tail-scorecard` replays the 5 %-edge rule on the held-out test rows
 at the DFS rungs the archive held and reports that selected-tail gap. It is a training-time
 diagnostic and an acceptance input for model-information work
 ([handoffs/honest-receipts.md](handoffs/honest-receipts.md) §6). It is never a gate, and nothing in
 it demotes or withholds a cell.
 
 **The gates score training-matrix features, not served ones.** Every gate reads the held-out test
-set, whose rows carry the features the training matrix built. `sportstradamus admin feature-parity`
+set, whose rows carry the features the training matrix built. `sportstradamus report feature-parity`
 compares what serving fed each model (the serve-time feature log) with the matrix row for the same
 player and game, feature by feature and by the model's own probability, and flags a cell whose
 difference has a root mean square above one percentage point. It is a dev-side diagnostic like the
@@ -256,7 +256,7 @@ tail scorecard: never a gate, and nothing in it demotes or withholds a cell.
 
 ### The realized replay and the L2 column (report only)
 
-`sportstradamus admin realized-replay` reads offline recommended legs against the live record's
+`sportstradamus report realized-replay` reads offline recommended legs against the live record's
 recommended even-pick legs, per cell and league (`data/training/realized_replay.parquet`;
 `gap = read − hit`, the sign of `live_gap_per_cell.parquet`; `gap_delta` = offline gap − live gap).
 A `--league` run replaces its own leagues' rows in the parquet and keeps the rest.
@@ -383,7 +383,7 @@ holdout-blind runs refuse it; the hidden `meditate --refit` flag overrides it in
 
 Offline, a refit pickle scores no row dated on or before its `refit_through`
 (`scripts/tail_pricing.out_of_sample`: `ship priced`, the replay's `posted` scope,
-`tail_scorecard`, `admin feature-parity`). A refit is therefore judged on rows after its cut
+`tail_scorecard`, `report feature-parity`). A refit is therefore judged on rows after its cut
 only: arms refit at a cut and read the forward window, or a pseudo-forward window at an earlier
 cut, never their own test half. For the same reason every sweep trial and confirm run is
 knob-off (`model_strategy.registry.meditate_command` passes `--refit none`): the trials are
@@ -400,13 +400,13 @@ Closed by the owner on 2026-11-11 after look 1, which killed by construction (th
 covers the books' lean): [handoffs/live-gap-2.md](handoffs/live-gap-2.md) §5 item 5. Its command,
 `admin books-lean`, was deleted on 2026-12-01; git history holds it.
 
-### The money table and the EV fit (`admin play-replay`, report only)
+### The money table and the EV fit (`report play-replay`, report only)
 
 `reflect` writes two tables every night. `data/runtime/play_record.parquet` scores each named
 pick rule ("play") per league and pick kind in money over the trailing 90 days;
 `data/runtime/live_fit.parquet` holds the weights the settled posted picks put on the app's fair
 price, the sportsbooks' same-line price and the model's probability, which price each offer's
-`EV`. `sportstradamus admin play-replay` scores the plays over any window of a history; with
+`EV`. `sportstradamus report play-replay` scores the plays over any window of a history; with
 `--walk-forward` it prices each game date's `EV` from fits on earlier dates and prints the fit's
 own checks. Neither table gates a cell: the weights are the model lane's scoreboard, and the
 money table becomes the input of `main`'s money test when that is built. Design, evidence and

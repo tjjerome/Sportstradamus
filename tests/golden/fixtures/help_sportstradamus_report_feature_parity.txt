@@ -1,4 +1,4 @@
-Usage: sportstradamus admin feature-parity [OPTIONS]
+Usage: sportstradamus report feature-parity [OPTIONS]
 
   Check the serve-time feature log against the training matrices.
 

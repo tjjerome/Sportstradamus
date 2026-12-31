@@ -299,7 +299,7 @@ print("recommended", cohort_summary(o[o["Recommended"]]))
 PY
 ls docs/archive/researcher_trust_layer.md docs/archive/researcher_parlay_engine.md docs/archive/researcher_train_serve_skew.md
 ls ~/backups/sportstradamus/2026-10-04-honest-receipts/   # dev box only: the briefs' harness scripts (§5)
-sportstradamus admin tail-scorecard                      # E (§6): ~90 s, read-only, writes /tmp/tail_scorecard.csv
+sportstradamus report tail-scorecard                     # E (§6): ~90 s, read-only, writes /tmp/tail_scorecard.csv
 ```
 
 The Receipts hero must reconcile to the ledger to the leg: `cohort_summary` of the recommended cohort
@@ -347,11 +347,11 @@ nowhere on the page.
 | 2 | `efe5106e` | `realized.py`: `settled_offers`, `window`, `by_split`, `cohort_summary`, `compute_realized_by_side`, `worst_month`, `calibration_summary` (cohorts posted / recommended); `breakeven_rate` and the `quote` split join the ledger |
 | 2 | `73e7821b` | `reflect`: calibration summary from realized pricing; the fair-odds profit sims stop scaling Sleeper's posted payout as a promo (I3a) |
 | 3 | `1c9fc738`, `ccedaa3f`, `0f35e617`, `b3084815`, `2142ec91` | `dashboard.data.posted_offers_or_stop`; Receipts hero = the recommended cohort at the platform payout with the all-posted context row, by-side panel live from `by_split` with "edge captured", calibration panel by cohort, rolling-accuracy line at breakeven; Lab › Diagnostics on the same universe; the −110 helpers retired to `src/deprecated/`; `analysis._add_kelly_columns` sized at the platform payout (I3b) |
-| 3 | `2fb154c8` | E: `sportstradamus admin tail-scorecard` replays the live recommendation rule on held-out test rows at the archived DFS rungs and reports the selected-tail gap, the live gap for the same cells, the Model Version age split and the information test (§6, §7); a diagnostic, never a gate |
+| 3 | `2fb154c8` | E: `sportstradamus report tail-scorecard` replays the live recommendation rule on held-out test rows at the archived DFS rungs and reports the selected-tail gap, the live gap for the same cells, the Model Version age split and the information test (§6, §7); a diagnostic, never a gate |
 | 4 | `1d2efb58` | Parlay payout facts (decision 9): `underdog_payouts.json` carries the live Power and Flex tables to 8 picks, a Flex loss tier pays on the largest remaining pick multipliers, the pair modifier travels beside them, the 523 Underdog pair values above 1.0 become 1.0 |
 | 4 | `f6138bab` | `UNDERDOG_BOOST_BASELINE` 1.78 → 1.83 (decision 8); the archive prices a one-sided rung through the same constant, so `Market Prob` and the close `clv` reads stay on one scale |
 | 4 | `308db57c` | Sim ledger `policy_v2` (decisions 9, 12): settlement at table × pick multipliers × pair modifier through `payouts.outcome_payouts`, the rule the pricers use; the `even_picks` paper bettor; cross-game stakes on the all-hit payout and the priced EV ([sim-bettor-ledger.md](sim-bettor-ledger.md) §10) |
-| 4 | `fe394eb6`, `6f6dcb3d` | Serve-time feature log (`model/feature_log.py`) and `sportstradamus admin feature-parity` (decision 13, I6e) |
+| 4 | `fe394eb6`, `6f6dcb3d` | Serve-time feature log (`model/feature_log.py`) and `sportstradamus report feature-parity` (decision 13, I6e) |
 | 4 | `a7ca8e21` | The temperature fit without its penalty (decision 14, I6c) |
 | 4 | `dcf084fe` | 14-day prior model files (`training/prior_models.py`, I6g) |
 | 4 | `1a8cabd8` | Sportsbook-only consensus line (decision 11): `Archive.get_line`, `get_reference_line`, the quote resolver's line vote, the book-weight fit, the board stamp ([archive/consensus_line_trace.md](../archive/consensus_line_trace.md)) |
@@ -499,7 +499,7 @@ inside its group; §8 restates each open one as a plain question.
      moves). `model_prob` upserts one row per scored player and game to
      `data/runtime/feature_log/date=<game date>/` (`model/feature_log.py`: the frame fed to the
      model, the decision-time book leg, the model's outputs, the probable pitcher; 400 days kept; never
-     `history.parquet` or a dashboard snapshot). `sportstradamus admin feature-parity` replays it by
+     `history.parquet` or a dashboard snapshot). `sportstradamus report feature-parity` replays it by
      hand, not from cron: it checks each logged batch reproduces through the file carrying its
      `Model Version`, compares each row with its training-matrix row once the matrix catches up
      (flag at a per-cell RMS(ΔP) above 1 pp at its player-clustered lower bound, live-gap-2's rule), re-scores under the other versions on disk
@@ -605,7 +605,7 @@ inside its group; §8 restates each open one as a plain question.
   H1 measured no forward gain from the refit, 0 of 5 cells); any trust layer or
   fixed scalar shrink toward the book; the DFS main line as a book leg for unquoted legs (owner
   decision 5, §2).
-- **E tail scorecard — built** (`sportstradamus admin tail-scorecard`; `scripts/tail_scorecard.py`
+- **E tail scorecard — built** (`sportstradamus report tail-scorecard`; `scripts/tail_scorecard.py`
   with `tail_pricing.py` and `tail_information.py`, tests under `-m diagnostics`; spec = R3 brief
   §6). It re-serves every held-out test row at each Underdog and Sleeper rung the archive `ladder`
   held (the rebuilt probability matches the persisted one to 1e-13 on every scored cell), hands each

@@ -1,4 +1,4 @@
-"""``admin play-replay``: the money tables over a window of a history and its parlay history."""
+"""``report play-replay``: the money tables over a window of a history and its parlay history."""
 
 import numpy as np
 import pandas as pd

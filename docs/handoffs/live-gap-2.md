@@ -180,7 +180,7 @@ verdicts, E5's is below:**
   `~/backups/sportstradamus/2026-10-21-under-read/`) on the levelled-opponent population of §3. Secondary:
   the literal priced test rows (expected positive because of H3), the count and yardage strata, NHL.
 - **E5 I6e parity read**: the training matrices hold the logged games from 10-05 (NFL to 10-15, NHL to
-  10-17). `admin feature-parity` flagged only the sd of the raw ΔP, which cannot see a level shift, and
+  10-17). `report feature-parity` flagged only the sd of the raw ΔP, which cannot see a level shift, and
   scored each row through its own version's file, which leaves 4–36 NFL rows per cell; it now carries this
   read's rule (RMS flag, `--fixed-file`, rank). This read flags a
   cell when the CI lower bound of RMS(ΔP) exceeds 1 pp; it scores NFL receptions, receiving yards, rushing
@@ -318,7 +318,7 @@ restarts the cell's live clock, so live reads split by `Model Version`; the 30-d
      it fits to abstention) and importance weighting toward the live posting distribution (concept
      shift, not covariate shift). The builds the briefs leave alive went to a separate implementation
      lane (owner 10-30; `~/backups/sportstradamus/2026-10-21-live-gap-2/REPORT.md` "Implementation
-     lane"): the replay and L2 landed as `admin realized-replay` (push I 9250c5e2, 10-31) and read 1
+     lane"): the replay and L2 landed as `report realized-replay` (push I 9250c5e2, 10-31) and read 1
      is NOT representative — the replay reads 2.9 pp (NBA), 7.7 pp (NFL) and 4.5 pp (NHL) more
      optimistic than live (`gap_delta`), every live recommended hit sits below .5464 (NBA .508, NFL
      .509, NHL .545) while the L2 flag clears NFL and NHL. The model-build lane's fix, the `posted`
@@ -367,7 +367,7 @@ restarts the cell's live clock, so live reads split by `Model Version`; the 30-d
 | Per-cell recommended gap (NFL receptions ~80 legs a week) | ±5.5 pt at 4 weeks, ±2.5 pt over a season | season |
 | Gate-2 30-day read per version | 200 settled offers in the window | 30 days after each send (10-18 versions: 11-17) |
 | I6g version age | ≥ 5 fresh and 10 aged game days, ≥ 300 recommended legs per arm | when the floors clear (honest-receipts §6 item 2) |
-| Weekly tail scorecard (`admin tail-scorecard --parquet`) | Mondays into the lane folder; Spearman ρ offline vs live per-cell gaps | from 10-26; promotion after four agreeing weeks |
+| Weekly tail scorecard (`report tail-scorecard --parquet`) | Mondays into the lane folder; Spearman ρ offline vs live per-cell gaps | from 10-26; promotion after four agreeing weeks |
 | λ* of the served blend against the book (lead-time brief, lever 1; report-only beside I6d's M3) | post-I6d versions, quoted legs scored under 24 h out, 4 NFL Sundays and 5,000 legs; NHL read without goals | Tue 11-24 |
 
 Mechanisms are tested now on the data in hand (§4); live data grades the fixes.

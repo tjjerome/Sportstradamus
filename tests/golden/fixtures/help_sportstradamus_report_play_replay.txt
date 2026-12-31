@@ -1,4 +1,4 @@
-Usage: sportstradamus admin play-replay [OPTIONS]
+Usage: sportstradamus report play-replay [OPTIONS]
 
   Score each play's legs, and the engine's own entries, in money over a window
   of game dates.
