@@ -252,9 +252,7 @@ def run_hyper_opt(
 
     logger.info("  Best trial:")
     opt_param = study.best_trial
-    opt_param.params["opt_rounds"] = int(
-        study.trials_dataframe()["user_attrs_opt_round"][study.trials_dataframe()["value"].idxmin()]
-    )
+    opt_param.params["opt_rounds"] = opt_param.user_attrs["opt_round"]
 
     logger.info("    Value: %s", opt_param.value)
     logger.info("    Params:")
