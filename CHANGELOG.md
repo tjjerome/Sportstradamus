@@ -63,6 +63,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Fixed
 - The short-line drop on yards markets exempts only a real "A vs. B" matchup, not any name with "vs" and one more character.
 
+### Changed
+- Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
+
 ## [5.0.0] - 2026-12-28
 
 A cleanup release: nine review passes over the whole codebase and new permanent gates. Major

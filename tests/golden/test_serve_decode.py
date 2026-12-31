@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.helpers import stat_meta
+from sportstradamus.helpers import io, stat_meta
 from sportstradamus.model import serve
 from sportstradamus.model.model_prob import serving_dispersion_cal
 from sportstradamus.training.baselines import (
@@ -324,7 +324,7 @@ _MODEL_ROW = {"Player": "A", "Model Weight": 0.6}
 def scorers(monkeypatch, tmp_path):
     """Models load from ``tmp_path``; each scorer ``score_league`` reaches is logged in order."""
     (tmp_path / "models").mkdir()
-    monkeypatch.setattr(serve.pkg_resources, "files", lambda package: tmp_path)
+    monkeypatch.setattr(io, "MODELS_DIR", tmp_path / "models")
     monkeypatch.setattr(serve, "archive", SimpleNamespace(add_dfs=lambda *batch: None))
     monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: None)
     reached = []

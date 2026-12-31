@@ -10,7 +10,6 @@ which archives the offers that are not a player's.
 
 from __future__ import annotations
 
-import importlib.resources as pkg_resources
 import pickle
 import warnings
 from datetime import date, datetime
@@ -19,9 +18,8 @@ from itertools import chain
 import numpy as np
 import pandas as pd
 
-from sportstradamus import data
 from sportstradamus.helpers import LazyArchive, odds_budget, stat_map, stat_meta
-from sportstradamus.helpers.io import VOLUME_STATS
+from sportstradamus.helpers.io import VOLUME_STATS, model_pickle_path
 from sportstradamus.model.model_prob import book_fallback_prob, model_prob, normalize_market
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import earliest_last
@@ -160,13 +158,12 @@ def match_offers(offers, league, market, platform, stat_data, date):
             gamelog, or no model file exists.
     """
     market = normalize_market(league, market, platform)
-    filename = "_".join([league, market]).replace(" ", "-")
-    filepath = pkg_resources.files(data) / f"models/{filename}.mdl"
+    filepath = model_pickle_path(league, market)
     if stat_meta.get(league, {}).get(market, {}).get("shipped") == WITHHELD:
         # A volume denominator keeps its pickle on purpose: prune_model_pickle skips it.
         if filepath.is_file() and market not in VOLUME_STATS[league]:
             logger.warning(
-                f"{filename} withheld but pickle on disk — serving the book consensus; "
+                f"{filepath.stem} withheld but pickle on disk — serving the book consensus; "
                 "run meditate to prune the pickle"
             )
         return pd.DataFrame()
