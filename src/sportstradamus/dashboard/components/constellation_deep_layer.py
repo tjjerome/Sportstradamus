@@ -25,7 +25,6 @@ from sportstradamus.dashboard.components.constellation_alts import (
 )
 from sportstradamus.dashboard.components.constellation_deep import (
     DEEP_ALPHA_MIN,
-    DEEP_COLOR,
     DEEP_EDGES_PER_STAR,
     add_deep_trace,
     deep_positions,
@@ -42,6 +41,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     open_frame,
     star_fills,
 )
+from sportstradamus.dashboard.theme import GRAY_SECONDARY
 from sportstradamus.prediction.team_legs import corr_key
 
 
@@ -120,10 +120,12 @@ def add_deep_layer(
         info,
         sizes=sizes,
         # A priced leg the cut left behind is a candidate, just smaller; a leg the
-        # fit did not price wears the lens's own gray — at both ends of a game line's
-        # gradient, so a click still paints the two teams onto it.
+        # fit did not price wears a flat gray darker than a team colour's dimmed fill or
+        # the unknown team's GRAY, so it reads as "not priced" and not as one more
+        # candidate — at both ends of a game line's gradient, so a click still paints
+        # the two teams onto it.
         colors=[
-            fill if info[k]["ev"] is not None else [DEEP_COLOR] * len(fill)
+            fill if info[k]["ev"] is not None else [GRAY_SECONDARY] * len(fill)
             for k, fill in zip(shown, dimmed, strict=True)
         ],
         flip_colors=full,

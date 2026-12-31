@@ -18,6 +18,7 @@ import json
 import math
 import pathlib
 import re
+import tokenize
 
 import pandas as pd
 import pytest
@@ -54,7 +55,14 @@ from sportstradamus.dashboard.components.constellation_traces import (
     desaturate,
     star_label,
 )
-from sportstradamus.dashboard.theme import GOLD, GREEN, ORANGE, RED, team_colors
+from sportstradamus.dashboard.theme import (
+    DIVERGING_COLORS,
+    GOLD,
+    GREEN,
+    ORANGE,
+    RED,
+    team_colors,
+)
 from tests.golden.constellation_rows import offer_row, star_key
 
 _TEAMS = ("NYK", "SAS")  # sorted -> NYK anchors left (-x), SAS right (+x); real NBA codes
@@ -846,6 +854,23 @@ def test_the_map_page_loads_every_face_its_figure_names():
     assert named == {"Cinzel"}
     page = (CONSTELLATION_JS.parent / "index.html").read_text()
     assert named <= set(re.findall(r"family=([A-Za-z+]+):", page))
+
+
+def test_the_map_draws_in_theme_tokens_alone():
+    """Four of the map's colours were hexes of its own: the two team tags, a slip star's
+    caption and a deep star the fit did not price. The tags are the diverging ramp's light
+    warm and cool steps, a pair mirrored about its centre."""
+    fig = constellation_figure([], None, _pool("a|x|Over", "b|x|Over"))
+    tags = [note.font.color for note in fig.layout.annotations]
+    assert tags == [DIVERGING_COLORS[3], DIVERGING_COLORS[6]]
+    for module in sorted(COMPONENTS.glob("constellation*.py")):
+        with module.open(encoding="utf-8") as source:
+            strings = [
+                token.string
+                for token in tokenize.generate_tokens(source.readline)
+                if token.type == tokenize.STRING
+            ]
+        assert not re.search(r"#[0-9A-Fa-f]{6}\b", "".join(strings)), module.name
 
 
 def test_the_cards_chart_rows_and_ladder_note_set_their_numerals_in_plex_mono():

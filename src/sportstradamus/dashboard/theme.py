@@ -22,7 +22,8 @@ GOLD = "#C9A227"
 GRAY = "#8A91A0"
 
 # Fallback secondary for an unmapped team_colors() code — darker neutral than GRAY
-# so the (primary, secondary) fallback pair still reads as two distinct tones.
+# so the (primary, secondary) fallback pair still reads as two distinct tones. Also the
+# star map's fill for a lens star the fit did not price.
 GRAY_SECONDARY = "#5A6070"
 
 # The page ground, the card surface and the button blue (DESIGN.md §2 backgroundColor,
