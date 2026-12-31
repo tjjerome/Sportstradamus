@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.stats import (
     StatsNFL,
     base,

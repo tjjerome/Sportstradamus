@@ -39,7 +39,6 @@ from sportstradamus.collectors.fantasypoints.source import (
     split_period_params,
 )
 from sportstradamus.collectors.fantasypoints.transform import (
-    NFL_REGULAR_SEASON_WEEKS,
     extract_rows,
     parquet_path_for_spec,
     parse_table_response,
@@ -56,6 +55,7 @@ from sportstradamus.collectors.report import (
 )
 from sportstradamus.collectors.transport import CookieClient
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers.logging import get_logger
 
 # Set on a response the API cut off at its row cap (``x-result-cap``);

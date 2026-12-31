@@ -20,12 +20,12 @@ from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.cli import Source
 from sportstradamus.collectors.fantasypoints.session import renew_session
 from sportstradamus.collectors.fantasypoints.transform import (
-    NFL_REGULAR_SEASON_WEEKS,
     parquet_path_for_spec,
     parse_table_response,
 )
 from sportstradamus.collectors.fantasypoints.verify import verify_catalog
 from sportstradamus.collectors.transport import CookieClient
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 
 Mode = Literal["weekly", "season_to_date", "postseason"]
 DEFAULT_MODE: Mode = "weekly"
