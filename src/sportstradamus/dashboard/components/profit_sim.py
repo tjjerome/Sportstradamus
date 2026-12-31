@@ -174,7 +174,10 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
             )
         )
     fig_bank.add_hline(
-        y=initial_bankroll, line_dash="dash", line_color="gray", annotation_text="Starting bankroll"
+        y=initial_bankroll,
+        line_dash="dash",
+        line_color=theme.GRAY,
+        annotation_text="Starting bankroll",
     )
     fig_bank.update_layout(
         xaxis_title="Date",

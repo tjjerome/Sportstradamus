@@ -36,7 +36,7 @@ def bias_bar(bias_df: pd.DataFrame) -> go.Figure:
         labels={"Balance": "Over Bias (Predicted − Actual)", "Label": ""},
     )
     fig.update_layout(height=max(300, len(bias_df) * 22))
-    fig.add_vline(x=0, line_dash="dash", line_color="gray")
+    fig.add_vline(x=0, line_dash="dash", line_color=theme.GRAY)
     return fig
 
 
@@ -63,7 +63,7 @@ def ev_divergence_bar(div_stats: pd.DataFrame) -> go.Figure:
         text="Count",
         labels={"Div_Bucket": "|Model EV - Line| / Line"},
     )
-    fig.add_hline(y=0.5, line_dash="dash", line_color="gray")
+    fig.add_hline(y=0.5, line_dash="dash", line_color=theme.GRAY)
     fig.update_layout(height=400)
     return fig
 
@@ -80,7 +80,7 @@ def reliability_diagram(cal_stats: pd.DataFrame) -> go.Figure:
             x=[0.5, 1.0],
             y=[0.5, 1.0],
             mode="lines",
-            line={"dash": "dash", "color": "gray"},
+            line={"dash": "dash", "color": theme.GRAY},
             name="Perfect calibration",
             showlegend=True,
         )
@@ -129,7 +129,7 @@ def bss_bar(bss_df: pd.DataFrame) -> go.Figure:
         color_continuous_midpoint=0,
         labels={"BSS": "Brier Skill Score", "Label": ""},
     )
-    fig.add_vline(x=0, line_dash="dash", line_color="gray", annotation_text="No skill")
+    fig.add_vline(x=0, line_dash="dash", line_color=theme.GRAY, annotation_text="No skill")
     fig.update_layout(height=max(300, len(bss_df) * 22))
     return fig
 
@@ -184,7 +184,7 @@ def coverage_bar(cov_league_df: pd.DataFrame) -> go.Figure:
         fig.add_hline(
             y=nom,
             line_dash="dot",
-            line_color="gray",
+            line_color=theme.GRAY,
             annotation_text=f"{int(nom * 100)}% target",
         )
     fig.update_layout(height=400)

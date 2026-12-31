@@ -46,7 +46,7 @@ def reliability_diagram(cal_summary: pd.DataFrame) -> go.Figure:
             x=[0.40, 1.0],
             y=[0.40, 1.0],
             mode="lines",
-            line={"dash": "dash", "color": "gray"},
+            line={"dash": "dash", "color": theme.GRAY},
             name="Perfect calibration",
             showlegend=True,
         )

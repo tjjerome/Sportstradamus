@@ -20,12 +20,17 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
+from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.lab_filters import apply_lab_filters
 from sportstradamus.dashboard.data import load_stat_meta
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     corr_heatmap,
 )
-from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import bias_bar, coverage_bar
+from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import (
+    bias_bar,
+    coverage_bar,
+    reliability_diagram,
+)
 from sportstradamus.dashboard.surfaces.lab_training_charts import lifecycle_funnel
 from sportstradamus.plays import PLAY_RECORD_COLS
 
@@ -170,6 +175,16 @@ def test_coverage_bar_groups_every_nominal_level_per_league():
     fig = coverage_bar(_COV_DF)
     total_bars = sum(len(trace.x) for trace in fig.data)
     assert total_bars == len(_COV_DF)
+
+
+def test_reference_lines_wear_the_gray_token(subtests):
+    """Plotly reads the word "gray" as #808080, a shade off the token every other mark uses."""
+    bins = pd.DataFrame({"Predicted": [0.55, 0.65], "Actual": [0.5, 0.7], "Count": [40, 60]})
+    figures = {"bias": bias_bar(_BIAS_DF), "coverage": coverage_bar(_COV_DF)}
+    for name, fig in figures.items():
+        with subtests.test(name):
+            assert {shape.line.color for shape in fig.layout.shapes} == {theme.GRAY}
+    assert reliability_diagram(bins).data[0].line.color == theme.GRAY
 
 
 def test_lifecycle_funnel_stage_values_in_order_monotonic_case():

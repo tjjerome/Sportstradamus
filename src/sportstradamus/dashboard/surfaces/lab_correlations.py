@@ -217,7 +217,7 @@ else:
             x=[0, lim],
             y=[0, lim],
             mode="lines",
-            line={"dash": "dash", "color": "gray"},
+            line={"dash": "dash", "color": theme.GRAY},
             name="No adjustment (independent)",
         )
     )
@@ -341,7 +341,7 @@ if "p_corr" in resolved.columns and resolved["p_corr"].notna().any():
             x=[0, cal_stats["Predicted"].max()],
             y=[0, cal_stats["Predicted"].max()],
             mode="lines",
-            line={"dash": "dash", "color": "gray"},
+            line={"dash": "dash", "color": theme.GRAY},
             name="Perfect",
         )
     )
