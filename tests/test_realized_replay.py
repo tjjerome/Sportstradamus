@@ -245,7 +245,9 @@ def test_a_one_league_run_replaces_only_that_leagues_rows(monkeypatch, tmp_path)
         _test_set().to_csv(tmp_path / f"{league}_points.csv", index=False)
     (tmp_path / "archive.duckdb").touch()
     monkeypatch.setattr(rr, "read_history", _history)
-    unpriced = (pd.DataFrame(), pd.DataFrame(columns=[*rr._ROW_KEY, "version"]))
+    # What posted_legs returns when the archive priced no dump row.
+    priced_rows = pd.DataFrame(columns=["League", "cell", "Player", "Date", "version"])
+    unpriced = (pd.DataFrame(), priced_rows)
     monkeypatch.setattr(rr, "posted_legs", lambda *args: unpriced)
     parquet = tmp_path / "realized_replay.parquet"
     args = ["--test-sets-dir", str(tmp_path), "--archive", str(tmp_path / "archive.duckdb")]
