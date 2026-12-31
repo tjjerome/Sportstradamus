@@ -1262,6 +1262,8 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     assert "31%" in read and "If margin within 4" in read and "42%" in read
     assert at.selectbox(key="cascade_story").options == [row["headline"]]
     assert not at.session_state["slip_legs"]
+    # A toggle's label is read out as typed, so it is the words and the lock stands beside it.
+    assert at.toggle(key="games_hide_locked").label == "Hide locked player stats"
     next(b for b in at.button if b.label == "Load into constellation").click().run()
     assert not at.exception
     *players, line = at.session_state["slip_legs"]

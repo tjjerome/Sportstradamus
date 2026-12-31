@@ -56,6 +56,9 @@ _DOCK_CSS = """
 .st-key-slip_dock [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;align-items:center}
 .st-key-slip_dock [data-testid="stColumn"]{flex:0 0 auto;width:auto !important;min-width:0}
 .st-key-slip_dock [data-testid="stColumn"]:first-child{flex:1 1 auto}
+/* The toggle's label is its name for a screen reader; the chevron alone shows. */
+.st-key-slip_dock_toggle button [data-testid="stMarkdownContainer"]{position:absolute;width:1px;
+  height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:__TEXT__;margin:4px 0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-testid="stMainBlockContainer"]{padding-bottom:120px}
@@ -77,10 +80,12 @@ def render_slip_dock() -> None:
             unsafe_allow_html=True,
         )
         opened = st.session_state.get(_OPEN, False)
+        says = "Close the slip" if opened else "Open the slip"
         if toggle_col.button(
-            ":material/expand_less:" if not opened else ":material/expand_more:",
+            says,
+            icon=":material/expand_more:" if opened else ":material/expand_less:",
             key="slip_dock_toggle",
-            help="Close the slip" if opened else "Open the slip",
+            help=says,
         ):
             st.session_state[_OPEN] = not opened
             st.rerun()

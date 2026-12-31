@@ -504,10 +504,13 @@ def test_refused_pair_blocks_the_lock(monkeypatch, tmp_path):
 
 
 def test_the_dock_toggle_says_what_its_press_does():
+    """In its hover title and, for a screen reader, in its label: the chevron is its icon."""
     at = _dock_test([_dk_leg("Jalen Brunson", "PTS", "NYK")])
-    for says in ("Open the slip", "Close the slip"):
-        assert at.button(key="slip_dock_toggle").help == says
-        at.button(key="slip_dock_toggle").click().run()
+    for says, chevron in (("Open the slip", "expand_less"), ("Close the slip", "expand_more")):
+        toggle = at.button(key="slip_dock_toggle")
+        assert (toggle.help, toggle.label) == (says, says)
+        assert toggle.proto.icon == f":material/{chevron}:"
+        toggle.click().run()
 
 
 def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
@@ -597,7 +600,7 @@ def test_locking_clearing_and_deleting_a_slip_each_say_so(monkeypatch, tmp_path)
         assert press(key) == [said]
     [slip_id] = pd.read_parquet(path)["slip_id"]
     assert press(f"shelf_del_{slip_id}") == []
-    assert press(f"shelf_del_{slip_id}") == ["Slip deleted"]
+    assert press(f"shelf_confirm_del_{slip_id}") == ["Slip deleted"]
     at.run()
     assert not at.toast
 
@@ -817,12 +820,20 @@ def test_a_shelf_slip_is_deleted_on_the_second_press_of_its_own_button(monkeypat
         """The slips whose delete is armed after a press, and the slips left."""
         at.button(key=f"shelf_{button}_{slip_id}").click().run()
         assert not at.exception
-        armed = [b.key[-2:] for b in at.button if b.label.endswith("Press again to delete")]
+        armed = [b.key[-2:] for b in at.button if b.label == "Press again to delete"]
         return armed, list(pd.read_parquet(tmp_path / "user_slips.parquet")["slip_id"])
 
+    # Each button's label is its word, for a screen reader; the symbol is its icon.
+    named = {(b.key[6:-3], b.label, b.proto.icon) for b in at.button if b.key.endswith("_s4")}
+    assert named == {
+        ("view", "View", ":material/visibility:"),
+        ("edit", "Edit", ":material/edit:"),
+        ("del", "Delete", ":material/delete:"),
+    }
     everything, rest = ["s1", "s2", "s3", "s4"], ["s1", "s2", "s3"]
     assert press("del", "s4") == (["s4"], everything)
-    assert press("del", "s4") == ([], rest)
+    assert at.button(key="shelf_confirm_del_s4").proto.icon == ":material/delete:"
+    assert press("confirm_del", "s4") == ([], rest)
     assert press("del", "s3") == (["s3"], rest)
     assert press("del", "s2") == (["s2"], rest)
     assert press("view", "s1") == ([], rest)

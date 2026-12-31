@@ -221,6 +221,14 @@ def test_a_phone_card_names_the_players_team_and_its_start(monkeypatch, tmp_path
     # One row, never two: a long strip wraps inside the card and its buttons stay beside it.
     tiles = [b.proto for b in at.get("flex_container") if "offer_tile_" in b.proto.id]
     assert tiles and not any(tile.flex_container.wrap for tile in tiles)
+    # A screen reader hears a button's label, so each is its word and the symbol is its icon.
+    named = {
+        (b.key.rsplit("_", 1)[0], b.label, b.proto.icon) for b in at.button if "offer_card" in b.key
+    }
+    assert named == {
+        ("offer_card_detail", "Detail", ":material/open_in_full:"),
+        ("offer_card_add", "Add to slip", ":material/add:"),
+    }
 
 
 _SPUR = _offer("Z. Spur", 0.51, 0.93, 1.0) | {"Team": "SAS", "Opponent": "NYK", "Home": True}

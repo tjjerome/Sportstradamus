@@ -89,20 +89,29 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
         )
         with st.container(horizontal=True, gap="small"):
             slip_id = row["slip_id"]
+            # A screen reader hears the label, so each is its word; the theme hides the word
+            # of these keys and leaves the icon. An armed Delete shows its words, so it is
+            # keyed apart.
             view = st.button(
-                ":material/visibility:",
+                "View",
+                icon=":material/visibility:",
                 key=f"shelf_view_{slip_id}",
                 help="View",
                 type="tertiary",
                 on_click=disarm_delete,
             )
             edit = st.button(
-                ":material/edit:", key=f"shelf_edit_{slip_id}", help="Edit", type="tertiary"
+                "Edit",
+                icon=":material/edit:",
+                key=f"shelf_edit_{slip_id}",
+                help="Edit",
+                type="tertiary",
             )
             armed = st.session_state.get(DELETE_ARMED) == slip_id
             st.button(
-                ":material/delete: Press again to delete" if armed else ":material/delete:",
-                key=f"shelf_del_{slip_id}",
+                "Press again to delete" if armed else "Delete",
+                icon=":material/delete:",
+                key=f"shelf_confirm_del_{slip_id}" if armed else f"shelf_del_{slip_id}",
                 help="Delete",
                 type="tertiary",
                 on_click=_press_delete,

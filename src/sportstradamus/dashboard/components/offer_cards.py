@@ -135,12 +135,19 @@ def _render_card(idx, row: pd.Series, shots: dict[str, str], can_add: bool) -> N
 
 
 def _card_actions(idx, row: pd.Series, can_add: bool) -> None:
+    # A screen reader hears the label, so each is its word; the theme hides the word of these
+    # keys and leaves the icon.
     if st.button(
-        ":material/open_in_full:", key=f"offer_card_detail_{idx}", help="Detail", type="tertiary"
+        "Detail",
+        icon=":material/open_in_full:",
+        key=f"offer_card_detail_{idx}",
+        help="Detail",
+        type="tertiary",
     ):
         st.session_state.detail_stack = [idx]
     if st.button(
-        ":material/add:",
+        "Add to slip",
+        icon=":material/add:",
         key=f"offer_card_add_{idx}",
         help="Add to slip",
         type="tertiary",

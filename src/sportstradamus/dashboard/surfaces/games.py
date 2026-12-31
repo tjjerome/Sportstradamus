@@ -288,6 +288,8 @@ def _game_select(games: dict[str, dict], legs: list[dict]) -> GameKey | None:
 # when active via theme's shared selected-state rule. Each option maps to a
 # session-state bool (`lens_deep` / `lens_wider`) that render_constellation_builder reads.
 _LENS_LABELS = {"lens_deep": "Look deeper", "lens_wider": "Look wider"}
+# The lock toggle's name, for a screen reader and in the hover title of its lock.
+_HIDE_LOCKED = "Hide locked player stats"
 
 
 def _render_lens_toggles() -> None:
@@ -405,9 +407,15 @@ if focus:
     offers = offers[offers["Date"].astype(str).eq(focus_date)]
     with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
         _render_lens_toggles()
-        hide_locked = st.toggle(
-            ":material/lock:", value=True, key="games_hide_locked", help="Hide locked player stats"
-        )
+        with st.container(
+            horizontal=True, vertical_alignment="center", gap="xsmall", width="content"
+        ):
+            # A toggle's label is read out as typed, icon code and all, so the label is the
+            # words, unseen, and the lock stands beside the switch.
+            hide_locked = st.toggle(
+                _HIDE_LOCKED, value=True, key="games_hide_locked", label_visibility="collapsed"
+            )
+            st.markdown(":material/lock:", help=_HIDE_LOCKED, width="content")
     if hide_locked:
         offers = unlocked(offers, load_user_slips(), st.session_state[EDIT_ID])
 render_constellation_builder(
