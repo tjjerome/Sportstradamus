@@ -147,7 +147,7 @@ def _echo_dry_run(source: Source, specs, *, season: int, stamp: str, refetch: bo
         try:
             path = source.path_for(spec, season=season, date=stamp)
         except ValueError as exc:
-            click.echo(f"{spec.name}: {spec.method} {url} -> <unrouted: {exc}>")
+            click.echo(f"{spec.name}: {url} -> <unrouted: {exc}>")
             continue
         skip = "  [SKIP]" if not refetch and existing_parquet_rows(path) > 0 else ""
-        click.echo(f"{spec.name}: {spec.method} {url} -> {path}{skip}")
+        click.echo(f"{spec.name}: {url} -> {path}{skip}")

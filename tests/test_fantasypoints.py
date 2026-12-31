@@ -721,12 +721,10 @@ def test_parse_curl_get_strips_auth_headers_and_splits_query():
         name="opponent_coverage_matrix",
         output_subdir="opponent/coverage_matrix",
     )
-    assert spec.method == "GET"
     assert spec.url == "https://fantasypointsdata.com/api/nfl/coverage-matrix"
     # The filter that defines the entry is kept; the captured period is not.
     assert spec.params == {"mode": "defense", "seasons": "{season}", "regWeeks": "{week}"}
     assert spec.extra_headers == {"Accept": "application/json"}
-    assert spec.json_body is None
 
 
 def test_parse_curl_drops_the_browser_noise_the_new_site_sends():
@@ -767,40 +765,15 @@ def test_parse_curl_templates_the_period_even_when_the_capture_omits_it():
     assert spec.params == {"seasons": "{season}", "regWeeks": "{week}"}
 
 
-def test_parse_curl_post_extracts_method_and_json_body():
-    curl_text = (
-        "curl 'https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups' "
-        "--compressed "
-        "-X POST "
-        "-H 'Content-Type: application/json' "
-        "-H 'Authorization: Bearer abc' "
-        "-H 'Cookie: _shopify_y=def' "
-        '--data-raw \'{"context":{"grouping":"$team.teamId"},"useCache":true}\''
-    )
-    spec = parse_curl_to_spec(
-        curl_text,
-        name="line_matchups",
-        output_subdir="team/line_matchups",
-    )
-    assert spec.method == "POST"
-    assert spec.url == "https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups"
-    assert spec.json_body == {
-        "context": {"grouping": "$team.teamId"},
-        "useCache": True,
-    }
-    assert spec.extra_headers == {"Content-Type": "application/json"}
-
-
 def test_parse_curl_handles_multiline_continuations():
     curl_text = (
-        "curl 'https://example/' \\\n"
-        "  -X POST \\\n"
+        "curl 'https://example/?mode=offense' \\\n"
         "  -H 'Accept: application/json' \\\n"
-        "  --data-raw '{\"k\":1}'\n"
+        "  --compressed\n"
     )
     spec = parse_curl_to_spec(curl_text, name="x", output_subdir="x")
-    assert spec.method == "POST"
-    assert spec.json_body == {"k": 1}
+    assert spec.url == "https://example/"
+    assert spec.params["mode"] == "offense"
     assert spec.extra_headers == {"Accept": "application/json"}
 
 
@@ -834,42 +807,18 @@ def test_parse_curl_consumes_and_ignores_skip_value_flags():
     assert spec.extra_headers == {"Accept": "application/json"}
 
 
-def test_parse_curl_invalid_json_body_yields_none():
-    spec = parse_curl_to_spec(
-        "curl 'https://example/api/x' -X POST --data-raw 'not-json'",
-        name="x",
-        output_subdir="x",
-    )
-    assert spec.json_body is None
-    assert spec.method == "POST"
-
-
-def test_parse_curl_defaults_to_post_when_body_present_without_method():
-    spec = parse_curl_to_spec(
-        "curl 'https://example/api/x' --data-raw '{\"k\":1}'",
-        name="x",
-        output_subdir="x",
-    )
-    assert spec.method == "POST"
-    assert spec.json_body == {"k": 1}
-
-
 def test_catalog_round_trip(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     specs = [
         EndpointSpec(
             name="line_matchups",
-            url="https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups",
-            method="POST",
-            json_body={"context": {"grouping": "$team.teamId"}, "useCache": True},
+            url="https://fantasypointsdata.com/api/nfl/line-matchups",
+            params={"mode": "offense", "seasons": "{season}", "regWeeks": "{week}"},
             output_subdir="team/line_matchups",
         ),
     ]
     save_catalog(specs, catalog_path)
-    loaded = load_catalog(catalog_path)
-    assert len(loaded) == 1
-    assert loaded[0].method == "POST"
-    assert loaded[0].json_body == {"context": {"grouping": "$team.teamId"}, "useCache": True}
+    assert load_catalog(catalog_path) == specs
 
 
 def test_endpoint_spec_renders_params_template(tmp_path):
@@ -895,7 +844,7 @@ def _redirect_parquet_dirs(monkeypatch, tmp_path):
     monkeypatch.setattr(transform_mod, "TEAM_DATA_BASE", tmp_path / "team_data")
 
 
-def test_cli_run_dry_run_prints_method_and_url(tmp_path):
+def test_cli_run_dry_run_prints_the_resolved_url(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     save_catalog(
         [
@@ -923,7 +872,6 @@ def test_cli_run_dry_run_prints_method_and_url(tmp_path):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "GET" in result.output
     assert "team_coverage_matrix" in result.output
     assert "regWeeks=5" in result.output
 
@@ -1214,36 +1162,32 @@ def test_cli_list_empty_catalog(tmp_path):
     assert "empty" in result.output.lower()
 
 
-def test_cli_import_curl_appends_post_spec(tmp_path):
+def test_cli_import_curl_refuses_a_request_that_is_not_a_get(tmp_path):
+    """The fetcher sends every entry as a GET, so a POST would be recorded and never sent."""
     catalog_path = tmp_path / "catalog.json"
-    catalog_path.write_text("[]")
     curl_path = tmp_path / "snippet.curl"
-    curl_path.write_text(
-        "curl 'https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups' "
-        "-X POST "
-        "-H 'Authorization: Bearer abc' "
-        "-H 'Content-Type: application/json' "
-        "--data-raw '{\"useCache\":true}'"
-    )
-    runner = CliRunner()
-    result = runner.invoke(
-        fp_fetch,
-        [
-            "import-curl",
-            str(curl_path),
-            "--name",
-            "line_matchups",
-            "--output-subdir",
-            "team/line_matchups",
-            "--catalog",
-            str(catalog_path),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    loaded = load_catalog(catalog_path)
-    assert len(loaded) == 1
-    assert loaded[0].method == "POST"
-    assert loaded[0].json_body == {"useCache": True}
+    url = "curl 'https://fantasypointsdata.com/api/nfl/line-matchups' "
+    for request in ("-X POST --data-raw '{\"useCache\":true}'", "--data-raw '{\"k\":1}'"):
+        catalog_path.write_text("[]")
+        curl_path.write_text(url + request)
+        result = CliRunner().invoke(
+            fp_fetch,
+            [
+                "import-curl",
+                str(curl_path),
+                "--name",
+                "team_line_matchups",
+                "--output-subdir",
+                "team/line_matchups",
+                "--catalog",
+                str(catalog_path),
+            ],
+        )
+        assert result.exit_code == 1, result.output
+        assert result.output.splitlines() == [
+            f"Error: {curl_path}: this is a POST request and the fetcher only sends GET."
+        ]
+        assert catalog_path.read_text() == "[]"
 
 
 def test_cli_refresh_auth_updates_keys_json(tmp_path):
@@ -1851,8 +1795,6 @@ def test_cli_run_interactive_refresh_resumes_after_401(monkeypatch, tmp_path):
             EndpointSpec(
                 name="team_line_matchups",
                 url="https://example/",
-                method="POST",
-                json_body={"useCache": True},
                 output_subdir="team/line_matchups",
             ),
         ],
@@ -2037,7 +1979,6 @@ def test_cli_backfill_uses_week_pause_on_week_transition(monkeypatch, tmp_path):
             EndpointSpec(
                 name="player_passing_basic",
                 url="https://example/",
-                method="POST",
                 output_subdir="player/passing_basic",
             ),
         ],
@@ -2087,13 +2028,11 @@ def test_cli_backfill_uses_request_pause_within_a_week(monkeypatch, tmp_path):
             EndpointSpec(
                 name="player_a",
                 url="https://example/a",
-                method="POST",
                 output_subdir="player/a",
             ),
             EndpointSpec(
                 name="player_b",
                 url="https://example/b",
-                method="POST",
                 output_subdir="player/b",
             ),
         ],
@@ -2514,10 +2453,3 @@ def test_shipped_catalog_templates_the_period_on_every_entry():
         or (s.params or {}).get("regWeeks") != "{week}"
     ]
     assert baked == []
-
-
-def test_shipped_catalog_sends_no_request_bodies():
-    """Every tool is a GET; a leftover body would be sent to an endpoint ignoring it."""
-    specs = load_catalog(FP_SOURCE.catalog_path)
-    assert [s.name for s in specs if s.json_body is not None] == []
-    assert {s.method.upper() for s in specs} == {"GET"}

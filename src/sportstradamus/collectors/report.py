@@ -49,7 +49,6 @@ class RunResult:
 
     name: str
     url: str
-    method: str
     status: str
     season: int
     week: int

@@ -2,14 +2,13 @@
 
 Parses a ``curl '...' ...`` invocation (Chromium / Firefox "Copy as cURL
 (bash)") into an :class:`EndpointSpec` and appends or replaces it in the
-catalog. Handles GET and POST (``-X POST`` + ``--data-raw '{...}'``); the
+catalog. Only a GET is accepted, because that is all the fetcher sends; the
 curl-token parsing itself is shared with the generic ``refresh-auth`` flow
 via :mod:`sportstradamus.collectors.auth`.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
@@ -96,8 +95,7 @@ def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -
         existing.append(spec)
         verb = "Registered"
     save_catalog(existing, path)
-    body_note = " + body" if spec.json_body else ""
-    click.echo(f"{verb} {spec.name} -> {spec.method} {spec.url}{body_note}")
+    click.echo(f"{verb} {spec.name} -> {spec.url}")
 
 
 def parse_curl_to_spec(
@@ -110,12 +108,10 @@ def parse_curl_to_spec(
     """Parse a ``curl '...' ...`` invocation into an :class:`EndpointSpec`.
 
     Accepts the format produced by Chromium / Firefox DevTools' "Copy as
-    cURL (bash)" action. Handles both GET (default) and POST (``-X POST`` +
-    ``--data-raw '{...}'``) calls. ``Authorization``, ``Cookie``, and
-    ``User-Agent`` headers are stripped (those come from ``creds/keys.json``);
-    the URL query string is split out into ``params``, with the captured
-    season/week replaced by ``{season}`` / ``{week}`` templates; the POST body
-    is parsed as JSON into ``json_body``.
+    cURL (bash)" action. ``Authorization``, ``Cookie``, and ``User-Agent``
+    headers are stripped (those come from ``creds/keys.json``); the URL query
+    string is split out into ``params``, with the captured season/week
+    replaced by ``{season}`` / ``{week}`` templates.
 
     Args:
         curl_text: Raw text of the curl command.
@@ -125,38 +121,28 @@ def parse_curl_to_spec(
 
     Returns:
         A new :class:`EndpointSpec` ready to append to the catalog.
+
+    Raises:
+        ValueError: The input is not a curl command, names no URL, or is not a GET.
     """
     parsed = parse_curl_tokens(tokenize_curl(curl_text))
     if parsed["url"] is None:
         raise ValueError("No URL found in curl command.")
+    # curl sends a POST when handed a body and no -X.
+    method = (parsed["method"] or ("GET" if parsed["body"] is None else "POST")).upper()
+    if method != "GET":
+        raise ValueError(f"this is a {method} request and the fetcher only sends GET.")
     filtered_headers = {
         k: v for k, v in parsed["headers"].items() if k.lower() not in STRIPPED_CURL_HEADERS
     }
     url_parts = urlsplit(parsed["url"])
     params = dict(parse_qsl(url_parts.query, keep_blank_values=True)) | _PERIOD_PARAM_TEMPLATES
     bare_url = urlunsplit((url_parts.scheme, url_parts.netloc, url_parts.path, "", ""))
-    json_body, method = _curl_body_and_method(parsed["body"], parsed["method"])
     return EndpointSpec(
         name=name,
         url=bare_url,
-        method=method,
         params=params,
-        json_body=json_body,
         extra_headers=filtered_headers or None,
         output_subdir=output_subdir,
         weekly=weekly,
     )
-
-
-def _curl_body_and_method(raw_body: str | None, declared_method: str | None) -> tuple:
-    """Parse the curl body as JSON (None on failure) and resolve the HTTP method.
-
-    Method precedence: an explicit ``-X`` wins; otherwise POST when a body is
-    present, else GET. Returns ``(json_body, method)``.
-    """
-    try:
-        json_body = json.loads(raw_body) if raw_body is not None else None
-    except json.JSONDecodeError:
-        json_body = None
-    method = (declared_method or ("POST" if json_body is not None else "GET")).upper()
-    return json_body, method

@@ -105,6 +105,8 @@ old `/v2/ds/all/tools` — so every entry comes from a captured request:
 
    The endpoint lands in
    `src/sportstradamus/data/config/fantasypoints_endpoints.json`.
+   Only a GET is accepted: the fetcher sends nothing else, so `import-curl`
+   refuses a curl that carries `-X POST` or a body.
 
 `Authorization`, `Cookie` and `User-Agent` are stripped automatically (they
 come from `creds/keys.json`), along with the browser telemetry a "Copy as

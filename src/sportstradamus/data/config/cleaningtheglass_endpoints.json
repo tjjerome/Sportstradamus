@@ -3,7 +3,6 @@
     "name": "player_stats",
     "url": "https://cleaningtheglass.com/stats/players",
     "output_subdir": "player_stats",
-    "method": "GET",
     "params": {
       "season": "{season}",
       "seasontype": "regseason"
@@ -16,7 +15,6 @@
     "name": "player_onoff",
     "url": "https://cleaningtheglass.com/stats/players",
     "output_subdir": "player_onoff",
-    "method": "GET",
     "params": {
       "season": "{season}",
       "seasontype": "regseason"

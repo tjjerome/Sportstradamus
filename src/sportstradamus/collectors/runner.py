@@ -82,7 +82,6 @@ def fetch_and_write_one(
     base_result = RunResult(
         name=spec.name,
         url=build_url(spec.url, spec.render_params(season=season, week=week)),
-        method=spec.method.upper(),
         season=season,
         week=week,
         period=period,

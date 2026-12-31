@@ -142,7 +142,6 @@ def _fetch_season(
         RunResult(
             name=spec.name,
             url=spec.url,
-            method="GET",
             status=RESULT_SKIPPED,
             season=season,
             week=folder_week,
@@ -177,7 +176,7 @@ def _fetch_window(
             **split_period_params(season=season, folder_weeks=weeks),
         },
     )
-    make_result = partial(RunResult, name=spec.name, url=url, method="GET", season=season)
+    make_result = partial(RunResult, name=spec.name, url=url, season=season)
     body, err = dispatch.dispatch_capturing_errors(
         FP_SOURCE, client, spec, season=season, week=weeks[0], split_weeks=weeks, log=log
     )
