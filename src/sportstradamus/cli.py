@@ -8,9 +8,16 @@ home modules — this module only names and arranges them.
 
 from __future__ import annotations
 
+import faulthandler
 import importlib
 
 import click
+
+# A native extension can abort the interpreter outright (LightGBM's cv corrupted the heap and
+# took both NFL carries confirm nominees with it), leaving no traceback in a log that captures
+# stderr, which reads as a swallowed exception. The fault stack is the only evidence there is,
+# and every job starts here.
+faulthandler.enable()
 
 
 class LazyGroup(click.Group):

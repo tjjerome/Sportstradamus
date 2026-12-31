@@ -73,3 +73,18 @@ def test_importing_the_training_command_silences_nothing():
     )
 
     assert result.stdout.splitlines()[-1] == "[] warn warn"
+
+
+def test_every_job_gets_a_stack_when_a_native_library_kills_it():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import faulthandler, sportstradamus.cli; print(faulthandler.is_enabled())",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout.splitlines()[-1] == "True"
