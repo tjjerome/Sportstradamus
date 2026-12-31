@@ -38,7 +38,7 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
 )
 from sportstradamus.dashboard.legs import find_offer_idx
 from sportstradamus.dashboard.slip_engine import rho_map, score_slip
-from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED, TEXT
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
@@ -378,6 +378,17 @@ def test_history_reads_a_game_on_an_integer_line_as_a_push(monkeypatch):
     df = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
     assert df["Side"].tolist() == ["Over", "Push", "Under"]
     assert _side_scale(history_chart(df, 20.0)) == _SIDE_SCALE
+
+
+def test_the_deep_dive_charts_draw_no_mark_in_pure_white(monkeypatch):
+    """DESIGN §2 has no pure white: the offer's line and the projection take the text token."""
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: _GAMELOG)
+    history = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
+    model = _chart_frames(_line_detail(monkeypatch, _TOTAL, sim_games()))[1]
+    drawn = json.dumps([model, history_chart(history, 20.0).to_dict()]).lower()
+    assert "#ffffff" not in drawn and '"white"' not in drawn
+    marks = {layer["mark"]["type"]: layer["mark"]["color"] for layer in model["layer"][-3:]}
+    assert marks == {"rule": TEXT, "point": TEXT, "text": TEXT}
 
 
 def _history():  # an AppTest script body: it runs without this module's imports

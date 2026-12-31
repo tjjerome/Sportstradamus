@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.dashboard.data import load_gamelog
-from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import GRAY, GREEN, RED, TEXT
 
 # Most recent games the History tab draws, overall and against one opponent.
 _HISTORY_GAMES = 10
@@ -26,7 +26,7 @@ def side(values: np.ndarray, line: float) -> np.ndarray:
 
 
 def app_line_rule(line: float, channel: str) -> alt.Chart:
-    """The offer's own line as the dialog's white dashed rule, on ``channel`` (``"x"``/``"y"``).
+    """The offer's own line as the dialog's dashed rule, on ``channel`` (``"x"``/``"y"``).
 
     One definition so every deep-dive chart marks the line the user would bet the same way:
     the History bars and the Movement steps run it across (``"y"``), the Model curve up it
@@ -34,7 +34,7 @@ def app_line_rule(line: float, channel: str) -> alt.Chart:
     """
     return (
         alt.Chart(pd.DataFrame({"Line": [line]}))
-        .mark_rule(strokeDash=[6, 3], color="#FFFFFF", strokeWidth=1.5)
+        .mark_rule(strokeDash=[6, 3], color=TEXT, strokeWidth=1.5)
         .encode(**{channel: "Line:Q"})
     )
 
@@ -46,7 +46,7 @@ def history_chart(df: pd.DataFrame, line: float) -> alt.Chart:
     ``Side`` (``"Over"`` / ``"Under"`` / ``"Push"``, each value read against the line by
     :func:`side`). The most-recent game should be last so the bars read left-to-right
     chronologically. Bars over the line read green, under it red and a push gray; the
-    white dashed rule sits in front (the header's chip carries its value).
+    dashed rule sits in front (the header's chip carries its value).
     """
     bars = (
         alt.Chart(df)
