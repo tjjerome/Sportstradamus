@@ -49,12 +49,14 @@ _HORIZON_LABELS = {
 # Control settings kept: enough to flip between a few bankrolls or windows.
 _SIM_CACHE_ENTRIES = 4
 
-# One distinct line color per strategy for the Monte-Carlo fan chart (brand gold leads).
-_STRATEGY_COLORS = {
-    "Flat · Conservative": "#4F86C6",
-    "Flat · Moderate": "#3FA796",
-    "Kelly · Conservative": "#C9A227",
-    "Kelly · Moderate": "#D98E04",
+# Each strategy's line on the Monte-Carlo fan chart: slots 6, 1, 5 and 3 of config.toml's
+# chartCategoricalColors, which skip its green and red (win and loss on this dashboard). Gold is
+# never a data mark (DESIGN.md §2).
+STRATEGY_COLORS = {
+    "Flat · Conservative": "#CC79A7",
+    "Flat · Moderate": "#2E6BE6",
+    "Kelly · Conservative": "#56B4E9",
+    "Kelly · Moderate": "#E69F00",
 }
 
 
@@ -149,7 +151,7 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
             )
             .reset_index()
         )
-        color = _STRATEGY_COLORS[name]
+        color = STRATEGY_COLORS[name]
         fig_bank.add_trace(
             go.Scatter(
                 x=pd.concat([agg["date"], agg["date"][::-1]]),

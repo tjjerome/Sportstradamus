@@ -17,6 +17,7 @@ import importlib
 import itertools
 import json
 import re
+import tomllib
 from datetime import datetime
 from pathlib import Path
 
@@ -28,7 +29,10 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus import nightly
+from sportstradamus.analysis import PROFIT_SIM_STRATEGIES
+from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.by_side import by_side_grid
+from sportstradamus.dashboard.components.profit_sim import STRATEGY_COLORS
 from sportstradamus.dashboard.components.receipts_hero import cohort_figures
 from sportstradamus.dashboard.data import get_filtered_history
 from sportstradamus.dashboard.surfaces.receipts_charts import (
@@ -489,6 +493,17 @@ def test_rolling_accuracy_reference_line_sits_at_breakeven():
     assert [trace.name for trace in fig.data] == ["NBA", "WNBA"]
     # NBA's five legs (B and E hit) sit inside one rolling window: 2 of 5 by the last date.
     assert fig.data[0].y[-1] == pytest.approx(0.4)
+
+
+def test_each_backtest_strategy_wears_a_categorical_chart_colour_and_none_gold():
+    """The backtest's fan chart drew four off-palette lines, one the brand gold, which
+    DESIGN.md keeps off every data series."""
+    with (Path(__file__).resolve().parents[2] / ".streamlit/config.toml").open("rb") as fh:
+        palette = tomllib.load(fh)["theme"]["chartCategoricalColors"]
+    assert list(STRATEGY_COLORS) == list(PROFIT_SIM_STRATEGIES)
+    # Slots 6, 1, 5 and 3: none is the palette's green or red, which mean win and loss here.
+    assert list(STRATEGY_COLORS.values()) == [palette[slot - 1] for slot in (6, 1, 5, 3)]
+    assert theme.GOLD not in STRATEGY_COLORS.values()
 
 
 # The first game date a moved prop counts once on, and the last that counts every line.

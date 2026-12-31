@@ -59,6 +59,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A blank cell prints a dash, as the Board's does, in Lab EV Fit's two tables, Lab Training's tabs and Diagnostics' Game line replay; each printed "None". Their rates now show two decimals throughout (37.50%, once 37.5%).
 - Lab Training's Ship gates tab shows Gate 4's statistic and its bar (`g4_pit_ks`, `g4_pit_ks_max`), which `model_stats.parquet` held and the tab left out.
 - Lab Training's lifecycle funnel and Lab Correlations' pair matrix drop the empty band above and under each, plotly's room for a title and an axis neither has.
+- Receipts' backtest chart draws its four strategies in the chart palette (slots 6, 1, 5 and 3); one line was the brand gold, which is never a data mark.
 - The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.
 - The themed grids rerun the page on a row click alone (`update_on`), no longer on every sort and filter, and state their own `autoSizeStrategy`; streamlit-aggrid's deprecated `update_mode` and `fit_columns_on_grid_load` are gone.
 - A slip's bankroll and stake are `Decimal` from the bankroll widget to the saved file: `user_slips.parquet` and `user_slips_settled.parquet` hold them as `decimal128(12, 2)`. A file with float columns reads as the same amounts and is converted by the next save, delete or nightly archive.
