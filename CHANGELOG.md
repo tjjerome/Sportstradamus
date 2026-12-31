@@ -14,6 +14,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `admin realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
 - `scripts/run_job.sh` takes its lock folder from `SPORTSTRADAMUS_LOCK_DIR`, the name `helpers/locks.py` reads; under its own `LOCK_DIR`, setting either left the shell and Python locking different files.
 - `backfill_historical_odds --check-all` logs a bought date as `YYYY-MM-DD`, as every other run does, so a date is not bought twice; an older resume log is read in either format and rewritten in the one, atomically.
+- `bankroll.parquet`'s `n_entries_pending` counts the slate's committed entries the trajectory still holds unsettled; every row had carried a placeholder 0 (rows written before stay 0).
 - `prophecize --contest-variant` help no longer names a `bet pickem` path through `prophecize` or a 2-3 / 4-6 leg split the pools do not have.
 
 ## [5.0.0] - 2026-12-28

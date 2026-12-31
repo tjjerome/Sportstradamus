@@ -51,18 +51,6 @@ _LEG_OUTCOME = {0: LEG_WIN, 1: LEG_LOSS, None: LEG_PUSH}
 # they always have, so one version is scored by one rule for the life of the ledger.
 _BARE_TABLE_POLICY = "policy_v1"
 
-# Records of these versions match their settled row on the id alone, as they always have.
-# Production's policy_v1 files of August 2026 give every entry of one size the same id;
-# matched by copy, the records that id has held back since then would settle now.
-_ID_KEYED_POLICIES = frozenset({"policy_v1", "policy_v2", "policy_v3"})
-
-
-def _settlement_key(entry: dict) -> tuple[str | int, ...]:
-    """What matches a committed record to its settled row within one slate date."""
-    if entry["policy_version"] in _ID_KEYED_POLICIES:
-        return (entry["id"],)
-    return ledger_store.entry_key(entry)
-
 
 def distinct_leg_key(leg: dict) -> tuple[str, str, float, str, str, str]:
     """Identity of one proposition, shared by the resolve step and the CLV join.
@@ -112,11 +100,13 @@ def settleable_entries(
     must not be settled early. "Landed" means
     :func:`~sportstradamus.analysis.gameday_rows_for` returns a non-empty
     frame for that leg's (league, game, date). Records the settled table
-    already holds a row for (per :func:`_settlement_key`) are excluded up front.
+    already holds a row for (per :func:`ledger_store.settlement_key`) are excluded up front.
     """
-    settled = {_settlement_key(row) for row in ledger_bankroll.read_settled_entries(date)}
+    settled = set(map(ledger_store.settlement_key, ledger_bankroll.read_settled_entries(date)))
     records = [
-        rec for rec in ledger_store.read_records(date) if _settlement_key(rec) not in settled
+        rec
+        for rec in ledger_store.read_records(date)
+        if ledger_store.settlement_key(rec) not in settled
     ]
     if not records:
         return []

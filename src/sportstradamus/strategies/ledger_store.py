@@ -15,6 +15,11 @@ from pathlib import Path
 
 ENTRIES_DIR = Path("data") / "ledger" / "entries"
 
+# Records of these versions match their settled row on the id alone, as they always have.
+# Production's policy_v1 files of August 2026 give every entry of one size the same id;
+# matched by copy, the records that id has held back since then would settle now.
+_ID_KEYED_POLICIES = frozenset({"policy_v1", "policy_v2", "policy_v3"})
+
 
 def entries_path(date: datetime.date) -> Path:
     return ENTRIES_DIR / f"{date.isoformat()}.jsonl"
@@ -38,6 +43,13 @@ def entry_key(record: dict) -> tuple[str, str, int]:
     that draw the same candidate each hold an entry of their own.
     """
     return (record["id"], record["persona"], record["replicate_id"])
+
+
+def settlement_key(entry: dict) -> tuple[str | int, ...]:
+    """What matches a committed record to its settled row within one slate date."""
+    if entry["policy_version"] in _ID_KEYED_POLICIES:
+        return (entry["id"],)
+    return entry_key(entry)
 
 
 def append_entries(date: datetime.date, records: list[dict]) -> int:
