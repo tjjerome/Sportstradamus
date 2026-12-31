@@ -25,6 +25,7 @@ from sportstradamus.dashboard.data import (
     load_resolve_meta,
     sidebar_filters,
     sport_filtered,
+    warn_failed_resolution,
 )
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     MIN_PAIR_OBSERVATIONS,
@@ -59,6 +60,7 @@ _SCOPES = {"same_team": "Same team", "opposing": "Opposing"}
 
 meta = load_resolve_meta()
 page_hero("CORRELATIONS", format_ts(meta["last_run"]) if meta.get("last_run") else None)
+warn_failed_resolution(meta)
 desk_only_notice()
 
 history = load_history()

@@ -336,6 +336,15 @@ def test_the_nightly_panels_say_the_page_filters_do_not_reach_them(monkeypatch, 
         assert "every sport, whatever this page's filters" in html.unescape(heading)
 
 
+def test_a_night_that_failed_to_resolve_says_so_under_its_timestamp(monkeypatch, tmp_path):
+    """The nightly run stamps its time even when a stage failed, so the page read as up to date."""
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    meta = {"last_run": "2026-12-30T09:00:00Z", "failed": ["history", "ledger"]}
+    monkeypatch.setattr(data_module, "load_resolve_meta", lambda: meta)
+    at = _receipts_page(monkeypatch, tmp_path)
+    assert "The nightly run failed to resolve: history, ledger." in [w.value for w in at.warning]
+
+
 def test_cohort_figures_carry_explicit_signs():
     gain = cohort_figures(
         {

@@ -52,6 +52,7 @@ from sportstradamus.dashboard.data import (
     posted_offers_or_stop,
     sidebar_filters,
     sport_filtered,
+    warn_failed_resolution,
 )
 from sportstradamus.dashboard.surfaces.receipts_charts import (
     cumulative_profit_chart,
@@ -104,6 +105,7 @@ with history_sections:
             "Nightly resolution has not run yet. Run `sportstradamus reflect` to resolve "
             "prediction outcomes."
         )
+    warn_failed_resolution(meta)
 
     # Sport narrow runs before the sidebar builds its league multiselect, so the
     # sidebar only offers that sport's leagues.

@@ -50,6 +50,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The starfield no longer shows behind the Games forecast panel's scores and chances: the panel takes the page's ground, as a table does (DESIGN.md §3, never behind a stat grid).
 - A slip float that fails to open says why under its buttons: no picture-in-picture in the browser, not allowed for the page, a tap that had expired, or the browser's own message; it said "This browser can't float a slip" for every cause.
 - The Games star map says in one line that it did not load when the Plotly script cannot be downloaded; the frame was blank.
+- Receipts and Lab Correlations warn under their timestamp when the nightly run failed a grade or settle stage, as Lab Diagnostics does; the fresh timestamp alone read as up to date.
 
 ### Changed
 - The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.

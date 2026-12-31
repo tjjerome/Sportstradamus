@@ -570,6 +570,14 @@ def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     assert _download_labels(at) == ["Export the filtered parlays (CSV)"]
 
 
+def test_lab_correlations_says_when_the_night_failed_to_resolve(monkeypatch, tmp_path):
+    """The hero's timestamp is fresh after a night whose parlay stage failed."""
+    meta = {"last_run": "2026-12-30T09:00:00Z", "failed": ["parlays"]}
+    monkeypatch.setattr("sportstradamus.dashboard.data.load_resolve_meta", lambda: meta)
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    assert "The nightly run failed to resolve: parlays." in [w.value for w in at.warning]
+
+
 def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path):
     """The value-add scatter marked a hit green and a miss red on one shape: colour alone."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
