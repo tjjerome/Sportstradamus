@@ -538,7 +538,8 @@ Quick checks when collection or serving looks wrong:
   power-play shots and share): the hourly update fills only the last two weeks.
   `sportstradamus admin backfill-gamelog --league NHL --reports [--season N]` fills history from
   the NHL stats service (100 rows a request: ~13 min a season). It rewrites the gamelog, so on
-  prod run it in a gap with no `prophecize`.
+  prod run it in a gap with no `prophecize`. `--dry-run`, for either league, counts the rows
+  and games a run would fill, fetching and writing nothing.
 - **MLB pitch columns blank on old rows** (`PITCH_COLUMNS`, `stats/mlb_pitch.py`): the update
   writes them only for the games it logs. `sportstradamus admin backfill-gamelog --league MLB
   [--season N]` re-reads Savant's game feed for every lacking game, a second apart (~3.3 s a game:
