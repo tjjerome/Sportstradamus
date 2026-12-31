@@ -806,7 +806,9 @@ def _fits() -> pd.DataFrame:
     )
 
 
-def _page(monkeypatch, tmp_path, health, fits=None, *, sport: str = "All") -> AppTest:
+def _page(
+    monkeypatch, tmp_path, health, fits=None, *, sport: str = "All", phone: bool = False
+) -> AppTest:
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     io_module = importlib.import_module("sportstradamus.helpers.io")
     for name, frame in (("SIM_HEALTH_PATH", health), ("SIM_FITS_PATH", fits)):
@@ -820,6 +822,7 @@ def _page(monkeypatch, tmp_path, health, fits=None, *, sport: str = "All") -> Ap
     st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
+    at.session_state["_force_mobile"] = phone
     at.run()
     at.switch_page("surfaces/lab_diagnostics.py")
     at._page_hash = calc_hash("lab-diagnostics")
@@ -876,6 +879,23 @@ def test_a_developer_check_turns_the_banner_red_and_names_each_one(monkeypatch, 
     assert "sack rate" not in banner.value
     assert not at.success
     assert not _warnings(at)
+
+
+def _check_columns(at: AppTest) -> list[str]:
+    grid = next(c for c in at.get("component_instance") if c.proto.id.endswith("sim_health_checks"))
+    return [
+        column["headerName"]
+        for column in json.loads(grid.proto.json_args)["gridOptions"]["columnDefs"]
+    ]
+
+
+def test_a_phone_reads_each_checks_status_name_and_sentence_alone(monkeypatch, tmp_path, subtests):
+    """Seven columns on a phone left the status and the numbers a letter or two a line."""
+    health = pd.DataFrame(_night())
+    wide = ["Status", "Check", "Value", "Limit", "z", "Rows", "Detail"]
+    for phone, columns in ((False, wide), (True, ["Status", "Check", "Detail"])):
+        with subtests.test(phone=phone):
+            assert _check_columns(_page(monkeypatch, tmp_path, health, phone=phone)) == columns
 
 
 @pytest.mark.parametrize(("hours", "stale"), [(35, False), (37, True)])
