@@ -276,6 +276,22 @@ def test_glyphs_and_component_pages_reach_tokens_by_name() -> None:
             assert value.lower() not in rest, f"{page} spells {name} as {value}"
 
 
+def test_the_line_slider_draws_its_marks_in_the_text_token() -> None:
+    """The offer's Model tab drew the app line, its knob and label, the projection and the
+    boost notch in pure white, brighter than any text beside them and no token."""
+    sheet = _stylesheets()["line_slider_component"]
+    assert not re.search(r"#fff(?:fff)?\b", sheet, re.I)
+    rules = {selector: body for _, selector, body in _css_rules(sheet)}
+    for selector, paint in (
+        ("#chart .app-line", "stroke"),
+        ("#chart .knob", "fill"),
+        ("#chart .knob-label", "fill"),
+        ("#chart .proj", "fill"),
+        (".gauge .notch", "stroke"),
+    ):
+        assert f"{paint}: var(--text);" in rules[selector], selector
+
+
 # WCAG 2.2 AA: body text, and a mark or control edge that has to be told from its ground.
 _TEXT_CONTRAST = 4.5
 _MARK_CONTRAST = 3.0
