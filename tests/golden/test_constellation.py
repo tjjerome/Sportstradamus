@@ -838,6 +838,19 @@ def test_the_frame_height_is_posted_before_anything_that_can_throw():
     assert body.index("setFrameHeight(") < risky.start()
 
 
+def test_the_map_says_so_when_plotly_did_not_load():
+    """The page takes plotly from a CDN. When that download failed, the first ``Plotly.react``
+    threw and the frame stayed blank with no word of why."""
+    page = (CONSTELLATION_JS.parent / "index.html").read_text()
+    assert re.search(r'<div id="failed" role="alert" hidden>[^<]*Plotly[^<]*</div>', page)
+    body = _code(CONSTELLATION_JS).split("function render(")[1].split("\n  }")[0]
+    check = re.search(r"if \(!window\.Plotly\) \{(.*?)return;", body, re.S)
+    assert check is not None
+    assert "failed.hidden = false;" in check.group(1)
+    assert "setFrameHeight(" in check.group(1)
+    assert check.start() < body.index("JSON.parse(")
+
+
 def test_the_docked_card_scrolls_into_view_without_motion_when_less_is_asked_for():
     """Every lens motion in ``main.js`` waits on ``REDUCED_MOTION``; the phone card's scroll
     into view was a smooth scroll whatever the reader had asked for."""

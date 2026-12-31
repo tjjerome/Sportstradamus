@@ -74,6 +74,12 @@
         overflow: hidden;
         clip-path: inset(50%);
       }
+      /* The one line the frame shows when plotly never loaded (main.js). */
+      #failed {
+        padding: 8px 0;
+        color: var(--gray);
+        font-size: 13px;
+      }
       /* A wider glide starts each star where the old figure drew it, which a figure that shrinks
          leaves outside its new plot, so plotly's clips give way to the stage's (main.js). */
       .cst-gliding #chart svg,
@@ -233,6 +239,9 @@
           aria-label="Star map of the game's legs. Arrow keys walk the stars, Enter adds or removes a leg, Tab reaches its card, Escape closes it."
         ></div>
       </div>
+    </div>
+    <div id="failed" role="alert" hidden>
+      The star map did not load: the Plotly script could not be downloaded. Reload the page to try again.
     </div>
     <div id="card" class="cst-card cst-hidden" aria-hidden="true"></div>
     <div id="said" role="status"></div>
