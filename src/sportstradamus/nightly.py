@@ -3,47 +3,78 @@
 Runs after games finish to:
 1. Fetch latest stats from league APIs (update)
 2. Fill in Actual column in history
-3. Fill in Close Market Prob / Market CLV / Model CLV per offer; persist CLV segments
+3. Fill in Close Market Prob / Market CLV / Model CLV per offer
 4. Resolve parlay_hist (Legs Resolved/Misses), user slips and the simulated-bettor ledger
 5. Write resolve_meta.json with last-run timestamp
 6. Compute and persist per-(league, market) live metrics (Gate 2)
 7. Persist the realized-by-side, live-gap, profit-sim and calibration summaries; fold the
-   modifier overlay
+   modifier overlay; write the money table
+8. Store the night's games for the simulation, stamp the books' same-line price and
+   the simulation's on history rows no scoring run stamped, write the EV fit's table,
+   replay the finished games for the simulation's monitor, refit its weekly table where one
+   is due, simulate the games of the days ahead, grade each pillar on the window the fit
+   read and say how the simulation's health stands
+9. Last, the upkeep stages in ``upkeep.py``: the odds backfill and the collectors and
+   monthly jobs that are due
 
-Cron runs it through ``scripts/run_job.sh reflect``; the schedule is in
-``docs/OPERATIONS.md``.
+Each step is a named stage (``helpers/stages.py``): one that fails is recorded and the rest
+still run, and the job exits 1 at its end. Cron runs it through
+``scripts/run_job.sh reflect``; the schedule is in ``docs/OPERATIONS.md``.
 """
 
 import importlib.resources as pkg_resources
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 
 import click
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import clv, data, realized
+from sportstradamus import clv, data, plays, realized, simulation
 from sportstradamus.analysis import (
-    _gameday_rows_for,
-    _resolve_leg,
     annotate_offer_outcomes,
     check_bet,
     compute_book_brier_skill_score,
+    game_leg_result,
+    gameday_rows_for,
     precompute_profit_sim_summary,
     resolve_history,
+    resolve_leg,
 )
-from sportstradamus.helpers import Archive, get_logger
+from sportstradamus.blend import live_fit, pillar_scores
+from sportstradamus.blend.game_app_replay import (
+    app_price_scorecard,
+    captured_slate_starts,
+    replay_legs,
+)
+from sportstradamus.blend.game_validation import (
+    game_replay_starts,
+    pregame_game_forecasts,
+)
+from sportstradamus.consensus import book_consensus
+from sportstradamus.helpers import Archive, get_logger, model_changes
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
+    BOOK_CONSENSUS_PATH,
     CALIBRATION_SUMMARY_PATH,
+    GAME_APP_REPLAY_DIR,
+    GAME_APP_REPLAY_SCORECARD_PATH,
+    LIVE_FIT_PATH,
     LIVE_GAP_PATH,
     LIVE_METRICS_PATH,
     PARLAY_HIST_PATH,
+    PILLAR_CALIBRATION_PATH,
+    PILLAR_SCORES_PATH,
+    PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
     REALIZED_BY_SIDE_PATH,
-    _atomic_write_parquet,
+    archive_settled_slips,
+    atomic_write_json,
+    atomic_write_parquet,
     read_history,
     read_parlay_hist,
     read_user_slips,
@@ -52,10 +83,18 @@ from sportstradamus.helpers.io import (
     write_user_slips,
 )
 from sportstradamus.helpers.parlay_modifiers import fold_overlay
+from sportstradamus.helpers.stages import Stages
+from sportstradamus.prediction.entry_pricing import settled_multiplier
+from sportstradamus.prediction.mixed_entries import settled_quote_payout
+from sportstradamus.prediction.payouts import LEG_LOSS, LEG_PUSH, LEG_WIN
 from sportstradamus.realized import calibration_summary, compute_realized_by_side, settled_offers
-from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
-from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
+from sportstradamus.simulation import health, monitor
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
+from sportstradamus.stats.game_scores import SettledGames
+from sportstradamus.strategies import ledger_bankroll, ledger_settlement, ledger_store
+from sportstradamus.strategies.entry_replay import write_entry_results
+from sportstradamus.training import pair_mix
+from sportstradamus.upkeep import run_upkeep
 
 logger = get_logger("reflect")
 
@@ -70,23 +109,28 @@ LEAGUE_CLASSES = {
 # Rolling windows for live-metrics aggregation (Stage 0 deliverable 0.2).
 # 7-day catches recency drift; 30-day is the graduation gate window.
 LIVE_METRICS_WINDOWS = (7, 30)
-# Canonical column order for live_metrics_per_market.parquet. The schema is
-# fixed: do not reorder, rename, or add columns without coordinating with the
-# downstream check_graduation CLI and backfill script.
-LIVE_METRICS_COLUMNS = (
-    "league",
-    "market",
-    "computed_at",
-    "window_days",
-    "n_settled",
-    "book_bss",
-    "empirical_over_rate",
-    "predicted_over_rate",
-    "precision_over_live",
-    "precision_under_live",
-    "top_decile_mae",
-    "profit_sim_yield",
-    "profit_sim_kelly_yield",
+# The columns of live_metrics_per_market.parquet, in order, with the dtypes its readers
+# (check_graduation, the backfill script) join on. The schema is fixed: do not reorder,
+# rename, or add columns without coordinating with them.
+_LIVE_METRICS_DTYPES = {
+    "league": "object",
+    "market": "object",
+    "computed_at": "datetime64[ns]",
+    "window_days": "int16",
+    "n_settled": "int64",
+    "book_bss": "float64",
+    "empirical_over_rate": "float64",
+    "predicted_over_rate": "float64",
+    "precision_over_live": "float64",
+    "precision_under_live": "float64",
+    "top_decile_mae": "float64",
+    "profit_sim_yield": "float64",
+    "profit_sim_kelly_yield": "float64",
+}
+LIVE_METRICS_COLUMNS = tuple(_LIVE_METRICS_DTYPES)
+# The measured columns, NaN in a cell with nothing settled in its window.
+_LIVE_METRICS_MEASURES = tuple(
+    column for column, dtype in _LIVE_METRICS_DTYPES.items() if dtype == "float64"
 )
 # live_gap_per_cell.parquet, the live half of the selected-tail read
 # (docs/handoffs/train-live-gap.md): the recommended cohort's (read - hit) per cell.
@@ -111,6 +155,8 @@ _LIVE_GAP_DTYPES = {
 }
 # Fixed bootstrap seed: reruns on the same history print the same intervals.
 _LIVE_GAP_SEED = 0
+# Fixed bootstrap seed: reruns on the same window print the same bounds.
+_PILLAR_SCORES_SEED = 0
 # Minimum offers needed in a window before _top_decile_mae returns a value;
 # below this, the top decile would be a single row and the metric is noise.
 _TOP_DECILE_MIN_OFFERS = 10
@@ -118,7 +164,7 @@ _TOP_DECILE_MIN_OFFERS = 10
 # Below 30, the conditional hit rate is dominated by sampling noise (~9pp se).
 # This is the per-side analogue of MIN_SETTLED_FOR_GRADUATION (which is the
 # whole-cell threshold used by graduation.py).
-_MIN_BETS_FOR_PRECISION = 30
+MIN_BETS_FOR_PRECISION = 30
 # Clip bookmaker probabilities to avoid divide-by-zero in fair-odds payouts.
 _BOOKS_P_CLIP = 1e-3
 # Kelly stake fraction cap of the live profit sim (display only, never a ship gate), mirroring
@@ -133,23 +179,7 @@ _CAL_DIVERGENCE_WARN_GAP = 0.08
 
 def _empty_live_metrics_frame() -> pd.DataFrame:
     """Empty parquet-bound frame with the locked dtype layout for downstream joins."""
-    return pd.DataFrame(
-        {
-            "league": pd.Series(dtype="object"),
-            "market": pd.Series(dtype="object"),
-            "computed_at": pd.Series(dtype="datetime64[ns]"),
-            "window_days": pd.Series(dtype="int16"),
-            "n_settled": pd.Series(dtype="int64"),
-            "book_bss": pd.Series(dtype="float64"),
-            "empirical_over_rate": pd.Series(dtype="float64"),
-            "predicted_over_rate": pd.Series(dtype="float64"),
-            "precision_over_live": pd.Series(dtype="float64"),
-            "precision_under_live": pd.Series(dtype="float64"),
-            "top_decile_mae": pd.Series(dtype="float64"),
-            "profit_sim_yield": pd.Series(dtype="float64"),
-            "profit_sim_kelly_yield": pd.Series(dtype="float64"),
-        }
-    )
+    return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
 def _bettable(group: pd.DataFrame) -> pd.DataFrame:
@@ -167,13 +197,13 @@ def _side_precision(group: pd.DataFrame, side: str) -> float:
 
     Unposted rows (``Boost == 0``) are excluded because they hit ~83% and would mask every
     Under failure now that Gate 2 demotes on either side's precision. ``side`` is
-    ``"Over"`` or ``"Under"``. Returns NaN when fewer than :data:`_MIN_BETS_FOR_PRECISION`
+    ``"Over"`` or ``"Under"``. Returns NaN when fewer than :data:`MIN_BETS_FOR_PRECISION`
     posted rows recommended that side — the conditional hit rate is too noisy at small n
     to gate a graduation decision.
     """
     bets = _bettable(group)
     bets = bets[bets["Bet"] == side]
-    if len(bets) < _MIN_BETS_FOR_PRECISION:
+    if len(bets) < MIN_BETS_FOR_PRECISION:
         return float("nan")
     return float((bets["Result"] == side).mean())
 
@@ -249,29 +279,17 @@ def _build_cell_row(
     cell: tuple[str, str], group: pd.DataFrame, *, now: pd.Timestamp, window_days: int
 ) -> dict:
     """Compute one (league, market, window) live-metrics row."""
-    n = len(group)
-    if n == 0:
-        return {
-            "league": cell[0],
-            "market": cell[1],
-            "computed_at": now,
-            "window_days": window_days,
-            "n_settled": 0,
-            "book_bss": float("nan"),
-            "empirical_over_rate": float("nan"),
-            "predicted_over_rate": float("nan"),
-            "precision_over_live": float("nan"),
-            "precision_under_live": float("nan"),
-            "top_decile_mae": float("nan"),
-            "profit_sim_yield": float("nan"),
-            "profit_sim_kelly_yield": float("nan"),
-        }
-    return {
+    row = {
         "league": cell[0],
         "market": cell[1],
         "computed_at": now,
         "window_days": window_days,
-        "n_settled": n,
+        "n_settled": len(group),
+    }
+    if group.empty:
+        return row | dict.fromkeys(_LIVE_METRICS_MEASURES, float("nan"))
+    return {
+        **row,
         "book_bss": float(compute_book_brier_skill_score(group)),
         "empirical_over_rate": float((group["Result"] == "Over").mean()),
         "predicted_over_rate": float((group["Bet"] == "Over").mean()),
@@ -281,28 +299,6 @@ def _build_cell_row(
         "profit_sim_yield": _profit_sim_yield(group),
         "profit_sim_kelly_yield": _profit_sim_kelly_yield(group),
     }
-
-
-def _enforce_live_metrics_dtypes(df: pd.DataFrame) -> pd.DataFrame:
-    """Pin parquet-bound dtypes so consumers (check_graduation, backfill) join cleanly."""
-    df = df[list(LIVE_METRICS_COLUMNS)].copy()
-    df["league"] = df["league"].astype("object")
-    df["market"] = df["market"].astype("object")
-    df["computed_at"] = pd.to_datetime(df["computed_at"])
-    df["window_days"] = df["window_days"].astype("int16")
-    df["n_settled"] = df["n_settled"].astype("int64")
-    for col in (
-        "book_bss",
-        "empirical_over_rate",
-        "predicted_over_rate",
-        "precision_over_live",
-        "precision_under_live",
-        "top_decile_mae",
-        "profit_sim_yield",
-        "profit_sim_kelly_yield",
-    ):
-        df[col] = df[col].astype("float64")
-    return df
 
 
 def _settled_offers(history: pd.DataFrame):
@@ -333,7 +329,7 @@ def _settled_offers(history: pd.DataFrame):
     return settled
 
 
-def _compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) -> pd.DataFrame:
+def compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) -> pd.DataFrame:
     """Per-(league, market) Gate 2 metrics over 7- and 30-day rolling windows.
 
     Stage 0 deliverable 0.2. Writes are owned by the reflect pipeline; the
@@ -364,10 +360,10 @@ def _compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None)
             grp = window[(window["League"] == cell[0]) & (window["Market"] == cell[1])]
             rows.append(_build_cell_row(cell, grp, now=now_ts, window_days=window_days))
 
-    return _enforce_live_metrics_dtypes(pd.DataFrame(rows))
+    return pd.DataFrame(rows, columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
-def _warn_calibration_divergence(metrics: pd.DataFrame) -> None:
+def warn_calibration_divergence(metrics: pd.DataFrame) -> None:
     """WARN per cell whose 30-day bet mix diverges from realized outcomes.
 
     The 2026-08 WNBA PRA consensus poisoning sat invisible for ~4 weeks: CLV
@@ -392,25 +388,32 @@ def _warn_calibration_divergence(metrics: pd.DataFrame) -> None:
         )
 
 
+def _precompute_live_metrics(history):
+    metrics = compute_live_metrics(history)
+    atomic_write_parquet(metrics, LIVE_METRICS_PATH)
+    logger.info(f"Live metrics: wrote {len(metrics)} rows to {LIVE_METRICS_PATH.name}")
+    warn_calibration_divergence(metrics)
+
+
 def _precompute_profit_sim(history):
     summary = precompute_profit_sim_summary(annotate_offer_outcomes(history))
-    _atomic_write_parquet(summary, PROFIT_SIM_SUMMARY_PATH)
+    atomic_write_parquet(summary, PROFIT_SIM_SUMMARY_PATH)
     logger.info(
         f"Profit sim: wrote {len(summary)} strategy-horizon rows to {PROFIT_SIM_SUMMARY_PATH.name}"
     )
 
 
-def _precompute_calibration(history):
+def precompute_calibration(history):
     summary = calibration_summary(settled_offers(history))
-    _atomic_write_parquet(summary, CALIBRATION_SUMMARY_PATH)
+    atomic_write_parquet(summary, CALIBRATION_SUMMARY_PATH)
     logger.info(
         f"Calibration: wrote {len(summary)} bin-split rows to {CALIBRATION_SUMMARY_PATH.name}"
     )
 
 
-def _precompute_realized_by_side(history):
+def precompute_realized_by_side(history):
     ledger = compute_realized_by_side(history)
-    _atomic_write_parquet(ledger, REALIZED_BY_SIDE_PATH)
+    atomic_write_parquet(ledger, REALIZED_BY_SIDE_PATH)
     window = max(LIVE_METRICS_WINDOWS)
     by_side = ledger[
         (ledger["window_days"] == window)
@@ -445,14 +448,14 @@ def recommended_gap_by_cell(
     recent = recent[recent["Recommended"]]
     rows = []
     for (league, market), cell in recent.groupby(["League", "Market"]):
-        gap, lo, hi = _bootstrap_mean_ci_clustered(
+        gap, lo, hi = bootstrap_mean_ci_clustered(
             (cell["Win Prob"] - cell["Hit"]).to_numpy(), cell["Date"].to_numpy(), rng
         )
         rows.append((league, market, now_ts, window_days, len(cell), gap, lo, hi))
     return pd.DataFrame(rows, columns=LIVE_GAP_COLUMNS).astype(_LIVE_GAP_DTYPES)
 
 
-def _precompute_live_gap(history):
+def precompute_live_gap(history):
     window_days = max(LIVE_METRICS_WINDOWS)
     gaps = recommended_gap_by_cell(
         settled_offers(history),
@@ -460,7 +463,7 @@ def _precompute_live_gap(history):
         now=datetime.now(UTC),
         rng=np.random.default_rng(_LIVE_GAP_SEED),
     )
-    _atomic_write_parquet(gaps, LIVE_GAP_PATH)
+    atomic_write_parquet(gaps, LIVE_GAP_PATH)
     high, low = (gaps["live_gap_lo"] > 0).sum(), (gaps["live_gap_hi"] < 0).sum()
     logger.info(
         f"Live gap: wrote {len(gaps)} cell rows to {LIVE_GAP_PATH.name}; "
@@ -468,8 +471,93 @@ def _precompute_live_gap(history):
     )
 
 
+def precompute_play_record(history):
+    record = plays.trailing_record(
+        settled_offers(history), datetime.now(UTC), np.random.default_rng(plays.RECORD_SEED)
+    )
+    atomic_write_parquet(record, PLAY_RECORD_PATH)
+    logger.info(f"Play record: wrote {len(record)} play rows to {PLAY_RECORD_PATH.name}")
+
+
+def precompute_live_fit(history, stats):
+    # Only a scoring run can add evidence. A newer simulation or book table may know the result.
+    today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
+    start = today - pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
+    dated = pd.to_datetime(history["Date"]).between(start, today, inclusive="left")
+    offers = settled_offers(history.loc[dated], for_game_validation=True)
+    games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
+    players = live_fit.published_players(offers.loc[~games])
+    recent = players
+    game_offers = offers.loc[games]
+    slate_starts = None
+    # History first: where both hold a selection's last pregame price, the fit keeps history's.
+    seeded = pd.concat(
+        [game_offers, replay_legs(GAME_APP_REPLAY_DIR, stats, (start, today), history)]
+    )
+    if not seeded.empty:
+        # The replay's legs carry no history index; a label shared with a player offer would
+        # align the fit's masks on the wrong rows.
+        recent = pd.concat([players, seeded], ignore_index=True)
+        slate_starts = captured_slate_starts(GAME_APP_REPLAY_DIR, seeded["League"].unique(), today)
+    table = live_fit.fit(
+        recent, changes=model_changes, game_as_of=today, game_slate_starts=slate_starts
+    )
+    atomic_write_parquet(table, LIVE_FIT_PATH)
+    logger.info(
+        f"EV fit: wrote {len(table)} fits on {table['n_legs'].sum()} legs to {LIVE_FIT_PATH.name}"
+    )
+    if game_offers.empty:
+        return players
+    settled_games = game_offers.loc[game_offers["Result"].isin(("Over", "Under"))]
+    starts = game_replay_starts(game_offers, slate_starts)
+    return pd.concat([players, pregame_game_forecasts(settled_games, starts)])
+
+
+def _precompute_game_app_replay(stats, history: pd.DataFrame | None) -> None:
+    today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
+    report = app_price_scorecard(GAME_APP_REPLAY_DIR, stats, today, history=history)
+    atomic_write_parquet(report, GAME_APP_REPLAY_SCORECARD_PATH)
+    logger.info(f"Game app replay: wrote {len(report)} score rows")
+
+
+def precompute_pillar_scores(recent):
+    start = perf_counter()
+    scores = pillar_scores.scores(recent, np.random.default_rng(_PILLAR_SCORES_SEED))
+    bins = pillar_scores.calibration(recent)
+    atomic_write_parquet(scores, PILLAR_SCORES_PATH)
+    atomic_write_parquet(bins, PILLAR_CALIBRATION_PATH)
+    logger.info(
+        f"Pillar scores: wrote {len(scores)} score rows to {PILLAR_SCORES_PATH.name} and "
+        f"{len(bins)} calibration bins to {PILLAR_CALIBRATION_PATH.name} "
+        f"on {len(recent)} legs in {perf_counter() - start:.0f} s"
+    )
+
+
+def refit_book_consensus(stats):
+    stored = book_consensus.refit(Archive(), stats)
+    atomic_write_json(stored, BOOK_CONSENSUS_PATH)
+    logger.info(
+        f"Book weights: wrote {len(stored['leagues'])} leagues to {BOOK_CONSENSUS_PATH.name}"
+    )
+
+
+def _fold_overrides():
+    folded = fold_overlay()
+    if folded["pairs"] or folded["rakes"]:
+        logger.info(
+            "Modifier overlay: folded %d pair modifiers + %d rakes into the committed configs",
+            folded["pairs"],
+            folded["rakes"],
+        )
+
+
 @click.command()
-@click.option("--league", default=None, help="Resolve only this league (default: all).")
+@click.option(
+    "--league",
+    type=click.Choice(list(LEAGUE_CLASSES)),
+    default=None,
+    help="Resolve only this league (default: all).",
+)
 @click.option(
     "--skip-update",
     is_flag=True,
@@ -487,72 +575,91 @@ def run(league, skip_update, history_only, log_level):
         "reflect invoked",
         extra={"league": league, "skip_update": skip_update, "history_only": history_only},
     )
-    stats = _load_league_stats(league, skip_update)
-    history, n_resolved_hist = _resolve_and_clv_history(stats)
-    n_resolved_parl = _resolve_parlays(stats, history_only)
-    n_resolved_slips = _resolve_user_slips(stats, history_only)
-    n_resolved_ledger = _resolve_ledger(stats, history_only)
-    _write_resolve_meta(
-        history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_resolved_ledger
+    stages = Stages("reflect")
+    stats = _load_league_stats(stages, league, skip_update)
+    graded = ("grade history",)
+    history, n_resolved_hist = stages.run("grade history", _grade_history, stats) or (None, None)
+    closed = stages.run("closing lines", _close_history, history, needs=graded)
+    if closed is not None:
+        history = closed
+    n_resolved_parl = stages.run("grade parlays", _resolve_parlays, stats, history_only)
+    n_resolved_slips, n_cleared_slips = stages.run(
+        "grade slips", resolve_user_slips, stats, history_only
+    ) or (None, None)
+    n_resolved_ledger = stages.run("settle ledger", resolve_ledger, stats, history_only)
+    stages.run(
+        "resolve meta",
+        write_resolve_meta,
+        history,
+        n_resolved_hist,
+        n_resolved_parl,
+        n_resolved_slips,
+        n_cleared_slips,
+        n_resolved_ledger,
+        needs=graded,
     )
-
-    metrics = _compute_live_metrics(history)
-    _atomic_write_parquet(metrics, LIVE_METRICS_PATH)
-    logger.info(f"Live metrics: wrote {len(metrics)} rows to {LIVE_METRICS_PATH.name}")
-    _warn_calibration_divergence(metrics)
-    _precompute_realized_by_side(history)
-    _precompute_live_gap(history)
-
-    _precompute_profit_sim(history)
-    _precompute_calibration(history)
-
-    folded = fold_overlay()
-    if folded["pairs"] or folded["rakes"]:
-        logger.info(
-            "Modifier overlay: folded %d pair modifiers + %d rakes into the committed configs",
-            folded["pairs"],
-            folded["rakes"],
-        )
-
-
-def _load_one_league(lg, cls, skip_update):
-    """Load one league's Stats object (optionally update); None on failure / empty."""
-    try:
-        obj = cls()
-        obj.load()
-        if not skip_update:
-            try:
-                obj.update()
-                logger.info(f"{lg}: stats updated")
-            except Exception:
-                logger.warning(f"{lg}: update() failed, using cached gamelog")
-        if not obj.gamelog.empty:
-            return obj
-        logger.warning(f"{lg}: gamelog empty, skipping")
-        return None
-    except Exception:
-        logger.warning(f"{lg}: load() failed, skipping")
-        return None
+    stages.run("live metrics", _precompute_live_metrics, history, needs=graded)
+    stages.run("realized by side", precompute_realized_by_side, history, needs=graded)
+    stages.run("live gap", precompute_live_gap, history, needs=graded)
+    stages.run("entry replay", write_entry_results, history, needs=graded)
+    stages.run("profit sim", _precompute_profit_sim, history, needs=graded)
+    stages.run("calibration", precompute_calibration, history, needs=graded)
+    stages.run("fold overrides", _fold_overrides)
+    stages.run("play record", precompute_play_record, history, needs=graded)
+    if not skip_update:
+        stages.run("sim update", simulation.update, stats)
+    recent = stages.run("ev fit", precompute_live_fit, history, stats, needs=graded)
+    stages.run("game app replay", _precompute_game_app_replay, stats, history)
+    stages.run("book weights", refit_book_consensus, stats)
+    if not skip_update:
+        stages.run("pair links", pair_links.update, stats)
+    now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    # Ahead of the refit, so each finished game is replayed on the table that served it. The
+    # archive is opened inside the stage, so a refused connection fails that stage alone.
+    stages.run(
+        "sim replay",
+        lambda: monitor.replay_finished(stats, history, Archive(), now),
+        needs=graded,
+    )
+    stages.run("pair mix", pair_mix.keep_evidence, stats, history, needs=graded)
+    if not skip_update:
+        stages.run("sim refit", simulation.refit_due, stats, now)
+    stages.run("sim prewarm", lambda: simulation.prewarm(stats, Archive(), now))
+    stages.run("pillar scores", precompute_pillar_scores, recent, needs=("ev fit",))
+    stages.run("sim health", lambda: logger.info(health.check(stats, now)))
+    if not skip_update:
+        # Every upkeep stage makes requests, which --skip-update promises not to.
+        run_upkeep(stages, date.today())
+    stages.finish()
 
 
-def _load_league_stats(league, skip_update):
+def _load_league_stats(stages, league, skip_update):
+    """Each league whose gamelog loads, as a ``load <league>`` stage; exits when none does.
+
+    A failed ``update <league>`` stage leaves the league its stored gamelog to grade on.
+    """
     stats = {}
-    leagues_to_load = [league] if league else list(LEAGUE_CLASSES.keys())
-    for lg in tqdm(leagues_to_load, desc="Loading league stats"):
-        obj = _load_one_league(lg, LEAGUE_CLASSES[lg], skip_update)
-        if obj is not None:
-            stats[lg] = obj
+    for lg in tqdm([league] if league else list(LEAGUE_CLASSES), desc="Loading league stats"):
+        stat_obj = LEAGUE_CLASSES[lg]()
+        stages.run(f"load {lg}", stat_obj.load)
+        if f"load {lg}" in stages.failed:
+            continue
+        if not skip_update:
+            stages.run(f"update {lg}", stat_obj.update)
+        if stat_obj.gamelog.empty:
+            logger.warning(f"{lg}: gamelog empty, skipping")
+            continue
+        stats[lg] = stat_obj
     if not stats:
         logger.error("No league stats loaded. Aborting.")
         raise SystemExit(1)
     return stats
 
 
-def _resolve_and_clv_history(stats):
+def _grade_history(stats):
     history = read_history()
     if history.empty:
-        logger.error("history.parquet is empty or missing. Aborting.")
-        raise SystemExit(1)
+        raise ValueError("history.parquet is empty or missing")
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
@@ -562,30 +669,13 @@ def _resolve_and_clv_history(stats):
     history = resolve_history(history, stats)
     n_resolved_hist = n_before_hist - int(history["Actual"].isna().sum())
     logger.info(f"History: resolved {n_resolved_hist} / {n_before_hist} pending rows")
-
-    archive = Archive()
-    history = clv.fill_from_archive(history, archive)
-    write_history(history)
-
-    clv_summary = clv.summarize(history, archive=archive)
-    clv.persist_segments(clv_summary.get("all_segments"))
-    if clv_summary["n"]:
-        logger.info(
-            "CLV legs: %d  Market CLV mean: %+.3f  Model CLV mean: %+.3f  beat-close: %.1f%%",
-            clv_summary["n"],
-            clv_summary["market_clv_mean"],
-            clv_summary["model_clv_mean"],
-            100.0 * clv_summary["frac_beat_close"],
-        )
-        if not clv_summary["segments"].empty:
-            logger.info(
-                "CLV segments (n>=%d):\n%s",
-                clv.CLV_SEGMENT_MIN_N,
-                clv_summary["segments"].to_string(index=False),
-            )
-    else:
-        logger.info("CLV: no resolved legs with closing-line data")
     return history, n_resolved_hist
+
+
+def _close_history(history):
+    history = clv.fill_from_archive(history, Archive())
+    write_history(history)
+    return history
 
 
 def _resolve_parlays(stats, history_only):
@@ -617,7 +707,8 @@ def _resolve_parlays(stats, history_only):
     parlays = read_parlay_hist(days=unresolved_days)
     unresolved = parlays.loc[parlays["Legs Resolved"].isna()]
     tqdm.pandas(desc="Resolving parlays")
-    results = unresolved.progress_apply(lambda bet: check_bet(bet, stats), axis=1).tolist()
+    settled = SettledGames(stats)
+    results = unresolved.progress_apply(lambda bet: check_bet(bet, stats, settled), axis=1).tolist()
     parlays.loc[parlays["Legs Resolved"].isna(), ["Legs Resolved", "Misses"]] = results
     # Whole partitions were loaded, so this rewrites their resolved rows too.
     write_parlay_hist(parlays, days=unresolved_days)
@@ -630,56 +721,110 @@ def _resolve_parlays(stats, history_only):
 
 # Flex / Sleeper slips still cash with up to this many missed legs (partial tier).
 _FLEX_MAX_MISS = 2
+# And only with at least this many hits: one hit of three is inside that allowance and pays nothing.
+_FLEX_MIN_HITS = 2
 
 
-def _resolve_user_slips(stats, history_only):
-    """Grade pending dashboard-built slips against final game logs.
+# A postponed game never gets a gamelog row, so a slip still ungradable this many days after
+# its last leg's date is voided instead of waiting on the shelf forever.
+_STALE_SLIP_DAYS = 3
+# A voided slip is recorded as stake back: the apps refund or re-price a postponed leg, and
+# grading can't tell which.
+_VOID_PAYOUT = 1.0
+
+
+def resolve_user_slips(stats, history_only):
+    """Grade pending dashboard-built slips, archive every settled one, and clear it off the shelf.
 
     Mirrors :func:`_resolve_parlays` but resolves each leg against its own
     league/game/date (a slip may span games), so it reuses the per-leg
-    ``analysis._resolve_leg`` rather than the single-game ``check_bet``.
+    ``analysis.resolve_leg`` rather than the single-game ``check_bet``.
+    Returns ``(graded, cleared)``.
     """
     if history_only:
-        return 0
+        return 0, 0
     slips = read_user_slips()
-    if slips.empty or "status" not in slips.columns:
-        return 0
+    if slips.empty:
+        return 0, 0
     pending = slips.loc[slips["status"] == "pending"]
-    if pending.empty:
-        return 0
     graded = 0
+    settled = SettledGames(stats)
+    stale_before = (date.today() - timedelta(days=_STALE_SLIP_DAYS)).isoformat()
     for idx, row in pending.iterrows():
-        outcome = _grade_slip(row, stats)
-        if outcome is None:
+        outcome = _grade_slip(row, stats, settled)
+        if outcome is not None:
+            graded += 1
+        elif max(leg["date"] for leg in row["legs"]) < stale_before:
+            outcome = {
+                "status": "void",
+                "payout_realized": _VOID_PAYOUT,
+                "graded_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
+        else:
             continue
         for col, value in outcome.items():
             slips.loc[idx, col] = value
-        graded += 1
-    if graded:
-        write_user_slips(slips)
-    logger.info(f"User slips: graded {graded} / {len(pending)} pending")
-    return graded
+    done = slips.loc[slips["status"] != "pending"]
+    if not done.empty:
+        archive_settled_slips(done)
+        # Re-read: the writer takes no lock, and a slip locked in during grading must survive.
+        live = read_user_slips()
+        write_user_slips(live.loc[~live["slip_id"].isin(done["slip_id"])])
+    logger.info(f"User slips: graded {graded} / {len(pending)} pending, cleared {len(done)}")
+    return graded, len(done)
 
 
-def _grade_slip(row, stats):
+def _grade_slip(row, stats, settled=None):
     """Resolve one slip; return the writeback dict, or ``None`` while a game is unplayed."""
     per_leg = []
+    game_result, game_index = None, None
     for leg in row["legs"]:
         league = leg["league"]
         if league not in stats:
             return None
+        if leg.get("game_market"):
+            game_result = game_leg_result(leg, settled or SettledGames(stats))
+            if game_result is None:
+                return None
+            game_index = len(per_leg)
+            per_leg.append({"win": 0, "loss": 1}.get(game_result))
+            continue
         stat_obj = stats[league]
         ls = stat_obj.log_strings
-        game_rows = _gameday_rows_for(stat_obj.gamelog, ls, leg["date"], leg["game"])
+        game_rows = gameday_rows_for(
+            stat_obj.gamelog, ls, leg["date"], leg["game"], leg.get("game_id")
+        )
         if game_rows.empty:
             return None
-        per_leg.append(_resolve_leg(game_rows, ls, leg))
+        per_leg.append(resolve_leg(game_rows, ls, leg))
+    return _slip_outcome(row, per_leg, game_index, game_result)
+
+
+def _slip_outcome(row, per_leg, game_index, game_result):
     hits = sum(1 for o in per_leg if o == 0)
     effective = sum(1 for o in per_leg if o is not None)
     status = _slip_status(row["play_type"], hits, effective)
     realized = {"won": float(row["payout_multiplier"]), "push": 1.0, "lost": 0.0}.get(
         status, np.nan
     )
+    if game_index is not None:
+        quotes = row["mixed_payouts"]
+        players = per_leg[:game_index] + per_leg[game_index + 1 :]
+        status, realized = _mixed_settlement(quotes, game_result, players)
+    elif row.get("pricing_version") == "entry_v1":
+        outcomes = [{0: LEG_WIN, 1: LEG_LOSS, None: LEG_PUSH}[v] for v in per_leg]
+        realized = settled_multiplier(
+            row["legs"],
+            outcomes,
+            row["platform"],
+            tiers=row["payout_tiers"],
+            pair_modifier=row["pair_modifier"],
+        )
+        if realized is None:
+            return None
+        status = "won" if hits == effective else "partial"
+        if realized in (0, 1):
+            status = "lost" if realized == 0 else "push"
     return {
         "status": status,
         "legs_hit": hits,
@@ -689,18 +834,33 @@ def _grade_slip(row, stats):
     }
 
 
+def _mixed_settlement(quotes, game_result, players):
+    losses, pushes = players.count(1), players.count(None)
+    realized = settled_quote_payout(quotes, game_result, losses, pushes)
+    if realized == 1:
+        return "push", float(realized)
+    if realized == 0:
+        return "lost", 0.0
+    status = "won" if game_result == "win" and losses == pushes == 0 else "partial"
+    return status, float(realized)
+
+
 def _slip_status(play_type, hits, effective):
     """Slip outcome from hits: Power all-or-nothing, Flex/Sleeper partial-cash."""
     if effective == 0:
         return "push"
     if hits == effective:
         return "won"
-    if play_type in ("Flex", "Sleeper") and hits >= 2 and effective - hits <= _FLEX_MAX_MISS:
+    if (
+        play_type in ("Flex", "Sleeper")
+        and hits >= _FLEX_MIN_HITS
+        and effective - hits <= _FLEX_MAX_MISS
+    ):
         return "partial"
     return "lost"
 
 
-_LEDGER_ENTRIES_DIR = _ledger_store.ENTRIES_DIR
+_LEDGER_ENTRIES_DIR = ledger_store.ENTRIES_DIR
 
 
 def _ledger_entry_dates() -> list[date]:
@@ -710,12 +870,12 @@ def _ledger_entry_dates() -> list[date]:
     return sorted(date.fromisoformat(p.stem) for p in _LEDGER_ENTRIES_DIR.glob("*.jsonl"))
 
 
-def _resolve_ledger(stats, history_only):
+def resolve_ledger(stats, history_only):
     """Settle the simulated-bettor ledger's committed entries against final game logs.
 
-    Mirrors :func:`_resolve_user_slips`'s ``history_only`` gate; all
-    resolution/payout logic is delegated to ``_ledger_settlement`` /
-    ``_ledger_bankroll`` — this function is pure orchestration.
+    Mirrors :func:`resolve_user_slips`'s ``history_only`` gate; all
+    resolution/payout logic is delegated to ``ledger_settlement`` /
+    ``ledger_bankroll`` — this function is pure orchestration.
     """
     if history_only:
         return 0
@@ -723,35 +883,36 @@ def _resolve_ledger(stats, history_only):
     dates = _ledger_entry_dates()
     total = 0
     for day in dates:
-        rows = _ledger_settlement.settle_day(day, stats, archive)
+        rows = ledger_settlement.settle_day(day, stats, archive)
         if not rows:
             continue
-        _ledger_bankroll.write_settled_entries(rows)
-        _ledger_bankroll.update_bankroll(day, rows)
+        ledger_bankroll.write_settled_entries(rows)
+        ledger_bankroll.update_bankroll(day, rows)
         total += len(rows)
     logger.info(f"Ledger: settled {total} entries across {len(dates)} slate dates")
     return total
 
 
-def _write_resolve_meta(
-    history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_resolved_ledger
+def write_resolve_meta(
+    history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_cleared_slips, n_resolved_ledger
 ):
     meta = {
         "last_run": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "history_resolved": n_resolved_hist,
         "parlays_resolved": n_resolved_parl,
         "slips_resolved": n_resolved_slips,
+        "slips_cleared": n_cleared_slips,
         "ledger_resolved": n_resolved_ledger,
         "history_total": len(history),
         "history_pending": int(history["Actual"].isna().sum()),
     }
-    meta_path = pkg_resources.files(data) / "runtime" / "resolve_meta.json"
-    meta_path.write_text(json.dumps(meta, indent=2))
+    # Atomic: the dashboard reads this file while the job runs and fails on half a file.
+    atomic_write_json(meta, pkg_resources.files(data) / "runtime" / "resolve_meta.json")
 
     click.echo(
         f"Done. History: {n_resolved_hist} resolved. "
         f"Parlays: {n_resolved_parl} resolved. "
-        f"Slips: {n_resolved_slips} graded. "
+        f"Slips: {n_resolved_slips} graded, {n_cleared_slips} cleared. "
         f"Ledger: {n_resolved_ledger} settled. "
         f"Last run: {meta['last_run']}"
     )

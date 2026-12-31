@@ -11,14 +11,14 @@ a star that lights the moment it's clicked, animated lenses — *and* reports cl
 `build/` is **hand-authored static files**, committed as-is — there is no npm / node / bundler
 in this repo or on the production box:
 
-- `build/index.html` — loads plotly.js + IBM Plex from CDN, holds the stacked map layers and
-  the hover-card markup with token-mirrored CSS, and pulls in `main.js`.
+- `build/index.html` — loads plotly.js, Cinzel, Spectral and IBM Plex Mono from CDN, holds
+  the stacked map layers and the hover-card markup with token-mirrored CSS, and pulls in `main.js`.
 - `build/main.js` — vanilla ES6. Speaks the Streamlit `postMessage` protocol directly
   (`streamlit:componentReady` / `streamlit:render` / `streamlit:setComponentValue` /
   `streamlit:setFrameHeight`), draws the layers, and handles hover, clicks and lens motion.
 
 To change behavior, edit those files and reload the dashboard — there is nothing to compile,
-and no JS test runner either: `tests/golden/test_constellation_component.py` only catches calls
+and no JS test runner either: `tests/golden/test_constellation.py` only catches calls
 to functions that don't exist, so check everything else live in a browser. `__init__.py`
 declares the component against `build/` and exposes
 `render_constellation(fig, *, key, ack, sparks, moves, shots, bans, on_change, mobile=False)`.
@@ -28,15 +28,26 @@ declares the component against `build/` and exposes
 ### Figure
 
 - Python passes the plotly figure as `figure_json` (`fig.to_json()`). The star traces —
-  `candidate`, `active`, `deep` and `wider` — carry `customdata`
-  `[key, player, market, bet, line, win, boost, kelly, in_slip]`. All but `wider` also carry a
-  per-point `meta` list: the colour each star wears while a click flips it (the team colour for
-  `candidate` and `deep`, the desaturated one for `active`). A star the platform won't pair with
-  the slip wears an × from an overlay trace named `<host>_banned`, which has no `customdata`.
-- `layout.meta` (absent from an empty figure) is `{edges, edge_base, dim_alpha, focus_scale}`.
-  Each edge is `{a, b, x, y, width, dash, opacity, lit, lens}`: its stars' keys, its data
-  coordinates, its stroke width, `"dot"` or `"solid"`, the server's opacity, the opacity when
-  both stars are in the slip, and whether the "look deeper" lens owns it. List order is draw
+  `candidate`, `active`, `game`, `deep` and `wider` — carry `customdata`
+  `[key, player, market, bet, line, win, boost, ev, model_win, model_ev, in_slip]`: `win` and
+  `ev` are the fitted win chance and EV (`null` on a leg the fit did not price), `model_win` and
+  `model_ev` the model's own (`null` on a leg no model prices: every line). A team, matchup or
+  game line's star goes on past `in_slip` with `[level, book, sim, codes]`: its Market Level,
+  its book and simulation chances (`null` where absent), and the team codes its card shows
+  (both, away first, for a game line). Its `player` is its label, e.g. `NYK +4.5 Spread`.
+- A game line's stars ride the `game` trace, which can hold slip stars and candidates side by
+  side, so its opacity and caption colour are per point. Each wears a horizontal
+  `marker.gradient` from the left team's colour (`marker.color`) to the right one's
+  (`marker.gradient.color`); a `deep` or `wider` trace holding a game line wears one per point.
+- All but `wider` also carry a per-point `meta`: the colour each star wears while a click flips
+  it (the team colour for `candidate`, `deep` and an unlit `game` star, the desaturated one for
+  `active` and a lit `game` star) as a list, or as `{color, gradient}` with both ends on a
+  trace that wears a gradient. A star the platform won't pair with the slip wears an × from an
+  overlay trace named `<host>_banned`, which has no `customdata`.
+- `layout.meta` (absent from an empty figure) is `{edges, dim_alpha, focus_scale}`.
+  Each edge is `{a, b, x, y, width, dash, opacity, base, lit, lens}`: its stars' keys, its data
+  coordinates, its stroke width, `"dot"` or `"solid"`, the server's opacity, the opacity outside
+  the slip, the one when both stars are in it, and whether the "look deeper" lens owns it. List order is draw
   order.
 
 ### Layers
@@ -67,10 +78,12 @@ edge alignment, clicks and the wider glide live before bumping it.
   render that predates a click never flickers its star, and a value Streamlit drops lands with
   the next one.
 - Paint rule: a star is lit by its pending intent, else by `in_slip`. A star whose intent
-  contradicts `in_slip` wears its `meta` colour at opacity 1 (`candidate`, `deep`), at
-  `dim_alpha` (`active`), or hides until Python redraws it (`wider`). An edge touching an intent
-  shows `lit` when both its stars are lit, else `edge_base`; every other edge keeps its
-  `opacity`. Hover lifts a star's edges to at least 0.18.
+  contradicts `in_slip` wears its `meta` look (both gradient ends where it has them) at
+  `dim_alpha` when it is in the slip, else at opacity 1 (`candidate`, `deep`, `game`), or
+  hides until Python redraws it (`wider`). An edge touching an intent
+  shows `lit` when both its stars are lit, else its `base`; every other edge keeps its
+  `opacity`. Hover lifts a star's solid edges to at least 0.45 of their `lit`; a dotted one
+  never previews.
 - A click finds its star from its own coordinates, by plotly's closest-point rule (within
   20 px of a marker's edge), not from `plotly_click`, whose hover data plotly refreshes at most
   once per 50 ms, so a quick second click named the first star again. Presses never reach
@@ -83,14 +96,24 @@ edge alignment, clicks and the wider glide live before bumping it.
   reads `window.parent.__cstCards` when a card opens. `sparks` and `moves` map a star's key to
   its card's last-five and line-movement SVG; `shots` maps a player's name to a headshot data
   URI. A key with no `sparks` entry keeps the scar, one with no `moves` entry draws no row, and
-  a player with no `shots` entry gets the initials disc.
+  a player with no `shots` entry gets the initials disc. A line's card shows its team codes in
+  that disc, names the line by its label, and reads `Fit · Book · Sim` where a player's reads
+  `Model win · Model EV`; a `null` chance reads "—".
 - `bans` maps a star's key to its "won't pair" row text; no entry, no row.
 - `mobile` switches to the touch flow: the first tap docks the card and previews the star's
-  edges, a second tap on that star or the card's button toggles it, a tap on empty sky
+  solid edges, a second tap on that star or the card's button toggles it, a tap on empty sky
   dismisses the card, and the frame grows so the card clears the map. On desktop the card sits
   beside its star, never over it, and a click on a star hides it. A fresh card lets presses
   through to the stars beneath it; it takes the pointer, for hover-to-stay and **Full detail**,
   only once the pointer has rested on its star for 350 ms.
+
+### Keyboard
+
+- The map takes focus, its ring drawn inside the stage. The arrows walk the stars left to
+  right, each showing its card and its ties; Enter or Space toggles the star, whose card stays
+  open across the rerun; Tab goes on to the card's buttons; Escape closes the card. `#said`, a
+  visually hidden status line, reads each star's leg, EV and slip state to a screen reader. A
+  press or a hover hands the map back to the pointer.
 
 ### Motion and height
 

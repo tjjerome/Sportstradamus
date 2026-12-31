@@ -33,7 +33,7 @@ _RULE_DASH = "2 3"
 _BAR_SLOT_SHARE = 0.62
 # The fair line is derived from prices rather than posted, so it can carry float noise past
 # the hundredths the snapshot rounds ``fair_move`` to; the wording stops at the same place.
-_FAIR_DECIMALS = 2
+FAIR_DECIMALS = 2
 
 
 def _scale_y(value: float, lo: float, hi: float) -> float:
@@ -145,8 +145,8 @@ def movement_summary(
     posted_close = f"{posted[-1]:.10g}"
     if n_moves == 0 and n_price_moves == 0:
         return f"Held at {posted_close}"
-    fair_open, fair_close = (f"{round(v, _FAIR_DECIMALS):.10g}" for v in (fair[0], fair[-1]))
-    fair_delta = round(fair[-1] - fair[0], _FAIR_DECIMALS)
+    fair_open, fair_close = (f"{round(v, FAIR_DECIMALS):.10g}" for v in (fair[0], fair[-1]))
+    fair_delta = round(fair[-1] - fair[0], FAIR_DECIMALS)
     if fair_delta == 0:
         fair_part = f"Fair back at {fair_close}"
     else:
@@ -214,3 +214,9 @@ def form_svg(values: Sequence[float], line: float) -> str:
     if reach:
         body += _bars(deviations, reach)
     return _svg(body, f"{overs}/{len(deviations)} over {line:.10g}")
+
+
+def trend_svg(values: Sequence[float], title: str) -> str:
+    """A stat's recent values as a neutral gray trace: a magnitude, so neither good nor bad."""
+    values = [float(v) for v in values]
+    return _svg(_trace(_plot_points(values, min(values), max(values)), theme.GRAY), title)

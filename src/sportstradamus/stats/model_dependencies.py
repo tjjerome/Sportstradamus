@@ -56,7 +56,7 @@ def load_model_dependency(
             "serving models and old_models are not valid dependency registries"
         )
     raw = path.read_bytes()
-    payload = pickle.loads(raw)
+    payload = pickle.loads(raw)  # noqa: S301 - a dependency pickle this box wrote
     identity = payload.get("dependency_identity")
     expected_identity = {
         "namespace": namespace,

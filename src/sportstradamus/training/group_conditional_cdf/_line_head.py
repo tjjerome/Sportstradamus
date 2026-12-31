@@ -3,8 +3,8 @@
 The two variants fit a line-only Brier temperature with the same 0.01 anchor
 regularization but not by identical code: the two-part strategy validates that the
 outcome lies in [0, 1] and wraps the optimizer output through the temperature bounds
-validator; the affine strategy does neither. Both are kept behind ``pool_weight``'s
-sibling switch so each variant reproduces its exact result.
+validator; the affine strategy does neither. Both are kept so each variant reproduces
+its exact result.
 """
 
 from __future__ import annotations

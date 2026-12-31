@@ -230,6 +230,8 @@ def _market_detail_rows(
     league: str,
     market: str,
     ld: dict,
+    rows_of: dict[str, pd.DataFrame],
+    pairs_of: dict[str, pd.DataFrame],
     importances: pd.DataFrame,
     exclude: set[str],
     today: dt.date,
@@ -248,7 +250,9 @@ def _market_detail_rows(
         market_file_slug(league, stat),
         importances,
         exclude=exclude | set(vol_by_pos.values()) | {stat},
-        available=set(gl.columns),
+        # A ranked feature can strip to a text column ("Player position" -> position), which
+        # has no recent mean to show.
+        available=set(gl.select_dtypes(["number", "bool"]).columns),
     )
     cohort_stats = vol_present + ranked
     means = {s: _recent_means(gl, cols, s) for s in cohort_stats}
@@ -257,9 +261,13 @@ def _market_detail_rows(
     rows = []
     for off in mgrp.to_dict("records"):
         player, opp, pos = off["Player"], off["Opponent"], str(off.get("Position", ""))
+        own = rows_of.get(player, gl.iloc[:0])
+        pairs = pairs_of.get(player, comp_pairs.iloc[:0])
+        comp_rows = [rows_of[comp] for comp in dict.fromkeys(pairs["comp"]) if comp in rows_of]
+        comp_log = pd.concat(comp_rows) if comp_rows else gl.iloc[:0]
         vol_stat = vol_by_pos.get(pos, "")
         volume = (
-            _stat_entry(vol_stat, player, pos, means, cohorts, gl, cols)
+            _stat_entry(vol_stat, player, pos, means, cohorts, own, cols)
             if vol_stat in means
             else None
         )
@@ -271,11 +279,11 @@ def _market_detail_rows(
                 "Market": market,
                 "Opponent": opp,
                 "comps_vs_opp": json.dumps(
-                    comps_vs_opponent(player, opp, stat, comp_pairs, gl, cols, today=today)
+                    comps_vs_opponent(player, opp, stat, pairs, comp_log, cols, today=today)
                 ),
                 "volume_trend": json.dumps(volume),
                 "other_stats": json.dumps(
-                    _other_stats_for(player, pos, ranked, means, cohorts, gl, cols)
+                    _other_stats_for(player, pos, ranked, means, cohorts, own, cols)
                 ),
             }
         )
@@ -305,6 +313,14 @@ def build_offer_details(
         ld = league_data.get(league)
         if ld is None:
             continue
+        # Each offer reads only its player's rows and his comps': grouped once a league, where
+        # a scan of the league's log for every offer cost the board minutes.
+        rows_of = dict(tuple(ld["gamelog"].groupby(ld["cols"]["player"], sort=False)))
+        pairs_of = dict(tuple(ld["comp_pairs"].groupby("player", sort=False)))
         for market, mgrp in lgrp.groupby("Market"):
-            rows.extend(_market_detail_rows(mgrp, league, market, ld, importances, exclude, today))
+            rows.extend(
+                _market_detail_rows(
+                    mgrp, league, market, ld, rows_of, pairs_of, importances, exclude, today
+                )
+            )
     return pd.DataFrame(rows, columns=_DETAIL_COLS)

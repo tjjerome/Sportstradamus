@@ -12,24 +12,20 @@
     />
     <style>
       /* Token values mirror DESIGN.md §2 — the iframe can't read .streamlit/config.toml,
-         so the surface/border/text/gold/green/red hexes are restated here verbatim. */
+         so the text/gray/gold/green/red hexes are restated here verbatim. */
       :root {
-        --bg: #0e1117;
-        --surface: #1a1d24;
-        --border: #2a2e37;
         --text: #e6e9ef;
         --gray: #8a91a0;
         --gold: #c9a227;
         --green: #1f9d55;
         --red: #e5484d;
-        --primary: #2e6be6;
       }
       html,
       body {
         margin: 0;
         padding: 0;
         background: transparent;
-        font-family: "IBM Plex Sans", system-ui, sans-serif;
+        font-family: "IBM Plex Mono", monospace;
         color: var(--text);
         overflow: visible;
       }
@@ -157,6 +153,14 @@
       .halo {
         opacity: 0.5;
       }
+      @media (max-width: 640px) {
+        .slrow { justify-content: center; gap: 12px; }
+        .fixed { width: 100%; flex-direction: row; justify-content: space-around; }
+        .fixed .v { font-size: 16px; }
+        .readouts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        .ro { gap: 4px; }
+        .ro .rv { font-size: 13px; }
+      }
       /* First-mount override: main.js adds this for one frame so the first bead
          colour and crown glow paint without easing in. */
       #astro.no-anim,
@@ -194,15 +198,15 @@
     <div class="slrow">
       <div class="fixed">
         <div><div class="k">Legs</div><div class="v" id="ro-legs">—</div></div>
-        <div><div class="k">Payout</div><div class="v" id="ro-pay">—</div></div>
+        <div><div class="k">All-hit payout</div><div class="v" id="ro-pay">—</div></div>
       </div>
 
       <div id="astro">
-        <svg viewBox="0 0 300 300" width="272" height="272">
+        <svg viewBox="0 0 300 300" width="272" height="272" aria-hidden="true">
           <defs>
             <radialGradient id="core" cx="42%" cy="36%" r="66%">
               <stop offset="0" stop-color="#fff" />
-              <stop offset=".4" stop-color="var(--gold)" />
+              <stop offset=".4" style="stop-color:var(--gold)" />
               <stop offset="1" stop-color="#6f560f" />
             </radialGradient>
             <radialGradient id="orb" cx="40%" cy="35%" r="65%">
@@ -217,13 +221,13 @@
             </radialGradient>
             <linearGradient id="bandGreen" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stop-color="#eafff2" />
-              <stop offset=".5" stop-color="#1F9D55" />
-              <stop offset="1" stop-color="#C9A227" />
+              <stop offset=".5" style="stop-color:var(--green)" />
+              <stop offset="1" style="stop-color:var(--gold)" />
             </linearGradient>
             <linearGradient id="bandRed" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stop-color="#ffd9da" />
-              <stop offset=".5" stop-color="#E5484D" />
-              <stop offset="1" stop-color="#C9A227" />
+              <stop offset=".5" style="stop-color:var(--red)" />
+              <stop offset="1" style="stop-color:var(--gold)" />
             </linearGradient>
             <filter id="soft" x="-80%" y="-80%" width="260%" height="260%">
               <feGaussianBlur stdDeviation="6" />
@@ -312,6 +316,10 @@
             <circle cx="150" cy="38" r="5.2" fill="url(#orbdim)" />
           </g>
 
+          <g fill="var(--text)" font-family="IBM Plex Mono, monospace" font-size="10">
+            <text x="52" y="153">0%</text>
+            <path d="M66 150h20" stroke="var(--text)" opacity=".55" />
+          </g>
           <!-- EV -->
           <g class="grp ev">
             <path class="thread" d="M150 76 Q140 113 150 150" fill="none" stroke="var(--gold)" stroke-width="1.6" filter="url(#glowsm)" />
@@ -332,7 +340,7 @@
 
       <div class="readouts">
         <div class="ro">
-          <span class="dot" style="background: #8fb4ff"></span><span class="rk">Win</span>
+          <span class="dot" style="background: #8fb4ff"></span><span class="rk">All hit</span>
           <span class="rstack"
             ><span class="rv" id="ro-win">—</span><span class="rindep">indep <span id="ro-indep">—</span></span></span
           >
@@ -342,7 +350,7 @@
           ><span class="rv" id="ro-lift">—</span>
         </div>
         <div class="ro">
-          <span class="dot" style="background: var(--green)"></span><span class="rk">EV</span
+          <span class="dot" style="background: var(--green)"></span><span class="rk">Edge</span
           ><span class="rv" id="ro-ev">—</span>
         </div>
         <div class="ro">

@@ -1,12 +1,10 @@
-"""Prophecy prose: per-offer "the case" strings and per-family thesis headlines.
+"""Prophecy prose: per-offer "the case" strings and per-entry headlines.
 
-Pipeline-side replacement for the dashboard's render-time phrase bank. Both
-``attach_*`` functions are pure (no I/O, no archive, no network), deterministic,
+Both ``attach_*`` functions are pure (no I/O, no archive, no network), deterministic,
 and produce the prose the dashboard reads verbatim from the parquet snapshots
-(``Why`` on ``current_offers``, ``Thesis`` on ``current_parlays``). Diversity
-comes from bank size + context keying + a per-snapshot ``Date`` seed — never
-``random`` — so a given snapshot always renders the same copy, yet the same
-matchup-shape rotates headlines day to day.
+(``Why`` on ``current_offers``, ``Thesis`` on ``current_parlays``). A wording is picked
+by an md5 of the legs and their ``Date`` — never ``random`` — so a given snapshot
+always renders the same copy.
 
 Game shape (shootout / grind / blowout / coinflip ...) is read from the offer
 columns ``O/U`` (raw game total) and ``Moneyline``. In this snapshot
@@ -22,7 +20,7 @@ from sportstradamus.prediction.stories.why import attach_offer_why
 
 # Bumping this reshuffles every persisted headline once, because the md5 variant
 # index moves with the bank; ``user_slips.parquet`` headlines stay frozen.
-STORIES_VERSION: str = "p6"
+STORIES_VERSION: str = "p8"
 
 __all__ = [
     "STORIES_VERSION",

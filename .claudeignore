@@ -5,7 +5,7 @@
 # the code, it is KEPT.
 #
 # Kept on purpose (NOT listed below): every *.py wherever it lives (src/,
-# src/deprecated/, tests/, scripts/, .claude/hooks/, docs/source/conf.py), the prose
+# tests/, scripts/, .claude/hooks/, docs/source/conf.py), the prose
 # docs (CLAUDE.md, CONTRIBUTING.md, README.md, IMPLEMENTATION_SUMMARY.md, docs/*.md +
 # docs/source/*.rst), pyproject.toml, .github/ CI workflows, the one exploratory
 # notebook (notebooks/), and the committed config + small per-league reference JSON

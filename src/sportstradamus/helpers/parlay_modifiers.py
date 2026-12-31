@@ -31,7 +31,8 @@ from typing import NamedTuple
 
 from sportstradamus import data
 from sportstradamus.helpers.config import apply_modifier_overrides
-from sportstradamus.helpers.io import MODIFIER_OVERRIDES_PATH
+from sportstradamus.helpers.io import MODIFIER_OVERRIDES_PATH, atomic_tmp
+from sportstradamus.leg_schema import GameKey
 
 # A learned modifier is a ratio of two operator-read quotes; the app displays
 # them at 2 decimals, so a third digit is already at the noise floor.
@@ -41,7 +42,7 @@ MATCH_TOLERANCE = 0.005
 
 
 class Leg(NamedTuple):
-    game: str
+    game: GameKey
     team: str
     league: str
     key: str
@@ -148,6 +149,12 @@ def _prune_synced_rakes(rake_overrides: dict, rake_config: dict) -> int:
     return pruned
 
 
+def _write_config(path: Path, payload: dict, *, indent: int) -> None:
+    """Replace a committed config whole: scoring reads these files while the fold runs."""
+    with atomic_tmp(path) as tmp:
+        tmp.write_text(json.dumps(payload, indent=indent) + "\n")
+
+
 def fold_overlay(
     overlay_path: Path | None = None,
     combos_path: Path | None = None,
@@ -180,15 +187,13 @@ def fold_overlay(
     if prune:
         pruned = _prune_synced_modifiers(modifiers, combos)
         pruned += _prune_synced_rakes(rake_overrides, rake_config)
-        overlay_path.write_text(
-            json.dumps({"modifiers": modifiers, "rake": rake_overrides}, indent=2) + "\n"
-        )
+        _write_config(overlay_path, {"modifiers": modifiers, "rake": rake_overrides}, indent=2)
 
     apply_modifier_overrides(combos, modifiers)
-    combos_path.write_text(json.dumps(combos, indent=4) + "\n")
+    _write_config(combos_path, combos, indent=4)
     for platform_name, table in rake_overrides.items():
         rake_config.setdefault(platform_name, {}).update(table)
-    rake_path.write_text(json.dumps(rake_config, indent=4) + "\n")
+    _write_config(rake_path, rake_config, indent=4)
 
     n_pairs = sum(
         len(entries)

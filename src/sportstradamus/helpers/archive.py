@@ -44,11 +44,12 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from sportstradamus.helpers.book_levelling import level_book_rows
 from sportstradamus.helpers.config import book_gate, book_weights, stat_cv, stat_dist, stat_map
 from sportstradamus.helpers.distributions import (
-    SN_MAX_MEAN_FACTOR,
     UNDERDOG_BOOST_BASELINE,
     dfs_boost_probs,
+    ev_ceiling,
     get_ev,
 )
 from sportstradamus.helpers.text import remove_accents
@@ -73,7 +74,7 @@ _DIVERGENCE_MIN_BOOKS = 3
 _DIVERGENCE_ABS_FLOOR = 2.0
 # High lines jitter proportionally, so the tolerance also scales with the median.
 _DIVERGENCE_REL_FACTOR = 0.25
-_DEFAULT_DB_PATH = Path("archive/archive.duckdb")
+DEFAULT_DB_PATH = Path("archive/archive.duckdb")
 
 # clean_archive's default cutoff: the retention window carried over from the
 # original klepto-backed archive.
@@ -92,17 +93,25 @@ _BOOK_LINE_HISTORY_COLS = [
     "p_over",
 ]
 
-# Hours before commence_time treated as "the books' line" during training.
-# Aligned with the typical Vegas closing-window inflection (~8h pre-game).
-TRAINING_LOOKBACK_HOURS: int = 8
+# A poll stamps its rungs seconds apart; rungs within this of a book's last stamp are one poll.
+LADDER_POLL_TOLERANCE_S = 300
+_LADDER_RUNG_COLS = ["entity", "book", "line", "p_over", "observed_at"]
+# Scheduled starts vary slightly across feeds. Keep the nearest event inside one hour so
+# separate games between the same clubs cannot silently share a ladder.
+_GAME_START_TOLERANCE_S = 60 * 60
+_GAME_ENTITY_TIME = "%Y%m%d%H%M%S"
+# get_pregame_rungs joins the caller's games through this DuckDB view.
+_STARTS_JOIN_VIEW = "pregame_rung_starts"
+_PREGAME_RUNG_COLS = ["market", "game_date", "entity", "book", "line", "p_over", "observed_at"]
+
+# A training row reads the books' quotes this many hours before its game starts: the last board
+# before the game, as live serving prices it (owner, 2026-11-20).
+TRAINING_LOOKBACK_HOURS: int = 1
 TRAINING_LOOKBACK = timedelta(hours=TRAINING_LOOKBACK_HOURS)
 
 # Game lines for a finished game are read as of 15:00 UTC on its game date: after the
 # morning confer poll (13:30 UTC, 14:30 in winter) and before any regular US start.
 GAME_LINE_TRAINING_CUTOFF = timedelta(hours=15)
-
-# Sharp books that anchor the movement-direction diagnostic in CLV.
-SHARP_BOOKS: tuple[str, ...] = ("pinnacle", "circa", "bookmaker")
 
 # Total seconds to wait for a conflicting writer (e.g. a confer pass that's
 # still flushing) to release the DuckDB file lock before giving up. DuckDB
@@ -114,18 +123,27 @@ _LOCK_WAIT_SECONDS_DEFAULT: float = 120.0
 _LOCK_BACKOFF_INITIAL: float = 2.0
 _LOCK_BACKOFF_MAX: float = 16.0
 
+# League-average team totals: what a game no book quoted reads as (``Archive.get_total``),
+# so the gamelog's training feature and the served one agree on the miss value.
+_DEFAULT_TEAM_TOTALS = {
+    "MLB": 4.671,
+    "NBA": 111.667,
+    "WNBA": 81.667,
+    "NFL": 22.668,
+    "NHL": 2.674,
+}
+
 # No PRIMARY KEY: DuckDB's PK creates an ART index that bloats the DB ~10x for
 # this row count. Lookups don't need the index — zone-map pruning on naturally
 # sorted data scans 15M rows in ~1ms. ``observed_at`` is left nullable in DDL
 # so the auto-migration path below can backfill in place against pre-rework
-# DBs without rebuilding the table; the standalone migration script tightens
-# it to NOT NULL when run.
+# DBs without rebuilding the table.
 #
 # ``under_prob`` / ``line`` are the shape-free book quote (the de-vigged
 # under-probability and the line it was quoted at), stored so the distribution
-# shape need not be baked into ``ev``. They are nullable: pre-migration rows and
-# team-market writes leave them NULL, and readers fall back to ``ev``. Forward
-# player-prop writes populate them; the migration backfills history.
+# shape need not be baked into ``ev``. They are nullable: team-market writes and
+# rows whose quote was never recovered leave them NULL, and readers fall back to
+# ``ev``. Player-prop writes populate them.
 _SCHEMA_DDL = """
 CREATE TABLE IF NOT EXISTS odds (
     league       TEXT NOT NULL,
@@ -190,7 +208,7 @@ def _sportsbook_line(quotes: Iterable[tuple[str, float | None]]) -> float:
     )
 
 
-def _dfs_offer_probs(offer: dict, platform: str) -> list[float]:
+def dfs_offer_probs(offer: dict, platform: str) -> list[float]:
     """Payout-implied ``[p_over, p_under]`` for one DFS offer.
 
     ``Boost_Over``/``Boost_Under`` are full decimal payouts on Sleeper but
@@ -362,22 +380,15 @@ class Archive:
             return
         self._initialized = True
 
-        db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", _DEFAULT_DB_PATH))
+        db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", DEFAULT_DB_PATH))
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db_path = db_path
         self._connection = self._connect_with_wal_recovery(db_path)
         if os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1":
             self._connection.execute(_SCHEMA_DDL)
             self._auto_migrate_observed_at()
             self._auto_migrate_shapefree_columns()
 
-        self.default_totals = {
-            "MLB": 4.671,
-            "NBA": 111.667,
-            "WNBA": 81.667,
-            "NFL": 22.668,
-            "NHL": 2.674,
-        }
+        self.default_totals = _DEFAULT_TEAM_TOTALS
 
         # Pending-write buffers. Append-only since observed_at distinguishes
         # successive observations; flushed in bulk by :meth:`write`.
@@ -422,8 +433,7 @@ class Archive:
     def _auto_migrate_shapefree_columns(self) -> None:
         """Add the nullable shape-free ``under_prob`` / ``line`` columns to ``odds``.
 
-        Idempotent. The columns stay NULL until the standalone migration backfills
-        history; readers fall back to ``ev`` while they are NULL.
+        Idempotent. Readers fall back to ``ev`` while the columns are NULL.
         """
         cols = self._table_columns("odds")
         for col in ("under_prob", "line"):
@@ -561,43 +571,69 @@ class Archive:
         entities: list[str],
         *,
         at: datetime.datetime | None = None,
+        levelled: bool = False,
     ) -> dict[str, tuple[list[ArchivedBookQuote], float]]:
-        """Batch coherent book rows and reference lines for an entire training slate."""
+        """Batch coherent book rows and reference lines for an entire training slate.
+
+        ``levelled`` is the training read: each book-row is levelled against its
+        same-observation ladder rung and the committed decode table
+        (``book_levelling.level_book_rows``), and a row that is not a price drops out.
+        Serving reads the live board's native rows as stored.
+        """
         d = _safe_date(date)
         ordered_entities = sorted(set(entities))
         if d is None or not ordered_entities:
             return {}
         placeholders = ",".join("?" for _ in ordered_entities)
         odds_params: list = [league, market, d, *ordered_entities]
-        odds_sql = (
-            "SELECT entity, book, ev, under_prob, line, observed_at FROM ("
-            "  SELECT entity, book, ev, under_prob, line, observed_at, "
-            "         ROW_NUMBER() OVER ("
-            "             PARTITION BY entity, book "
-            "             ORDER BY observed_at DESC, line DESC NULLS LAST, "
-            "                      under_prob DESC NULLS LAST, ev DESC NULLS LAST"
-            "         ) AS rn "
-            "  FROM odds "
-            f"  WHERE league=? AND market=? AND game_date=? AND entity IN ({placeholders})"
+        latest = (
+            "SELECT entity, book, ev, under_prob, line, observed_at, "
+            "       ROW_NUMBER() OVER ("
+            "           PARTITION BY entity, book "
+            "           ORDER BY observed_at DESC, line DESC NULLS LAST, "
+            "                    under_prob DESC NULLS LAST, ev DESC NULLS LAST"
+            "       ) AS rn "
+            "FROM odds "
+            f"WHERE league=? AND market=? AND game_date=? AND entity IN ({placeholders})"
         )
         if at is not None:
-            odds_sql += " AND observed_at <= ?"
+            latest += " AND observed_at <= ?"
             odds_params.append(at)
-        odds_sql += ") WHERE rn = 1 ORDER BY entity, book"
+        rung, rung_join = "NULL", ""
+        if levelled:
+            rung = "l.p_over"
+            rung_join = (
+                " LEFT JOIN ("
+                "  SELECT entity, book, line, observed_at, AVG(p_over) AS p_over FROM ladder"
+                f"  WHERE league=? AND market=? AND game_date=? AND entity IN ({placeholders})"
+                "  GROUP BY ALL"
+                ") l ON l.entity = o.entity AND l.book = o.book AND l.line = o.line"
+                " AND l.observed_at = o.observed_at"
+            )
+            odds_params += [league, market, d, *ordered_entities]
+        odds_sql = (
+            f"SELECT o.entity, o.book, o.ev, o.under_prob, o.line, o.observed_at, {rung} AS p_over "
+            f"FROM ({latest}) o{rung_join} WHERE o.rn = 1 ORDER BY o.entity, o.book"
+        )
 
         grouped: dict[str, list[ArchivedBookQuote]] = {entity: [] for entity in ordered_entities}
-        for entity, book, ev, under_prob, line, observed_at in self._connection.execute(
+        for entity, book, ev, under_prob, line, observed_at, p_over in self._connection.execute(
             odds_sql, odds_params
         ).fetchall():
-            grouped[entity].append(ArchivedBookQuote(book, ev, under_prob, line, observed_at))
+            grouped[entity].append(
+                ArchivedBookQuote(book, ev, under_prob, line, observed_at, p_over)
+            )
 
         observed_lines = self._observed_lines(league, market, d, ordered_entities, at)
         inputs = {}
         for entity in ordered_entities:
             values, seen_at = observed_lines.get(entity, ([], None))
             line_of_record = _consensus_line(values)
-            rows = grouped[entity] or pickem_quote(market, line_of_record, seen_at)
-            line = _sportsbook_line((row.book, row.line) for row in grouped[entity])
+            raw = grouped[entity]
+            priced = level_book_rows(league, market, d, raw) if levelled else raw
+            rows = priced or pickem_quote(market, line_of_record, seen_at)
+            # Levelling moves prices, not lines: a row dropped as no price still votes on the line.
+            line = _sportsbook_line((row.book, row.line) for row in raw)
             inputs[entity] = (rows, line or line_of_record)
         return inputs
 
@@ -806,6 +842,30 @@ class Archive:
             grouped.setdefault(key, []).append((book, ev, line))
         return {key: self._weighted_book_ev(league, market, rows) for key, rows in grouped.items()}
 
+    def get_team_quotes(
+        self, league: str, market: str, dates: Iterable[str | datetime.date]
+    ) -> pd.DataFrame:
+        """Every stored poll of one team market on ``dates``: a row a team, book and poll.
+
+        For a caller that forms its own consensus as of a moment, as the game simulation
+        does for the line it meets. :meth:`get_team_market` gives the weighted mean of
+        each book's newest quote, which one junk quote moves and which, read after a
+        game, holds the quotes taken while it was played.
+
+        Returns:
+            ``game_date`` (datetime64), ``entity`` (upper case), ``book``, ``ev`` and
+            ``observed_at``; no rows when no date is given.
+        """
+        days = sorted({_safe_date(day) for day in dates} - {None})
+        # With no date ``IN (NULL)`` matches no row; DuckDB does not parse ``IN ()``.
+        placeholders = ",".join("?" * len(days)) or "NULL"
+        sql = (
+            "SELECT game_date, UPPER(entity) AS entity, book, ev, observed_at FROM odds "
+            f"WHERE league=? AND market=? AND game_date IN ({placeholders})"
+        )
+        quotes = self._connection.execute(sql, [league, market, *days]).df()
+        return quotes.assign(game_date=pd.to_datetime(quotes["game_date"]))
+
     def get_line(self, league, market, date, player, *, at: datetime.datetime | None = None):
         """Sportsbook consensus line for ``player`` on ``date``: median, floored to ½.
 
@@ -874,41 +934,6 @@ class Archive:
         wide.index.names = ["date", "player"]
         return wide
 
-    def get_line_history(
-        self,
-        league: str,
-        market: str,
-        date: str | datetime.date,
-        entity: str,
-        *,
-        books: list[str] | None = None,
-        since: datetime.datetime | None = None,
-        until: datetime.datetime | None = None,
-    ) -> pd.DataFrame:
-        """Return ``[observed_at, line]`` rows sorted by ``observed_at``.
-
-        ``books`` is accepted for API symmetry with :meth:`get_ev_history`
-        but is ignored here — ``lines`` rows have no book column. ``since``
-        and ``until`` bound the time range (inclusive at both ends).
-        """
-        del books  # lines table has no book column
-        d = _safe_date(date)
-        if d is None:
-            return pd.DataFrame(columns=["observed_at", "line"])
-        sql = (
-            "SELECT observed_at, line FROM lines "
-            "WHERE league=? AND market=? AND game_date=? AND entity=?"
-        )
-        params: list = [league, market, d, entity]
-        if since is not None:
-            sql += " AND observed_at >= ?"
-            params.append(since)
-        if until is not None:
-            sql += " AND observed_at <= ?"
-            params.append(until)
-        sql += " ORDER BY observed_at"
-        return self._connection.execute(sql, params).fetchdf()
-
     def get_book_line_histories(
         self, keys: pd.DataFrame, *, books: Sequence[str], since: datetime.date
     ) -> pd.DataFrame:
@@ -956,92 +981,167 @@ class Archive:
         finally:
             self._connection.unregister(_KEY_JOIN_VIEW)
 
-    def get_ev_history(
+    def get_ladder_rungs(
         self,
         league: str,
         market: str,
         date: str | datetime.date,
-        entity: str,
+        entities: Sequence[str],
         *,
-        books: list[str] | None = None,
-        since: datetime.datetime | None = None,
-        until: datetime.datetime | None = None,
+        exclude_books: Sequence[str] = (),
+        at: datetime.datetime | None = None,
     ) -> pd.DataFrame:
-        """Return ``[observed_at, book, ev]`` rows sorted by ``observed_at``."""
-        d = _safe_date(date)
-        if d is None:
-            return pd.DataFrame(columns=["observed_at", "book", "ev"])
-        sql = (
-            "SELECT observed_at, book, ev FROM odds "
-            "WHERE league=? AND market=? AND game_date=? AND entity=?"
-        )
-        params: list = [league, market, d, entity]
-        if books:
-            placeholders = ", ".join("?" * len(books))
-            sql += f" AND book IN ({placeholders})"
-            params.extend(books)
-        if since is not None:
-            sql += " AND observed_at >= ?"
-            params.append(since)
-        if until is not None:
-            sql += " AND observed_at <= ?"
-            params.append(until)
-        sql += " ORDER BY observed_at"
-        return self._connection.execute(sql, params).fetchdf()
+        """Each book's ladder at its latest poll for a slate.
 
-    def get_movement(
+        A book's poll is every rung observed within :data:`LADDER_POLL_TOLERANCE_S` of its last
+        stamp; ``at`` bounds the stamps (a replay at a decision time); ``exclude_books`` drops the
+        DFS boards when the caller wants the sportsbooks alone. Returns
+        ``[entity, book, line, p_over, observed_at]`` (``p_over``: de-vigged over-probability)
+        sorted by entity, book, line; column-stable and empty when nothing was polled.
+        """
+        d = _safe_date(date)
+        if d is None or not len(entities):
+            return pd.DataFrame(columns=_LADDER_RUNG_COLS)
+        params: dict = {
+            "league": league,
+            "market": market,
+            "date": d,
+            "entities": list(entities),
+            "exclude": list(exclude_books),
+            "tolerance": LADDER_POLL_TOLERANCE_S,
+        }
+        cutoff = ""
+        if at is not None:
+            cutoff = " AND observed_at <= $at"
+            params["at"] = pd.Timestamp(at).to_pydatetime()
+        return self._connection.execute(
+            "WITH scope AS ("
+            "  SELECT entity, book, line, p_over, observed_at FROM ladder"
+            "  WHERE league = $league AND market = $market AND game_date = $date"
+            "    AND list_contains($entities, entity) AND NOT list_contains($exclude, book)"
+            f"{cutoff}"
+            "), polls AS (SELECT entity, book, max(observed_at) AS last_poll "
+            "FROM scope GROUP BY ALL) "
+            "SELECT s.entity, s.book, s.line, arg_max(s.p_over, s.observed_at) AS p_over, "
+            "  max(s.observed_at) AS observed_at "
+            "FROM scope s JOIN polls p USING (entity, book) "
+            "WHERE s.observed_at >= p.last_poll - to_seconds($tolerance) "
+            "GROUP BY ALL ORDER BY entity, book, line",
+            params,
+        ).fetchdf()
+
+    def get_ladder_dates(self, league: str) -> list[datetime.date]:
+        """Every game date a league's ladder holds a rung for."""
+        rows = self._connection.execute(
+            "SELECT DISTINCT game_date FROM ladder WHERE league = ?", [league]
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def get_game_rungs(
         self,
         league: str,
         market: str,
-        date: str | datetime.date,
-        entity: str,
+        window: str,
+        outcome: str,
+        tie: str,
+        day: str | datetime.date,
+        home: str,
+        away: str,
+        commence: str,
         *,
-        books: list[str] | None = None,
-        until: datetime.datetime | None = None,
-    ) -> dict:
-        """Summarize the line/EV movement across a (league, market, date, entity).
+        at: datetime.datetime | None = None,
+    ) -> pd.DataFrame:
+        """Pregame sportsbook quotes for the same game and conditional win event."""
+        start = pd.to_datetime(commence, utc=True).tz_convert(None)
+        cutoff = min(start, pd.to_datetime(at, utc=True).tz_convert(None)) if at else start
+        # A half-dollar settlement and a sportsbook push both exclude ties from the
+        # conditional win chance. Cash settlement is applied separately in the EV stamp.
+        conditional = market != "moneyline" or tie == "half"
+        sportsbook_rule = "push" if conditional else tie
+        alternate_rule = market == "moneyline" and window == "full" and league != "NFL"
+        outcomes = [f"@game/{window}/{market}/{outcome}/{sportsbook_rule}"]
+        if alternate_rule and sportsbook_rule == "loss":
+            outcomes += [f"@game/{window}/{market}/{outcome}/push"]
+        return self._connection.execute(
+            """
+            WITH scope AS (
+                SELECT entity, book, line, p_over, observed_at,
+                       abs(epoch(strptime(split_part(entity, '|', 3), $format) - $start)) AS gap
+                FROM ladder
+                WHERE league = $league AND game_date = $day
+                  AND list_contains($markets, market) AND starts_with(entity, $prefix)
+                  AND observed_at <= $cutoff AND ($whole OR line != floor(line))
+            ), closest AS (
+                SELECT DISTINCT entity FROM scope
+                WHERE gap = (SELECT min(gap) FROM scope) AND gap <= $tolerance
+            ), matched AS (
+                SELECT * FROM scope
+                WHERE entity = (SELECT min(entity) FROM closest HAVING count(*) = 1)
+            ), polls AS (
+                SELECT book, max(observed_at) AS last_poll FROM matched GROUP BY book
+            )
+            SELECT $home AS entity, book, line, arg_max(p_over, observed_at) AS p_over,
+                   max(observed_at) AS observed_at
+            FROM matched JOIN polls USING (book)
+            WHERE observed_at >= last_poll - to_seconds($poll_window)
+            GROUP BY book, line ORDER BY book, line
+            """,
+            {
+                "format": _GAME_ENTITY_TIME,
+                "start": start.to_pydatetime(),
+                "cutoff": cutoff.to_pydatetime(),
+                "league": league,
+                "day": _safe_date(day),
+                "markets": outcomes,
+                "prefix": f"{home}|{away}|",
+                "whole": market == "moneyline" or tie == "push",
+                "tolerance": _GAME_START_TOLERANCE_S,
+                "home": home,
+                "poll_window": LADDER_POLL_TOLERANCE_S,
+            },
+        ).fetchdf()
 
-        Returns ``open_*`` (first observation), ``close_*`` (last observation
-        at-or-before ``until``), counts of observations and direction
-        changes, peak/trough lines, and time-span minutes. NaN-filled when
-        no observations match.
+    def get_pregame_rungs(
+        self, league: str, starts: pd.DataFrame, *, exclude_books: Sequence[str] = ()
+    ) -> pd.DataFrame:
+        """Each book's last quote before the game at every rung of some players' props.
+
+        Args:
+            league: The props' league.
+            starts: A row a player's game: ``entity``, ``game_date`` (a ``datetime.date``)
+                and ``start`` (naive UTC). Only these players' props on these dates are
+                read, and only quotes observed before ``start``.
+            exclude_books: Books to leave out, e.g. the DFS boards.
+
+        Returns:
+            ``[market, game_date, entity, book, line, p_over, observed_at]``, a row a rung a
+            book posted: its last quote. Column-stable and empty when ``starts`` is empty.
         """
-        line_hist = self.get_line_history(league, market, date, entity, until=until)
-        ev_hist = self.get_ev_history(league, market, date, entity, books=books, until=until)
-
-        out: dict = {
-            "open_line": np.nan,
-            "open_ev": np.nan,
-            "close_line": np.nan,
-            "close_ev": np.nan,
-            "n_obs": 0,
-            "n_moves": 0,
-            "peak_line": np.nan,
-            "trough_line": np.nan,
-            "time_span_minutes": np.nan,
-        }
-
-        if not line_hist.empty:
-            out["open_line"] = float(line_hist["line"].iloc[0])
-            out["close_line"] = float(line_hist["line"].iloc[-1])
-            out["peak_line"] = float(line_hist["line"].max())
-            out["trough_line"] = float(line_hist["line"].min())
-            out["n_obs"] = len(line_hist)
-            out["n_moves"] = int(line_hist["line"].diff().fillna(0).ne(0).sum())
-            span = line_hist["observed_at"].iloc[-1] - line_hist["observed_at"].iloc[0]
-            out["time_span_minutes"] = float(span.total_seconds() / 60.0)
-
-        if not ev_hist.empty:
-            first_ts = ev_hist["observed_at"].iloc[0]
-            last_ts = ev_hist["observed_at"].iloc[-1]
-            open_evs = ev_hist.loc[ev_hist["observed_at"] == first_ts, "ev"].dropna()
-            close_evs = ev_hist.loc[ev_hist["observed_at"] == last_ts, "ev"].dropna()
-            if len(open_evs):
-                out["open_ev"] = float(open_evs.mean())
-            if len(close_evs):
-                out["close_ev"] = float(close_evs.mean())
-
-        return out
+        if starts.empty:
+            return pd.DataFrame(columns=_PREGAME_RUNG_COLS)
+        self._connection.register(_STARTS_JOIN_VIEW, starts[["entity", "game_date", "start"]])
+        try:
+            # The date bounds let the scan skip every block outside the games asked for.
+            return self._connection.execute(
+                "SELECT market, game_date, entity, book, line, p_over, observed_at FROM ("
+                "  SELECT l.market, l.game_date, l.entity, l.book, l.line, l.p_over,"
+                "    l.observed_at, row_number() OVER ("
+                "      PARTITION BY l.market, l.game_date, l.entity, l.book, l.line"
+                "      ORDER BY l.observed_at DESC) AS newest_first"
+                f"  FROM ladder l JOIN {_STARTS_JOIN_VIEW} s"
+                "    ON l.game_date = s.game_date AND l.entity = s.entity"
+                "  WHERE l.league = $league AND l.game_date BETWEEN $first AND $last"
+                "    AND l.observed_at < s.start AND NOT list_contains($exclude, l.book)"
+                ") WHERE newest_first = 1",
+                {
+                    "league": league,
+                    "first": starts["game_date"].min(),
+                    "last": starts["game_date"].max(),
+                    "exclude": list(exclude_books),
+                },
+            ).fetchdf()
+        finally:
+            self._connection.unregister(_STARTS_JOIN_VIEW)
 
     def _stage_book_ev(
         self,
@@ -1142,6 +1242,31 @@ class Archive:
                 continue
             self._stage_ladder(league, market, d, entity, book, line, p_over, observed_at)
 
+    def add_game_ladder(
+        self,
+        league: str,
+        market: str,
+        window: str,
+        outcome: str,
+        tie: str,
+        day: str | datetime.date,
+        home: str,
+        away: str,
+        commence: str,
+        book: str,
+        rungs: list[tuple[float, float]],
+        observed_at: datetime.datetime | None = None,
+    ) -> None:
+        """Archive sportsbook rungs under their own fixture and settlement, apart from props."""
+        start = pd.to_datetime(commence, utc=True).tz_convert(None)
+        stamp = observed_at or datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+        if stamp >= start:
+            return
+        key = f"@game/{window}/{market}/{outcome}/{tie}"
+        entity = f"{home}|{away}|{start.strftime(_GAME_ENTITY_TIME)}"
+        for line, probability in rungs:
+            self._stage_ladder(league, key, _safe_date(day), entity, book, line, probability, stamp)
+
     def add_dfs(self, offers, platform, key):
         """Add a batch of scraped DFS offers to the archive for one ``platform``.
 
@@ -1164,7 +1289,7 @@ class Archive:
         # rule prediction.line_movement applies, so the archived tier is the one that book's
         # tracked line follows. The raw boost can't rank them — a 1.0 payout is certainty.
         priced = sorted(
-            ((o, *_dfs_offer_probs(o, platform)) for o in offers if o["Line"]),
+            ((o, *dfs_offer_probs(o, platform)) for o in offers if o["Line"]),
             key=lambda tier: (abs(tier[1] - 0.5), -float(tier[0]["Line"])),
         )
 
@@ -1197,7 +1322,7 @@ class Archive:
             # 10x line and deliberately spares 5x, so the placeholder rode into the served
             # blend. Storing NULL drops the platform from _weighted_book_ev instead; the quote
             # and the line beside it are untouched and still carry the entry.
-            clamped = ev >= max(SN_MAX_MEAN_FACTOR * line, 1.0)
+            clamped = ev >= ev_ceiling(line)
             self._stage_book_ev(
                 league,
                 market,
@@ -1280,7 +1405,7 @@ class Archive:
                 continue
             self._stage_book_ev(league, market, d, team, book, ev, observed_at)
 
-    def write(self, all=False):
+    def write(self):
         """Flush pending writes to disk.
 
         Append-only: every staged observation is inserted with its
@@ -1288,11 +1413,7 @@ class Archive:
         polls of the same ``(league, market, date, entity, book)`` — readers
         pick the latest by default and an explicit ``at=`` snapshot when
         needed.
-
-        The ``all`` flag is retained for signature compatibility with the
-        legacy klepto-backed Archive — it has no effect.
         """
-        del all  # legacy flag; no effect under DuckDB
         con = self._connection
 
         if self._pending_odds:

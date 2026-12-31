@@ -15,15 +15,9 @@ from typing import Literal, NotRequired, TypedDict
 
 import numpy as np
 
-from sportstradamus.helpers.integer_distribution import (  # noqa: F401 — re-exported
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
-)
 from sportstradamus.training.group_conditional_cdf.probability_pool import ProbabilityPoolBlob
 
-TWO_PART_STRATEGY_NAME = "role-position-two-part-groupcdf-fixedlinear-v3"
 TWO_PART_SCHEMA_VERSION = 3
-AFFINE_STRATEGY_NAME = "affine-groupcdf-bookpool-v1"
 LEGACY_AFFINE_SCHEMA_VERSION = 1
 AFFINE_SCHEMA_VERSION = 2
 
@@ -199,8 +193,6 @@ class TwoPartCalibrationFit:
     blob: TwoPartCalibrationBlob
     oof_pit_draws: np.ndarray
     oof_positive_pit: np.ndarray
-    oof_mapped_low: np.ndarray
-    oof_mapped_high: np.ndarray
     oof_mapped_under: np.ndarray
     oof_candidate_over: np.ndarray
     oof_pooled_over: np.ndarray

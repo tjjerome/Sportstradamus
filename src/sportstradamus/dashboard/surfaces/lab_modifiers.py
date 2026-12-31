@@ -13,18 +13,28 @@ correction up immediately; the nightly ``reflect`` run folds it into
 
 import json
 import math
+from hashlib import sha256
 from importlib import resources
 from itertools import combinations
 
+import pandas as pd
 import streamlit as st
 
 from sportstradamus import data
-from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
+from sportstradamus.dashboard.components.hero import (
+    Stat,
+    desk_only_notice,
+    page_hero,
+    section,
+    stat_strip,
+)
+from sportstradamus.dashboard.components.slip_state import LEGS, PLATFORM
 from sportstradamus.dashboard.data import load_current_offers
 from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.helpers.config import apply_modifier_overrides
 from sportstradamus.helpers.io import (
     read_modifier_overrides,
+    read_settled_slips,
     read_user_slips,
     write_modifier_overrides,
 )
@@ -35,9 +45,13 @@ from sportstradamus.helpers.parlay_modifiers import (
     reconcile,
     slip_pairs,
 )
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import game_key, leg_label
 
 _CONFIG_DIR = resources.files(data) / "config"
+
+# Floor of a leg's multiplier box. Cut-payout picks pay below 1x (Underdog posts down to
+# 0.5x), so the floor only keeps the expected quote above zero.
+_MIN_LEG_MULTIPLIER = 0.01
 
 
 def _effective_tables(platform: str) -> tuple[dict, dict]:
@@ -120,67 +134,77 @@ def _write_rake_override(platform: str, n_legs: int, value: float) -> None:
     write_modifier_overrides(overlay)
 
 
-page_hero("MODEL LAB · MODIFIERS", "Modifier Reconciler")
+page_hero("MODIFIERS")
 desk_only_notice()
 
 
-slips = read_user_slips()
+# Settled slips too: a quote is often reconciled after the slip has graded.
+slips = pd.concat([read_user_slips(), read_settled_slips()], ignore_index=True)
 source_options = ["Current slip"] + ([] if slips.empty else ["Locked slip"])
-source = st.radio("Slip source", source_options, horizontal=True)
+source = st.radio("Slip source", source_options, horizontal=True, label_visibility="collapsed")
 
 if source == "Current slip":
-    raw_legs = list(st.session_state.get("slip_legs", []))
-    platform = st.session_state.get("slip_platform", "Underdog")
-    source_id = "rail"
+    raw_legs = list(st.session_state[LEGS])
+    platform = st.session_state[PLATFORM]
 else:
     slips = slips.sort_values("saved_at", ascending=False)
+    # Streamlit picks by the label, so it carries the second the slip was saved: a custom slip has
+    # no headline, and two locked on one day would share a label.
     labels = {
-        f"{row.headline} ({str(row.saved_at)[:10]})": row.slip_id for row in slips.itertuples()
+        row.slip_id: f"{row.headline or 'Custom slip'} ({row.saved_at.replace('T', ' ')})"
+        for row in slips.itertuples()
     }
-    picked = st.selectbox("Locked slip", list(labels))
-    slip_row = slips.loc[slips["slip_id"] == labels[picked]].iloc[0]
+    picked = st.selectbox(
+        "Locked slip", list(labels), format_func=labels.get, label_visibility="collapsed"
+    )
+    slip_row = slips.loc[slips["slip_id"] == picked].iloc[0]
     raw_legs = [dict(leg) for leg in slip_row["legs"]]
     platform = str(slip_row["platform"])
-    source_id = str(slip_row["slip_id"])[:8]
 
 if len(raw_legs) < 2:
     st.info("Build a slip on the Games tab first (two legs minimum), or pick a locked slip.")
     st.stop()
+
+# Every row, the entered quote and an armed save are keyed by the exact slip they were entered
+# for. Keyed by a row's place, a leg that moved up when another left the rail kept that leg's
+# pair key, side and multiplier, and its armed save stood over the new slip.
+slip_key = sha256(repr((platform, raw_legs)).encode()).hexdigest()[:8]
 
 offers = load_current_offers()
 combos_platform, rakes = _effective_tables(platform)
 
 legs_input: list[Leg] = []
 leg_labels: list[str] = []
-st.caption("Leg | pair key (edit to match banned_combos convention) | bet | app multiplier")
+section("Legs", hint="Edit a pair key to match the banned_combos convention.")
+st.caption("Leg | pair key | bet | app multiplier")
 for i, leg in enumerate(raw_legs):
     c_label, c_key, c_bet, c_mult = st.columns([3, 3, 2, 2])
     label = leg_label(leg)
     c_label.markdown(label)
     key_val = c_key.text_input(
-        "pair key",
+        f"pair key, {label}",
         value=_default_key(leg, offers, platform),
-        key=f"mod_key_{source_id}_{i}",
+        key=f"mod_key_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     bet_val = c_bet.selectbox(
-        "bet",
+        f"bet, {label}",
         ["Over", "Under"],
         index=0 if str(leg["bet"]) in {"Over", "Higher"} else 1,
-        key=f"mod_bet_{source_id}_{i}",
+        key=f"mod_bet_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     mult_val = c_mult.number_input(
-        "multiplier",
-        min_value=1.0,
+        f"multiplier, {label}",
+        min_value=_MIN_LEG_MULTIPLIER,
         value=float(leg.get("boost") or 1.0),
         step=0.01,
-        key=f"mod_mult_{source_id}_{i}",
+        key=f"mod_mult_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     legs_input.append(
         Leg(
-            str(leg["game"]),
+            game_key(leg),
             str(leg["team"]),
             str(leg["league"]),
             key_val,
@@ -209,10 +233,15 @@ rake_note = (
     if rake is not None
     else f"rake[{len(legs_input)}] uncalibrated"
 )
-st.metric(
-    "Expected quote",
-    f"{expected:.3f}x",
-    help=f"product {product:.3f} x {rake_note} x known {known:.3f}",
+section("Quote", hint="The quote correlation.py would price, against the app's actual payout.")
+stat_strip(
+    [
+        Stat(
+            "Expected quote",
+            f"{expected:.3f}x",
+            title=f"product {product:.3f} x {rake_note} x known {known:.3f}",
+        )
+    ]
 )
 
 unknown_groups = {p.group_key() for p in pairs if p.value is None}
@@ -228,10 +257,10 @@ actual = st.number_input(
     min_value=0.0,
     value=0.0,
     step=0.01,
-    key=f"mod_actual_{source_id}",
+    key=f"mod_actual_{slip_key}",
 )
-pending_key = f"mod_pending_{source_id}"
-pairwise_key = f"mod_pairwise_{source_id}"
+pending_key = f"mod_pending_{slip_key}"
+pairwise_key = f"mod_pairwise_{slip_key}"
 if st.button("Save corrected modifiers", type="primary", disabled=actual <= 0):
     st.session_state[pending_key] = True
 
@@ -280,10 +309,16 @@ if st.session_state.get(pending_key):
         else:
             league, relation, key_str, slot = target
             value = round(value, MODIFIER_DECIMALS)
+            on_record = key_str in combos_platform.get(league, {}).get(relation, {})
             _write_pair_override(platform, combos_platform, target, value)
-            st.success(
-                f"Saved [{league}/{relation}/{_slot_name(slot)}] {key_str} = {value} to the overlay."
-            )
+            saved_msg = f"Saved [{league}/{relation}/{_slot_name(slot)}] {key_str} = {value} to the overlay."
+            # An entry holds two numbers and cannot say one of them is unknown.
+            if not on_record:
+                saved_msg += (
+                    f" Its {_slot_name(1 - slot)} had no value on record and now reads 1.0: "
+                    "check that one against a quote before trusting it."
+                )
+            st.success(saved_msg)
 
 # Pairwise isolation: every pair modifier on the slip is already on record and
 # legs + rake were just confirmed, so the residual has no unique attribution.
@@ -313,7 +348,7 @@ if st.session_state.get(pairwise_key):
             min_value=0.0,
             value=0.0,
             step=0.01,
-            key=f"mod_rake2_{source_id}",
+            key=f"mod_rake2_{slip_key}",
         )
     pair_quotes = [
         st.number_input(
@@ -321,7 +356,7 @@ if st.session_state.get(pairwise_key):
             min_value=0.0,
             value=0.0,
             step=0.01,
-            key=f"mod_pairq_{source_id}_{n}",
+            key=f"mod_pairq_{slip_key}_{n}",
         )
         for n, p in enumerate(pairs)
     ]

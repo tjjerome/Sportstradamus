@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sportstradamus import creds
+from sportstradamus.helpers.config import read_keys
+from sportstradamus.helpers.io import atomic_tmp
 
 # Headers that should never be persisted in a catalog entry —
 # Authorization and Cookie come from creds/keys.json, Referer/Origin/UA are
@@ -33,7 +35,7 @@ from sportstradamus import creds
 # The rest is browser telemetry a "Copy as cURL" drags along. Referer is the
 # one that actually bites: it records whichever page you happened to have
 # open, so two captures of the same tool yield different catalog entries.
-_STRIPPED_CURL_HEADERS = frozenset(
+STRIPPED_CURL_HEADERS = frozenset(
     {
         "authorization",
         "cookie",
@@ -71,10 +73,6 @@ _CURL_SKIP_VALUE_FLAGS = frozenset({"-b", "--cookie", "-A", "--user-agent", "-e"
 # Backslash-newline continuation in shell here-doc style curls.
 _LINE_CONTINUATION_RE = re.compile(r"\\\s*\r?\n")
 
-# Number of leading characters to echo when previewing a token value —
-# enough to confirm it changed without leaking the full secret.
-_TOKEN_PREVIEW_CHARS = 24
-
 
 @dataclass(frozen=True)
 class AuthFields:
@@ -99,10 +97,8 @@ class ResolvedAuth:
 
 def load_keys() -> dict:
     """Read ``creds/keys.json`` into a dict; empty dict if the file is absent."""
-    path = pkg_resources.files(creds) / "keys.json"
     try:
-        with open(path) as f:
-            return json.load(f)
+        return read_keys()
     except FileNotFoundError:
         return {}
 
@@ -125,12 +121,9 @@ def update_keys(updates: dict[str, str], path: Path | None = None) -> Path:
         with target.open() as f:
             existing = json.load(f)
     existing.update(updates)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(target.suffix + ".tmp")
-    with tmp.open("w") as f:
+    with atomic_tmp(target) as tmp, tmp.open("w") as f:
         json.dump(existing, f, indent=2)
         f.write("\n")
-    tmp.replace(target)
     return target
 
 
@@ -160,24 +153,6 @@ def _resolve_slot(
         if from_env is not None:
             return from_env
     return keys.get(field_name, "")
-
-
-def refresh_auth_from_curl(
-    curl_text: str, fields: AuthFields, *, keys_path: Path | None = None
-) -> tuple[Path, dict[str, str]]:
-    """Extract auth headers from a curl and write them into keys.json.
-
-    Returns ``(path, updates)`` where ``updates`` is keyed by keys.json
-    field name for whichever of the source's slots the curl carried. When
-    no matching headers are found, ``updates`` is empty and keys.json is
-    still (idempotently) rewritten with no changes.
-
-    Raises:
-        ValueError: If the input is not a curl command.
-    """
-    updates = extract_auth_updates(curl_text, fields)
-    path = update_keys(updates, path=keys_path)
-    return path, updates
 
 
 def extract_auth_updates(curl_text: str, fields: AuthFields) -> dict[str, str]:

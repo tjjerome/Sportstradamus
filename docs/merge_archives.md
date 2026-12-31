@@ -1,8 +1,8 @@
 # Merging two odds archives
 
 The odds archive (`archive/archive.duckdb`) lives on two machines — the production
-server (continuously appending today's odds via `confer`, and history through the
-`odds-backfill` job) and a dev machine (where by-hand historical backfills run). They
+server (continuously appending today's odds via `confer`, and history through
+`reflect`'s `odds backfill` stage) and a dev machine (where by-hand historical backfills run). They
 drift apart: each holds observations the other lacks.
 
 `sportstradamus admin merge-archives` reconciles them losslessly. The archive is
@@ -66,14 +66,15 @@ there with dev's snapshot as `--source`. Re-running on already-merged data is a 
 
 | Option | Effect |
 |---|---|
-| `--source PATH` | Archive to merge FROM (read-only, never modified). Required. |
-| `--target PATH` | Archive to merge INTO, rebuilt in place. Defaults to `$SPORTSTRADAMUS_ARCHIVE_DB` or `archive/archive.duckdb`. |
+| `--source FILE` | Archive to merge FROM (read-only, never modified). Required. |
+| `--target FILE` | Archive to merge INTO, rebuilt in place. Defaults to `$SPORTSTRADAMUS_ARCHIVE_DB` or `archive/archive.duckdb`. |
 | `--output PATH` | Write the union to a new file and leave both inputs untouched. |
 | `--dry-run` | Report row counts only; write nothing. |
 | `--no-backup` | Skip the pre-merge `.bak-<epoch>` copy of the target. |
 
 The command takes the shared archive flock itself (the lock `scripts/run_job.sh` holds
-for every cron job but `close-lines`, which takes it around its archive write), so it
-waits for a running cron and fails after 15 minutes. Run it
+for every cron job but `vigil`, which takes it around its archive write), so it
+waits for a running cron and fails after 15 minutes. A `--source` or `--target` that names
+no file is refused before the wait. Run it
 bare: wrapped in `flock` on the same lock file, it waits out its own timeout against the
 wrapper's hold and then fails.

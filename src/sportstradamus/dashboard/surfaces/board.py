@@ -3,143 +3,220 @@
 import pandas as pd
 import streamlit as st
 
-from sportstradamus.dashboard import columns
+from sportstradamus.dashboard import columns, theme
+from sportstradamus.dashboard.components.constellation_slate import MIN_EDGE_RHO
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.grid import render_themed_grid
-from sportstradamus.dashboard.components.hero import page_hero
+from sportstradamus.dashboard.components.hero import empty_mark, page_hero, section
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
+from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_builder import render_simple_builder
-from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
+from sportstradamus.dashboard.components.slip_state import (
+    EDIT_ID,
+    LEGS,
+    PLATFORM,
+    add_to_simple_slip,
+    holds_other_app,
+    notify,
+    platform_toggle,
+)
 from sportstradamus.dashboard.data import (
     format_ts,
     load_current_line_movement,
     load_current_meta,
     load_current_offers,
-    load_game_ctxs,
     load_pair_modifiers,
+    load_pair_rho,
+    load_user_slips,
     sport_filtered,
 )
-from sportstradamus.dashboard.lenses import LENSES, apply_lens
+from sportstradamus.dashboard.legs import offer_subject
+from sportstradamus.dashboard.lenses import price_board, unlocked
+from sportstradamus.dashboard.slip_engine import slip_correlation
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import market_display_name
+from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
-page_hero("THE BOARD", "Today's Predictions", generated)
+page_hero("THE BOARD", generated)
 
 mobile = is_mobile()
-offers = sport_filtered(load_current_offers())
+snapshot = load_current_offers()
+offers = sport_filtered(snapshot)
 
 if offers.empty:
-    st.info(
-        "No current predictions found. Run `sportstradamus prophecize` to "
-        "generate `current_offers.parquet`."
-    )
+    empty_mark("No offers yet")
     st.stop()
 
 MAIN_COLS = [
     "League",
     "Match",
+    columns.STARTS,
     "Player",
     "Market Display",
     "Line",
     columns.MOVE,
+    "Fit Median",
     "Boost",
-    "Win Prob",
-    "Model Edge",
-    "Consensus Edge",
+    "Fit Prob",
+    "EV",
+    "Kelly",
+    "App gap",
+    columns.CONSENSUS_EDGE,
     "Platform",
 ]
 
-RANGE_COLS = ["Win Prob", columns.MODEL_EDGE, columns.CONSENSUS_EDGE]
+# Each range slider's column and the format its handles read in.
+RANGE_COLS = {"Fit Prob": "percent", "EV": "%.3f"}
 
-signal_cols = [c for c in ["Boost", "Model EV", "Market EV"] if c in offers.columns]
-if signal_cols:
-    signal = offers[signal_cols].fillna(0)
-    offers = offers.loc[(signal != 0).any(axis=1)]
+# A range filter's slider divides its span into this many steps.
+RANGE_SLIDER_STEPS = 100
 
-# wrap=True on the widgets placed straight in a column below: Streamlit otherwise keeps
-# them on one scrolling row, which hides lenses on a phone and filter chips on a desktop.
-lens_col, side_col = st.columns([3, 1])
-with lens_col:
-    lens = (
-        st.segmented_control(
-            "Prophecy lens", list(LENSES), default="Tonight", key="board_lens", wrap=True
-        )
-        or "Tonight"
-    )
-with side_col:
-    side = st.segmented_control(
-        "Side", ["All", "Over", "Under"], default="All", key="board_side", wrap=True
-    )
+# A team or game line's chip names its level, or a team's "Points" would share a player's chip.
+LEVEL_PREFIX = {"team": "Team ", "game": "Game "}
 
-# Phone: the widget-heavy filters collapse into one expander; lens/side stay above.
-filter_host = st.expander("Filters") if mobile else st.container()
+# Sort by: each key's column and whether it runs ascending (the soonest start first).
+SORTS = {
+    "EV": ("EV", False),
+    "Win %": ("Fit Prob", False),
+    "Kelly": ("Kelly", False),
+    "Starts": (columns.STARTS, True),
+}
+
+platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
+with platform_col:
+    platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
+other_platform = holds_other_app(platform)
+sort_key = sort_col.segmented_control(
+    "Sort by",
+    list(SORTS),
+    default="EV",
+    required=True,
+    key="board_sort",
+    label_visibility="collapsed",
+)
+query = search_col.text_input(
+    "Search", placeholder="Player or team", key="board_search", label_visibility="collapsed"
+)
+offers = price_board(offers.loc[offers["Platform"].eq(platform)])
+offers = columns.add_minutes_to_start(columns.add_consensus_edge(offers))
+legs = st.session_state[LEGS]
+
+if other_platform:
+    st.info(f"Slip is on {st.session_state[PLATFORM]}. Clear it to add {platform} legs.")
+filter_host = st.expander("Filters")
 with filter_host:
-    col1, col2, col3 = st.columns(3)
-    with col1:
+    today_col, alt_col, corr_col = st.columns(3)
+    today_only = today_col.toggle("Today only", value=True, key="board_today")
+    show_alts = alt_col.toggle("Show alt lines", value=False, key="board_alts")
+    corr_only = corr_col.toggle(
+        "Correlated with slip only", value=False, key="board_corr", disabled=not legs
+    )
+    level_col, side_col = st.columns(2)
+    level = level_col.segmented_control(
+        "Lines",
+        ["All", "Players", "Teams"],
+        default="All",
+        required=True,
+        key="board_level",
+        wrap=True,
+    )
+    side = side_col.segmented_control(
+        "Side",
+        ["All", "Over", "Under"],
+        default="All",
+        required=True,
+        key="board_side",
+        wrap=True,
+    )
+    league_col, market_col = st.columns(2)
+    with league_col:
         leagues = sorted(offers["League"].dropna().unique())
-        selected_leagues = st.multiselect("League", leagues, default=leagues, wrap=True)
-    with col2:
-        platforms = sorted(offers["Platform"].dropna().unique()) if "Platform" in offers else []
-        selected_platforms = st.multiselect("Platform", platforms, default=platforms, wrap=True)
-    with col3:
-        markets = sorted(offers["Market"].dropna().unique())
-        # Chips show the prose market name; the stored value stays the slug the filter keys off.
-        market_labels = {
-            m: market_display_name(lg, m)
-            for lg, m in zip(offers["League"], offers["Market"], strict=True)
-            if pd.notna(m)
-        }
-        selected_markets = st.multiselect(
-            "Market",
-            markets,
-            default=markets,
-            format_func=lambda s: market_labels.get(s, s),
-            wrap=True,
+        selected_leagues = st.multiselect(
+            "League", leagues, placeholder="All leagues", wrap=True, label_visibility="collapsed"
         )
+    with market_col:
+        # Streamlit keys a chip by its text, and several markets share a name (each app's fantasy
+        # points, an NHL goalie's and a skater's): a chip per slug selected as one and hid the
+        # others' offers, so one chip per name stands for every slug under it.
+        market_chips: dict[str, set[str]] = {}
+        for league, slug, market_level, game_market in (
+            offers[["League", "Market", "Market Level", "Game Market"]]
+            .dropna(subset=["Market"])
+            .drop_duplicates()
+            .sort_values("Market")
+            .itertuples(index=False)
+        ):
+            name = market_display_name(league, slug)
+            if pd.isna(game_market):
+                name = LEVEL_PREFIX.get(market_level, "") + name
+            market_chips.setdefault(name, set()).add(slug)
+        chips = st.multiselect(
+            "Market",
+            list(market_chips),
+            placeholder="All markets",
+            wrap=True,
+            label_visibility="collapsed",
+        )
+        selected_markets = set().union(*(market_chips[chip] for chip in chips))
 
-    player_query = st.text_input("Player search", placeholder="e.g. Jokic")
 
-filtered = apply_lens(offers, lens)
+# Every filter is one more cut of the same frame, so any combination layers.
+filtered = unlocked(offers, load_user_slips(), st.session_state[EDIT_ID])
+if today_only:
+    today = pd.Timestamp.now(OWNER_ZONE).date().isoformat()
+    filtered = filtered.loc[filtered["Date"].astype(str).str[:10].eq(today)]
+if not show_alts:
+    filtered = filtered.loc[filtered["Main Line"]]
+if level != "All":
+    lines = filtered["Market Level"] != "player"
+    filtered = filtered.loc[lines if level == "Teams" else ~lines]
 if selected_leagues:
     filtered = filtered.loc[filtered["League"].isin(selected_leagues)]
-if selected_platforms and "Platform" in filtered:
-    filtered = filtered.loc[filtered["Platform"].isin(selected_platforms)]
 if selected_markets:
     filtered = filtered.loc[filtered["Market"].isin(selected_markets)]
-if player_query:
-    filtered = filtered.loc[filtered["Player"].str.contains(player_query, case=False, na=False)]
-if side and side != "All" and "Bet" in filtered.columns:
-    filtered = filtered.loc[filtered["Bet"] == side]
+if query.strip():
+    filtered = filtered.loc[columns.search_mask(filtered, query)]
+if side != "All":
+    # Scoring stores every game selection as Over, including away teams and unders.
+    direction = filtered["Bet"]
+    if filtered["Game Market"].notna().any():
+        direction = direction.where(
+            filtered["Game Market"].isna(), filtered["Game Outcome"].str.title()
+        )
+    filtered = filtered.loc[direction == side]
 
-# Derive Model/Consensus Edge before the sliders so they filter on edge, not raw EV.
-filtered = columns.add_edges(filtered)
+with filter_host:
+    for slot, (col, fmt) in zip(st.columns(len(RANGE_COLS)), RANGE_COLS.items(), strict=True):
+        series = pd.to_numeric(filtered[col], errors="coerce").dropna()
+        if series.empty or series.min() == series.max():
+            continue
+        lo, hi = float(series.min()), float(series.max())
+        sel = slot.slider(
+            columns.LABELS.get(col, col),
+            lo,
+            hi,
+            (lo, hi),
+            step=(hi - lo) / RANGE_SLIDER_STEPS,
+            format=fmt,
+        )
+        vals = pd.to_numeric(filtered[col], errors="coerce")
+        filtered = filtered.loc[vals.between(sel[0], sel[1]) | vals.isna()]
 
-range_cols = [c for c in RANGE_COLS if c in filtered.columns]
-if range_cols:
-    with filter_host:
-        st.caption("Numeric range filters")
-        rcols = st.columns(len(range_cols))
-        for slot, col in zip(rcols, range_cols, strict=False):
-            series = pd.to_numeric(filtered[col], errors="coerce").dropna()
-            if series.empty:
-                continue
-            lo = float(series.min())
-            hi = float(series.max())
-            if lo == hi:
-                continue
-            sel = slot.slider(
-                columns.LABELS.get(col, col), lo, hi, (lo, hi), step=(hi - lo) / 100 or 0.01
-            )
-            vals = pd.to_numeric(filtered[col], errors="coerce")
-            filtered = filtered.loc[vals.between(sel[0], sel[1]) | vals.isna()]
+filtered = filtered.assign(**{"Slip Corr": slip_correlation(filtered, legs, load_pair_rho())})
+if corr_only and legs:
+    filtered = filtered.loc[filtered["Slip Corr"] >= MIN_EDGE_RHO]
 
-if "Model EV" in filtered.columns:
-    filtered = filtered.sort_values("Model EV", ascending=False)
+# A leg the fit did not price follows on every key, by the model's own EV; Projection is in
+# each stat's own units, so it cannot rank across markets.
+sort_col_name, ascending = SORTS[sort_key]
+filtered = filtered.sort_values(
+    [sort_col_name, "Model EV"], ascending=[ascending, False], na_position="last"
+)
 
 filtered = filtered.reset_index(drop=True)
-st.caption(f"Showing **{len(filtered):,}** of {len(offers):,} offers")
 
 init_detail_state()
 
@@ -147,80 +224,113 @@ filtered = columns.add_match_column(filtered)
 filtered = columns.add_market_display(filtered)
 filtered = columns.add_line_movement(filtered, load_current_line_movement())
 
-# Bet rides along hidden (grid.py's arrow_col auto-hides it) for the Line arrow
-# cellRenderer's params.data.Bet; the Market slug rides along, renamed out of the way,
-# for the row-selection/slip-building code below (which matches offers by slug) — it
-# would otherwise collide with Market Display's LABELS rename to the same "Market"
-# header. Move Spark carries the finished sparkline SVG the Move cellRenderer draws.
-# None of the three is a displayed MAIN_COLS entry.
+# Bet and Market Level ride along hidden for the Line arrow cellRenderer's params.data,
+# which leaves a matchup's cell blank. Move Spark carries the finished sparkline SVG the
+# Move cellRenderer draws, and Subject the text the Player column shows: a line's label in
+# place of its team code, marked "∿" where it pairs with the slip and "alt" off its ladder's
+# main rung, so neither cue is the glow's color alone. Offer Row, the row's label in filtered,
+# reads a click back as that very offer: another line or app of one player's market is
+# another row, with its own Win % and EV. Slip Corr lights the row's glow. None of them is a
+# displayed MAIN_COLS entry.
 display_cols = [
-    c for c in [*MAIN_COLS, "Bet", "Market", columns.MOVE_SPARK] if c in filtered.columns
+    c for c in [*MAIN_COLS, "Bet", "Market Level", columns.MOVE_SPARK] if c in filtered.columns
 ]
 grid_df = filtered[display_cols].copy()
-if "Market" in grid_df.columns:
-    grid_df = grid_df.rename(columns={"Market": "Market Slug"})
+paired = filtered["Slip Corr"] >= MIN_EDGE_RHO
+grid_df["Subject"] = [
+    f"{'∿ ' if pair else ''}{offer_subject(row)}{'' if row['Main Line'] else ' · alt'}"
+    for row, pair in zip(filtered.to_dict("records"), paired, strict=True)
+]
+grid_df["Offer Row"] = filtered.index
+# The start itself, for the grid to count down to: Streamlit knows an unkeyed grid by its
+# rows, so minutes from now would make each rerun a new grid with the click on it forgotten.
+grid_df[columns.STARTS] = columns.start_epoch_ms(filtered)
+grid_df["Slip Corr"] = paired
+games = filtered["Game Market"].notna()
+if games.any():
+    grid_df.loc[games & grid_df["Boost"].eq(0), "Boost"] = None
+    grid_df.loc[games & filtered["Game Market"].ne("total"), "Fit Median"] = None
 
-if "Win Prob" in grid_df.columns:
-    # Kept numeric (0–100) so the column click-sorts; the "%" is a display-only
-    # valueFormatter (percent_cols below), same as the edge columns.
-    grid_df["Win Prob"] = (pd.to_numeric(grid_df["Win Prob"], errors="coerce") * 100).round(1)
-# Model/Consensus Edge are edge-vs-DFS percentages (EV - 1, x100); kept numeric so the
-# heatmap can bucket Model Edge and the grid sorts them — the "%" is a display suffix
-# (percent_cols below), not baked into the value.
-for col in (columns.MODEL_EDGE, columns.CONSENSUS_EDGE):
+# The win chance, Kelly and Consensus Edge (Market EV − 1) are kept numeric (0–100) so the
+# columns click-sort; the "%" is a display-only valueFormatter (percent_cols below).
+for col in ("Fit Prob", "Kelly", columns.CONSENSUS_EDGE, "App gap"):
     if col in grid_df.columns:
         grid_df[col] = (pd.to_numeric(grid_df[col], errors="coerce") * 100).round(1)
-if "Boost" in grid_df.columns:
-    grid_df["Boost"] = pd.to_numeric(grid_df["Boost"], errors="coerce").round(2)
+for col in ("Fit Median", "Boost"):
+    if col in grid_df.columns:
+        grid_df[col] = pd.to_numeric(grid_df[col], errors="coerce").round(2)
+grid_df["Above break-even"] = (
+    grid_df["EV"].gt(columns.EV_BREAK_EVEN).map({True: "yes", False: "no"})
+)
 grid_df = grid_df.rename(columns=columns.LABELS)
 
-# columns.LABELS renames Consensus Edge -> Cons Edge before the grid ever sees the
-# frame, so every lookup below keys off the post-rename name, same as "Win %" already
-# does for Win Prob.
+# columns.LABELS renames the columns before the grid ever sees the frame, so every lookup
+# below keys off the post-rename name (Fit Prob -> Win %, Fit Median -> Proj,
+# Consensus Edge -> Cons Edge).
 numeric_cols = [
     c
-    for c in ("Line", columns.MOVE, "Boost", "Win %", columns.MODEL_EDGE, "Cons Edge")
+    for c in (
+        columns.STARTS,
+        "Line",
+        columns.MOVE,
+        "Proj",
+        "Boost",
+        "Win %",
+        "EV",
+        "Kelly",
+        "Cons Edge",
+        "App gap",
+    )
     if c in grid_df.columns
 ]
-if mobile:
-    # Cards read the pre-rename filtered frame (raw 0–1 Win Prob; Model Edge ×100
-    # below, matching the grid path's percent convention).
+if level == "Teams" and (snapshot["Market Level"] == "player").all():
     selected_rows = []
-    cards_df = filtered.copy()
-    cards_df[columns.MODEL_EDGE] = (
-        pd.to_numeric(cards_df[columns.MODEL_EDGE], errors="coerce") * 100
-    ).round(1)
-    render_offer_cards(cards_df)
+    coming_scar("Game lines", LINES_LANE)
+elif mobile:
+    # Cards read the pre-rename filtered frame: the raw 0–1 win chance and EV.
+    selected_rows = []
+    render_offer_cards(filtered, can_add=not other_platform)
 else:
     selected_rows = render_themed_grid(
         grid_df,
         numeric_cols=numeric_cols,
-        heatmap_col=columns.MODEL_EDGE,
-        heatmap_center=0.0,
         header_help=columns.HELP,
-        percent_cols=["Win %"],
-        signed_percent_cols=[columns.MODEL_EDGE, "Cons Edge"],
+        percent_cols=["Win %", "Kelly"],
+        signed_percent_cols=["Cons Edge", "App gap"],
+        dash_cols=["Proj"],
+        decimal_cols=["EV"],
+        countdown_cols=[columns.STARTS],
+        rail_col="Above break-even",
+        rail_colors={"yes": theme.GREEN},
+        glow_col="Slip Corr",
+        click_count_col="Clicks",
         arrow_col="Line",
         spark_col=columns.MOVE,
         spark_svg_col=columns.MOVE_SPARK,
-        hidden_cols=["Bet", "Market Slug", columns.MOVE_SPARK],
+        hidden_cols=[
+            "Bet",
+            "Market Level",
+            "Subject",
+            columns.MOVE_SPARK,
+            "Offer Row",
+            "Above break-even",
+            "Platform",
+            "Slip Corr",
+        ],
+        label_cols={"Player": "Subject"},
     )
 
+# The row comes back through AG-Grid's JSON, which need not keep the label an int.
+clicked = int(selected_rows[0]["Offer Row"]) if selected_rows else None
 if st.session_state.corr_nav:
     # Rerun from "View →" button — keep the stack as-is, just clear the flag.
     st.session_state.corr_nav = False
-elif selected_rows:
-    r = selected_rows[0]
-    current_key = (r.get("Player"), r.get("Market Slug"))
-    if current_key != st.session_state.last_grid_key:
-        st.session_state.last_grid_key = current_key
-        player, market = r["Player"], r.get("Market Slug")
-        mask = filtered["Player"] == player
-        if market:
-            mask &= filtered["Market"] == market
-        matches = filtered.loc[mask]
-        if not matches.empty:
-            st.session_state.detail_stack = [matches.index[0]]
+elif clicked is not None:
+    # The count tells a second click on the row, which opens a closed offer again, from a rerun.
+    click = (clicked, selected_rows[0].get("Clicks"))
+    if click != st.session_state.last_grid_key:
+        st.session_state.last_grid_key = click
+        st.session_state.detail_stack = [clicked]
 elif not mobile:
     # Grid reports no selection (tab switch, filter cleared the table, etc.)
     # — close popup and reset tracking. Mobile has no grid selection; its cards
@@ -228,37 +338,26 @@ elif not mobile:
     st.session_state.detail_stack = []
     st.session_state.last_grid_key = None
 
-if st.session_state.detail_stack:
+if st.session_state.detail_stack and st.session_state.detail_stack[-1] in filtered.index:
     row_idx = st.session_state.detail_stack[-1]
     show_detail(filtered.loc[row_idx], filtered)
-else:
-    st.caption("Click a row to see charts and correlated bets.")
 
 if not mobile:
     # Mobile adds legs straight from each card; this selected-row path is grid-only.
-    st.subheader("Build a cross-game slip")
-    if selected_rows:
-        sel = selected_rows[0]
-        mask = (
-            (filtered["Player"] == sel.get("Player"))
-            & (filtered["Market"] == sel.get("Market Slug"))
-            & (filtered["Bet"] == sel.get("Bet"))
-            & (filtered["Platform"] == sel.get("Platform"))
-        )
-        match = filtered.loc[mask]
-        if not match.empty and match.iloc[0]["Platform"] in ("Underdog", "Sleeper"):
-            full = match.iloc[0]
-            if st.button(
-                f"Add {full['Player']} {full['Bet']} {full['Line']:.10g} to slip",
-                key="board_add_slip",
-            ):
-                add_to_simple_slip(full.to_dict())
+    section("Cross-game slip", hint="Build a slip from legs across games")
+    if clicked in filtered.index:
+        full = filtered.loc[clicked]
+        if full["Platform"] in ("Underdog", "Sleeper"):
+            leg_text = (
+                offer_subject(full)
+                if is_line(full)
+                else f"{full['Player']} {full['Bet']} {full['Line']:.10g}"
+            )
+            if st.button(f"Add {leg_text} to slip", key="board_add_slip", disabled=other_platform):
+                if not add_to_simple_slip(full.to_dict()):
+                    notify(f"{offer_subject(full)} is already in the slip")
                 st.rerun()
-        else:
-            st.caption("Select an Underdog or Sleeper row to add it to a slip.")
-    else:
-        st.caption("Select a row above, then add it to your slip.")
-render_simple_builder(filtered, load_game_ctxs(), load_pair_modifiers())
+render_simple_builder(load_pair_rho(), load_pair_modifiers())
 
-with st.expander("Snapshot info"):
+with st.popover(":material/data_object:", help="Snapshot info"):
     st.json(meta)

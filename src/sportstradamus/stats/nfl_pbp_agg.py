@@ -12,6 +12,7 @@ import os
 from importlib import resources as pkg_resources
 
 import nfl_data_py as nfl
+import nflreadpy as nflr
 import pandas as pd
 
 from sportstradamus import data
@@ -88,9 +89,19 @@ def compute_pbp_season_aggregates(year: int) -> pd.DataFrame:
 
 
 def _safe_import_pbp(year: int) -> pd.DataFrame | None:
-    """Return the PBP frame for ``year``, or None if the import fails."""
+    """Return the PBP frame for ``year``, or None if the import fails.
+
+    nflverse publishes ``pbp_participation_{year}`` only once the season is over,
+    the cutoff ``nflreadpy.load_participation`` itself uses, so a season from the
+    current roster year on loads without it. Asking for it anyway downloads the
+    whole season, then ``nfl_data_py``'s handler for the 404 raises
+    ``NameError: name 'Error' is not defined``. ``pbp_epa_under_pressure`` falls
+    back to ``qb_hit`` without it.
+    """
     try:
-        return nfl.import_pbp_data([year])
+        return nfl.import_pbp_data(
+            [year], include_participation=year < nflr.get_current_season(roster=True)
+        )
     except Exception as exc:
         logger.warning("import_pbp_data(%s) failed: %s", year, exc)
         return None

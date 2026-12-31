@@ -21,12 +21,9 @@ import pytest
 from sportstradamus import data
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsWNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    fit_predict_hurdle_params,
-    fit_predict_params,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.lss_fit import fit_predict_hurdle_params, fit_predict_params
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
 
 # Fixed subsample size: large enough to exercise real tree building, small
 # enough to keep the gate < ~30s. Deterministic head() after a stable sort.
@@ -143,7 +140,7 @@ def _assert_hurdle_params_bit_reproducible(parquet_name: str, stats, market: str
 
     cols = stats.get_stat_columns(market)
     # ``reindex`` over ``M[cols]`` matches production's resilience to stale
-    # cached parquets (see ``_step_build_splits`` in ``training/pipeline.py``).
+    # cached parquets (see ``step_build_splits`` in ``training/splits.py``).
     # When a feature_filter addition lands before the cached training parquet
     # is regenerated, the missing columns fill with NaN; LightGBM handles
     # NaN deterministically so bit-reproducibility is preserved.

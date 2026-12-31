@@ -8,6 +8,8 @@ plus ``Date`` so a doubleheader's two games stay distinct.
 
 from __future__ import annotations
 
+import html
+
 import pandas as pd
 
 from sportstradamus.dashboard import theme
@@ -19,10 +21,9 @@ SHAPE_HELP = (
     "which counting stats run hot."
 )
 
-# Display name and legend caption per pipeline shape, in the Tonight legend's
-# left-to-right order. ``classify_shape`` returns "even" when no moneyline was quoted —
-# an unknown-sentinel, not a game script — so it shows as "Clouded" beside the cloud
-# glyph rather than implying a read on the game.
+# Display name per pipeline shape, the hover word of its glyph. ``classify_shape`` returns
+# "even" when no moneyline was quoted — an unknown-sentinel, not a game script — so it shows
+# as "Clouded" on the cloud glyph rather than implying a read on the game.
 SHAPE_DISPLAY = {
     "shootout": "Shootout",
     "blowout": "Blowout",
@@ -30,29 +31,35 @@ SHAPE_DISPLAY = {
     "even": "Clouded",
     "grind": "Grind",
 }
-SHAPE_CAPTION = {
-    "shootout": "fast total",
-    "blowout": "lopsided",
-    "coinflip": "close ML",
-    "even": "unquoted",
-    "grind": "low total",
+
+# Interface labels of the game scripts a read can name (``simulation.scripts``), by key. The
+# stories themselves say a script in words alone; a label beside them may carry its figure.
+_SCRIPT_LABELS = {
+    "wins": "{team} wins",
+    "high_total": "total over {mark}",
+    "low_total": "total under {mark}",
+    "lopsided": "margin {mark}+",
+    "tight": "margin within {mark}",
 }
 
-# A story binds legs to each other, so it takes two: below that a missing prophecy is a
-# genuinely thin game rather than a gap in the story engine.
-_STORY_FAVORED_MIN = 2
 
 # Colorblind-safe side cues (spec §3.2): shape (up/down triangle) plus color both
 # carry Over/Under, so the aggrid JsCode cell renderer in Phase B can key off shape
 # alone if color is unavailable. Sourced from theme.GREEN/RED, not re-hardcoded.
 _ARROW_UP = (
-    f'<svg class="ar" viewBox="0 0 9 10" width="9" height="10">'
+    f'<svg class="ar" role="img" aria-label="Over" viewBox="0 0 9 10" width="9" height="10">'
     f'<path d="M4.5 0 9 10 0 10Z" fill="{theme.GREEN}"/></svg>'
 )
 _ARROW_DOWN = (
-    f'<svg class="ar" viewBox="0 0 9 10" width="9" height="10">'
+    f'<svg class="ar" role="img" aria-label="Under" viewBox="0 0 9 10" width="9" height="10">'
     f'<path d="M4.5 10 9 0 0 0Z" fill="{theme.RED}"/></svg>'
 )
+
+
+def team_mark(league: str, code: str) -> str:
+    """A team's code behind a dot of its primary color."""
+    primary = theme.team_colors(league, code)[0]
+    return f'<span class="team-dot" style="background:{primary}"></span>{html.escape(code)}'
 
 
 def bet_arrow(bet: str) -> str:
@@ -60,34 +67,63 @@ def bet_arrow(bet: str) -> str:
     return _ARROW_UP if bet == "Over" else _ARROW_DOWN
 
 
+def script_label(script: str, team: str, mark: float) -> str:
+    """A game script as the stat row names it: ``"BOS wins"``, ``"total over 47.5"``.
+
+    ``script`` is a read's script key, ``team`` the winner of a ``wins`` script and ``mark``
+    the threshold any other is cut at.
+    """
+    return _SCRIPT_LABELS[script].format(team=team, mark=f"{round(mark, 1):g}")
+
+
 def match_label(team: str, opp: str, home: bool) -> str:
     """Player-team-first matchup: 'LVA @ IND' away, 'LVA v IND' home (spec §3.4)."""
     return f"{team} {'v' if home else '@'} {opp}"
 
 
-def _game_date_mask(df: pd.DataFrame, game: str, date) -> pd.Series:
-    return (df["Game"] == game) & (df["Date"].astype(str) == str(date))
+def game_mask(df: pd.DataFrame, league: str, game: str, date) -> pd.Series:
+    """Mask of ``df``'s rows for one game.
+
+    A ``Game`` label alone names none: two leagues share team codes, and a matchup repeats
+    on a doubleheader's or a series' dates.
+    """
+    return (df["League"] == league) & (df["Game"] == game) & (df["Date"].astype(str) == str(date))
 
 
-def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
+def game_label(league: str, home: str, away: str, date) -> str:
+    """A game's name on the Games page's picker, which Tonight's card links to."""
+    return f"{league} · {home} vs {away} · {date}"
+
+
+def _top_row(df: pd.DataFrame, fitted: str, claim: str) -> pd.Series | None:
+    """The row with the highest ``fitted`` value; the highest ``claim`` when no row has a
+    fitted value (an entry snapshot from before the fit priced entries). ``None`` on no row.
+    """
+    key = fitted if df[fitted].notna().any() else claim
+    df = df.dropna(subset=[key])
+    return None if df.empty else df.loc[df[key].idxmax()]
+
+
+def top_thesis(parlays: pd.DataFrame, *, league: str, game: str, date) -> str:
     """The headline of the highest-EV parlay for one game (``""`` when none).
 
-    ``parlays`` is ``current_parlays``; the top per-leg-set thesis is the
-    ``Thesis`` of the max-``Model EV`` row in ``(Game, Date)``.
+    ``parlays`` is ``current_parlays``; the top per-leg-set thesis is the ``Thesis`` of the
+    game's max-``EV`` row, or of its max-``Model EV`` row when none has an ``EV``.
     """
     if parlays.empty or "Thesis" not in parlays.columns or "Model EV" not in parlays.columns:
         return ""
-    sub = parlays.loc[_game_date_mask(parlays, game, date)].dropna(subset=["Model EV"])
-    if sub.empty:
+    top = _top_row(parlays.loc[game_mask(parlays, league, game, date)], "EV", "Model EV")
+    if top is None:
         return ""
-    thesis = sub.loc[sub["Model EV"].idxmax(), "Thesis"]
-    return str(thesis) if pd.notna(thesis) else ""
+    return str(top["Thesis"]) if pd.notna(top["Thesis"]) else ""
 
 
-def _story_rows(stories: pd.DataFrame, game: str, date, platform: str | None) -> pd.DataFrame:
+def _story_rows(
+    stories: pd.DataFrame, league: str, game: str, date, platform: str | None
+) -> pd.DataFrame:
     if stories.empty:
         return stories
-    mask = _game_date_mask(stories, game, date)
+    mask = game_mask(stories, league, game, date)
     if platform is not None:
         mask &= stories["platform"] == platform
     return stories.loc[mask]
@@ -97,39 +133,25 @@ def game_headline(
     stories: pd.DataFrame,
     parlays: pd.DataFrame,
     *,
+    league: str,
     game: str,
     date,
     platform: str | None = None,
 ) -> str:
-    """Story-engine headline for one ``(Game, Date)``, optionally scoped to ``platform``.
+    """Story-engine headline for one game, optionally scoped to ``platform``.
 
-    Prefers the slate's ``lead`` story for that key, falling back to every matching row
-    when none is marked lead, and returns that subset's highest-``model_ev`` ``headline``.
-    Falls back to ``top_thesis(parlays)`` when ``stories`` has no usable row, and ``""``
-    when both are empty.
+    Prefers the slate's ``lead`` story for that game, falling back to every matching row
+    when none is marked lead, and returns that subset's highest-``ev`` ``headline`` (the
+    highest ``model_ev`` when none has an ``ev``). Falls back to ``top_thesis(parlays)``
+    when ``stories`` has no usable row, and ``""`` when both are empty.
     """
-    rows = _story_rows(stories, game, date, platform)
+    rows = _story_rows(stories, league, game, date, platform)
     if not rows.empty and {"headline", "model_ev"} <= set(rows.columns):
-        sub = rows.dropna(subset=["model_ev"])
-        lead_sub = sub.loc[sub["lead"]]
-        if not lead_sub.empty:
-            sub = lead_sub
-        if not sub.empty:
-            headline = sub.loc[sub["model_ev"].idxmax(), "headline"]
-            if pd.notna(headline) and str(headline):
-                return str(headline)
-    return top_thesis(parlays, game=game, date=date)
-
-
-def storyless_prophecy(favored: int) -> str:
-    """Tonight's placeholder line for a game :func:`game_headline` left empty.
-
-    A game carrying favored legs with no story to bind them is a correlation gap, not a
-    quiet slate, so the copy says which of the two it is.
-    """
-    if favored >= _STORY_FAVORED_MIN:
-        return f"No prophecy yet — {favored} favored legs, no story binds them"
-    return "No prophecy tonight — thin edges"
+        lead = rows.loc[rows["lead"]]
+        top = _top_row(lead if not lead.empty else rows, "ev", "model_ev")
+        if top is not None and pd.notna(top["headline"]) and str(top["headline"]):
+            return str(top["headline"])
+    return top_thesis(parlays, league=league, game=game, date=date)
 
 
 def home_away(group: pd.DataFrame) -> tuple[str, str]:
@@ -148,19 +170,20 @@ def home_away(group: pd.DataFrame) -> tuple[str, str]:
             away = next((t for t in teams if t != home), "")
             if away:
                 return home, away
-    return (teams[0], teams[1]) if len(teams) == 2 else (teams[0] if teams else "", "")
+    return (teams[0], teams[1]) if len(teams) == 2 else (teams[0], "")
 
 
-def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
-    """Total / derived spread / favorite / shape / favorite win prob for one game.
+def context_strip(ctx_df: pd.DataFrame, *, league: str, game: str, date) -> dict | None:
+    """Total / derived spread / favorite / shape / league baseline total for one game.
 
     ``None`` if the game is absent. ``ctx_df`` is ``current_game_context`` (keyed
-    ``League, Game, Date``). The caller formats — ``fav_team`` may be ``None`` and
-    ``ml_fav_prob`` NaN on a game with no moneyline (an even game has spread 0).
+    ``League, Game, Date``). The caller formats — ``game_total`` and ``spread`` are NaN on a
+    game the books have not priced, and ``fav_team`` may be ``None`` on a game with no
+    moneyline (an even game has spread 0).
     """
     if ctx_df.empty:
         return None
-    sub = ctx_df.loc[_game_date_mask(ctx_df, game, date)]
+    sub = ctx_df.loc[game_mask(ctx_df, league, game, date)]
     if sub.empty:
         return None
     row = sub.iloc[0]
@@ -170,5 +193,4 @@ def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
         "fav_team": row["fav_team"],
         "shape": row["shape"],
         "baseline_total": float(row["baseline_total"]),
-        "ml_fav_prob": float(row["ml_fav_prob"]),
     }

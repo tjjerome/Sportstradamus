@@ -7,15 +7,30 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import remove_accents
-from sportstradamus.helpers.io import read_gamelog, write_gamelog
-from sportstradamus.stats import nba_client
+from sportstradamus.helpers.io import write_gamelog
+from sportstradamus.stats import nba_client, nba_season_tables
 from sportstradamus.stats.base import fetch_upcoming_games
 from sportstradamus.stats.nba import StatsNBA
 from sportstradamus.stats.nba_client import NBAStatsError
 
-# stats.wnba.com abbreviations differ from our canonical set; remapped wherever a
-# team code enters (player index, shot locations, player logs, team logs).
-_WNBA_TEAM_ABBR_MAP = {
+# Regulation minutes of a WNBA game (four 10-minute quarters), the scale of every *_40 rate.
+_REGULATION_MINUTES: int = 40
+
+# The comp inputs the season-to-date bio and shot-location tables hold, read as of the eve of a
+# comp pool's date (StatsNBA._rosters_as_of).
+_DATED_COMP_FIELDS = ("USG_PCT", "TS_PCT", "RA_PCT", "ITP_PCT", "MR_PCT", "C3_PCT", "B3_PCT")
+
+# Each zone share's column among the shot table's eight attempt columns: restricted area, the rest
+# of the paint, mid-range, left and right corner threes, above-the-break threes, backcourt, and
+# both corners' threes again as one zone. A share's denominator is the first six, every attempt
+# but the backcourt's counted once.
+_ZONE_SHARE_COLUMNS = {"RA_PCT": 0, "ITP_PCT": 1, "MR_PCT": 2, "C3_PCT": 7, "B3_PCT": 5}
+_COUNTED_ZONES = 6
+
+# Other feeds' codes for the gamelog's teams: stats.wnba.com's, remapped wherever a team code
+# enters (player index, shot locations, player logs, team logs), ESPN's (GS) and those the
+# archive's older game lines were stored under.
+TEAM_ABBR_FIXUPS = {
     "CONN": "CON",
     "NY": "NYL",
     "LA": "LAS",
@@ -23,11 +38,26 @@ _WNBA_TEAM_ABBR_MAP = {
     "PHO": "PHX",
     "WSH": "WAS",
     "PDX": "POR",  # Portland — canonical POR (parity with the NBA), not the airport code
+    "GS": "GSV",
 }
 
 
 def _remap_abbr(series: pd.Series) -> pd.Series:
-    return series.map(lambda x: _WNBA_TEAM_ABBR_MAP.get(x, x))
+    return series.map(lambda x: TEAM_ABBR_FIXUPS.get(x, x))
+
+
+def _shot_zone_shares(shots: pd.DataFrame) -> pd.DataFrame:
+    """Each player's share of her attempts by zone, beside her accent-free name and our team code.
+
+    A player without an attempt is left out.
+    """
+    attempts = shots["FGA"].fillna(0)
+    counted = attempts.iloc[:, :_COUNTED_ZONES].sum(axis=1)
+    shares = attempts.iloc[:, list(_ZONE_SHARE_COLUMNS.values())].div(counted, axis=0)
+    shares.columns = list(_ZONE_SHARE_COLUMNS)
+    shares["PLAYER_NAME"] = shots["PLAYER_NAME"].map(remove_accents)
+    shares["TEAM_ABBREVIATION"] = _remap_abbr(shots["TEAM_ABBREVIATION"])
+    return shares.loc[counted > 0]
 
 
 # Calendar month (inclusive) at which playoff logs are fetched in addition to regular season.
@@ -47,11 +77,13 @@ _POSTSEASON_LOOKBACK_DAYS = 75
 class StatsWNBA(StatsNBA):
     """WNBA player statistics, routed to stats.wnba.com via nba_client."""
 
+    regulation_minutes = _REGULATION_MINUTES
+
     def __init__(self):
         super().__init__()
         self.league = "WNBA"
         self.positions = ["G", "F", "C"]
-        self._set_season_start(datetime(2026, 5, 15).date())
+        self._set_season_start(datetime(2026, 5, 8).date())
         self.default_total = 81.667
 
         self.gamelog.columns = [stat.replace("_48", "_40") for stat in self.gamelog.columns]
@@ -61,7 +93,7 @@ class StatsWNBA(StatsNBA):
         self.season_start = day
         self.season = day.year
 
-    def _series_games_to_win(self, playoff_teamlog, team, opp, date):
+    def _series_games_to_win(self, playoff_teamlog, team, opp, date, game):
         """Wins to clinch this WNBA series: best-of-3 in the first round, best-of-5 in
         the semifinals + finals. The round is inferred from the count of distinct
         opponents this team has already faced this postseason (a prior-round proxy,
@@ -81,20 +113,12 @@ class StatsWNBA(StatsNBA):
         prior_rounds = this_postseason.loc[this_postseason[opp_col] != opp, opp_col].nunique()
         return _WNBA_FIRST_ROUND_WINS if prior_rounds == 0 else _WNBA_LATER_ROUND_WINS
 
-    def load(self) -> None:
-        """Load data from files."""
-        wnba_data = read_gamelog("wnba")
-        self.players = wnba_data["players"]
-        self.gamelog = wnba_data["gamelog"]
-        self.teamlog = wnba_data["teamlog"]
-
     def _update(self) -> None:
         """Fetch new WNBA game logs from stats.wnba.com and merge into stored data."""
-        player_df = self._fetch_player_index()
-        playerBios, shotData = self._fetch_player_bios()
-        player_df = self._build_wnba_player_profiles(player_df, playerBios, shotData)
-
         today = datetime.today().date()
+        player_df = self._fetch_player_index()
+        bios, shots = self._fetch_player_bios(today - timedelta(days=1))
+        player_df = self._build_wnba_player_profiles(player_df, bios, shots)
 
         # Drop records with incomplete advanced stats so they can be re-fetched
         if "OFF_RATING" in self.gamelog.columns:
@@ -106,7 +130,7 @@ class StatsWNBA(StatsNBA):
             latest_date = max(latest_date, self.season_start)
 
         self.upcoming_games, self.upcoming_games_by_date = fetch_upcoming_games(
-            "10", self.season_start.year, today
+            self.league, self.season_start.year, today
         )
 
         (nba_gamelog, adv_gamelog, usg_gamelog, teamlog, sco_teamlog, adv_teamlog) = (
@@ -170,96 +194,47 @@ class StatsWNBA(StatsNBA):
             )
         return player_df
 
-    def _fetch_player_bios(self):
-        """Player bio stats and per-zone shot locations (empty stubs on API error)."""
+    def _fetch_player_bios(self, day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """The season's bio and shot-location tables through ``day`` (empty on API error)."""
         try:
-            playerBios = nba_client.fetch(
-                nba.leaguedashplayerbiostats.LeagueDashPlayerBioStats,
-                host=nba_client.WNBA_HOST,
-                season=self.season_start.year,
-                league_id="10",
-            ).get_normalized_dict()["LeagueDashPlayerBioStats"]
-
-            shotData = nba_client.fetch(
-                nba.leaguedashplayershotlocations.LeagueDashPlayerShotLocations,
-                host=nba_client.WNBA_HOST,
-                season=self.season_start.year,
-                league_id_nullable="10",
-                season_type_all_star="Regular Season",
-                distance_range="By Zone",
-                per_mode_detailed="Per40",
-            ).get_dict()["resultSets"]
+            return nba_season_tables.read(self.league, self.season, day)
         except NBAStatsError:
-            playerBios = {
-                "PLAYER_NAME": [],
-                "PLAYER_ID": [],
-                "PLAYER_HEIGHT_INCHES": [],
-                "PLAYER_WEIGHT": [],
-                "TEAM_ABBREVIATION": [],
-            }
-            shotData = {"rowSet": []}
-        return playerBios, shotData
+            return pd.DataFrame(), pd.DataFrame()
 
-    def _build_wnba_player_profiles(self, player_df, playerBios, shotData) -> pd.DataFrame:
+    def _build_wnba_player_profiles(self, player_df, bios, shots) -> pd.DataFrame:
         """Merge bios + shot-zone shares into per-team player profiles in self.players.
 
         Returns the player frame augmented with profile columns (or unchanged when
-        the bios endpoint returned nothing).
+        the bios table holds nobody).
         """
-        playerBios = pd.DataFrame(playerBios)
-        if not playerBios.empty:
-            playerBios.PLAYER_NAME = playerBios.PLAYER_NAME.apply(remove_accents)
-            shotMap = []
-            for row in shotData["rowSet"]:
-                fga = np.nansum(np.array(row[7:-6:3], dtype=float))
-                if fga > 0:
-                    record = {
-                        "PLAYER_NAME": remove_accents(row[1]),
-                        "TEAM_ABBREVIATION": _WNBA_TEAM_ABBR_MAP.get(row[3], row[3]),
-                        "RA_PCT": (row[7] if row[7] else 0) / fga,
-                        "ITP_PCT": (row[10] if row[10] else 0) / fga,
-                        "MR_PCT": (row[13] if row[13] else 0) / fga,
-                        "C3_PCT": (row[28] if row[28] else 0) / fga,
-                        "B3_PCT": (row[22] if row[22] else 0) / fga,
-                    }
-                    shotMap.append(record)
+        if bios.empty:
+            return player_df
+        bios = bios.assign(PLAYER_NAME=bios.PLAYER_NAME.map(remove_accents))
+        player_df = player_df.merge(bios, on="PLAYER_ID", suffixes=(None, "_y")).merge(
+            _shot_zone_shares(shots),
+            on=["PLAYER_NAME", "TEAM_ABBREVIATION"],
+            suffixes=(None, "_y"),
+        )
+        player_df.PLAYER_WEIGHT = player_df.PLAYER_WEIGHT.astype(float)
+        player_df.POS = player_df.POS.str[0]
+        player_df.index = player_df.PLAYER_NAME
+        player_df["PLAYER_BMI"] = (
+            player_df["PLAYER_WEIGHT"]
+            / player_df["PLAYER_HEIGHT_INCHES"]
+            / player_df["PLAYER_HEIGHT_INCHES"]
+        )
+        wnba_numeric_cols = ["AGE", "PLAYER_HEIGHT_INCHES", "PLAYER_BMI", *_DATED_COMP_FIELDS]
+        player_dict = player_df.groupby("TEAM_ABBREVIATION")[["POS", *wnba_numeric_cols]].apply(
+            lambda x: x
+        )
+        player_dict[wnba_numeric_cols] = player_dict[wnba_numeric_cols].replace(
+            [np.nan, np.inf, -np.inf], 0
+        )
 
-            player_df = player_df.merge(playerBios, on="PLAYER_ID", suffixes=(None, "_y")).merge(
-                pd.DataFrame(shotMap),
-                on=["PLAYER_NAME", "TEAM_ABBREVIATION"],
-                suffixes=(None, "_y"),
-            )
-            player_df.PLAYER_WEIGHT = player_df.PLAYER_WEIGHT.astype(float)
-            player_df.POS = player_df.POS.str[0]
-            player_df.index = player_df.PLAYER_NAME
-            player_df["PLAYER_BMI"] = (
-                player_df["PLAYER_WEIGHT"]
-                / player_df["PLAYER_HEIGHT_INCHES"]
-                / player_df["PLAYER_HEIGHT_INCHES"]
-            )
-            wnba_numeric_cols = [
-                "AGE",
-                "PLAYER_HEIGHT_INCHES",
-                "PLAYER_BMI",
-                "USG_PCT",
-                "TS_PCT",
-                "RA_PCT",
-                "ITP_PCT",
-                "MR_PCT",
-                "C3_PCT",
-                "B3_PCT",
-            ]
-            player_dict = player_df.groupby("TEAM_ABBREVIATION")[["POS", *wnba_numeric_cols]].apply(
-                lambda x: x
-            )
-            player_dict[wnba_numeric_cols] = player_dict[wnba_numeric_cols].replace(
-                [np.nan, np.inf, -np.inf], 0
-            )
-
-            player_dict = {
-                level: player_dict.xs(level).T.to_dict() for level in player_dict.index.levels[0]
-            }
-            self._merge_season_roster(self.season_start.year, player_dict)
+        player_dict = {
+            level: player_dict.xs(level).T.to_dict() for level in player_dict.index.levels[0]
+        }
+        self._merge_season_roster(self.season_start.year, player_dict)
         return player_df
 
     def _fetch_wnba_logs(self, latest_date, today):
@@ -361,15 +336,15 @@ class StatsWNBA(StatsNBA):
         stat_df["FTR"] = (stat_df["FTM"] / stat_df["FGA"]).where(stat_df["FGA"] > 0, 0)
         stat_df["FG3_RATIO"] = (stat_df["FG3A"] / stat_df["FGA"]).where(stat_df["FGA"] > 0, 0)
         stat_df["BLK_PCT"] = (stat_df["BLK"] / stat_df["BLKA"]).where(stat_df["BLKA"] > 0, 0)
-        stat_df["FGA_40"] = stat_df["FGA"] / stat_df["MIN"] * 40
-        stat_df["FG3A_40"] = stat_df["FG3A"] / stat_df["MIN"] * 40
-        stat_df["REB_40"] = stat_df["REB"] / stat_df["MIN"] * 40
-        stat_df["OREB_40"] = stat_df["OREB"] / stat_df["MIN"] * 40
-        stat_df["DREB_40"] = stat_df["DREB"] / stat_df["MIN"] * 40
-        stat_df["AST_40"] = stat_df["AST"] / stat_df["MIN"] * 40
-        stat_df["TOV_40"] = stat_df["TOV"] / stat_df["MIN"] * 40
-        stat_df["BLKA_40"] = stat_df["BLKA"] / stat_df["MIN"] * 40
-        stat_df["STL_40"] = stat_df["STL"] / stat_df["MIN"] * 40
+        stat_df["FGA_40"] = stat_df["FGA"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["FG3A_40"] = stat_df["FG3A"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["REB_40"] = stat_df["REB"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["OREB_40"] = stat_df["OREB"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["DREB_40"] = stat_df["DREB"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["AST_40"] = stat_df["AST"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["TOV_40"] = stat_df["TOV"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["BLKA_40"] = stat_df["BLKA"] / stat_df["MIN"] * _REGULATION_MINUTES
+        stat_df["STL_40"] = stat_df["STL"] / stat_df["MIN"] * _REGULATION_MINUTES
         stat_df.TEAM_ABBREVIATION = _remap_abbr(stat_df.TEAM_ABBREVIATION)
         stat_df.OPP = _remap_abbr(stat_df.OPP)
 
@@ -412,9 +387,6 @@ class StatsWNBA(StatsNBA):
         team_df["GAME_DATE"] = pd.to_datetime(team_df["GAME_DATE"]).astype(str)
         return team_df
 
-    def _comp_season_pair(self) -> tuple[int, int]:
-        return self.season_start.year - 1, self.season_start.year
-
     def _current_season_key(self, target_game_date: date) -> int:
         """WNBA override: integer-year season keys.
 
@@ -432,3 +404,19 @@ class StatsWNBA(StatsNBA):
 
     def _join_fp_team_features(self, date):
         return None, None
+
+    # WNBA's absences are unscreened, so the hook falls back to the base no-op instead of
+    # inheriting StatsNBA's absence columns.
+    def _availability_context(self, stats, date, teams, opponents):
+        pass
+
+    def _dated_comp_fields(self, bios: pd.DataFrame, shots: pd.DataFrame) -> pd.DataFrame:
+        """``_DATED_COMP_FIELDS`` from a day's bio and shot tables, by accent-free player name.
+
+        A player the bios list without an attempt reads zero shares.
+        """
+        bios = bios.assign(PLAYER_NAME=bios.PLAYER_NAME.map(remove_accents))
+        tables = bios.merge(
+            _shot_zone_shares(shots), on="PLAYER_NAME", suffixes=(None, "_y"), how="outer"
+        ).drop_duplicates("PLAYER_NAME")
+        return tables.set_index("PLAYER_NAME")[list(_DATED_COMP_FIELDS)].fillna(0)

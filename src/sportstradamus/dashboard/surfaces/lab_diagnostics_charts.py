@@ -49,7 +49,6 @@ def sharpness_histogram(sharp_subset: pd.DataFrame, prob_col: str) -> go.Figure:
         facet_col_wrap=4,
         nbins=20,
         labels={prob_col: "Win Prob"},
-        title="Distribution of predicted probabilities per market",
     )
     fig.update_layout(height=600)
     return fig
@@ -67,6 +66,10 @@ def ev_divergence_bar(div_stats: pd.DataFrame) -> go.Figure:
     fig.add_hline(y=0.5, line_dash="dash", line_color="gray")
     fig.update_layout(height=400)
     return fig
+
+
+# Where the reliability axis opens; a bin that hit less often than this opens it lower.
+_ACTUAL_AXIS_MIN = 0.40
 
 
 def reliability_diagram(cal_stats: pd.DataFrame) -> go.Figure:
@@ -103,7 +106,10 @@ def reliability_diagram(cal_stats: pd.DataFrame) -> go.Figure:
         )
     )
     fig.update_layout(
-        yaxis={"title": "Actual Hit Rate", "range": [0.4, 1.0]},
+        yaxis={
+            "title": "Actual Hit Rate",
+            "range": [min(_ACTUAL_AXIS_MIN, cal_stats["Actual"].min()), 1.0],
+        },
         yaxis2={"title": "Count", "overlaying": "y", "side": "right"},
         xaxis_title="Predicted Probability",
         height=450,

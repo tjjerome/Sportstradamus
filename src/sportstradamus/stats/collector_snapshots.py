@@ -63,12 +63,11 @@ class DatedSnapshotStore:
         season_dir = pkg_resources.files(data) / f"{self.base_dir}/{season}"
         if not os.path.exists(season_dir):
             return []
-        dates: list[date] = []
-        for entry in Path(str(season_dir)).iterdir():
-            if _DATE_DIR_RE.match(entry.name):
-                dates.append(date.fromisoformat(entry.name))
-        dates.sort()
-        return dates
+        return sorted(
+            date.fromisoformat(entry.name)
+            for entry in Path(str(season_dir)).iterdir()
+            if _DATE_DIR_RE.match(entry.name)
+        )
 
     def available_tools(self, season: int, snap_date: date) -> list[str]:
         """Return the sorted tool stems (parquet basenames) in the ``(season, snap_date)`` snapshot."""
@@ -99,9 +98,10 @@ class DatedSnapshotStore:
         path = directory / f"{tool}.parquet"
         if not os.path.exists(path):
             return None
+        # pyarrow raises ArrowInvalid, a ValueError, on a file it cannot parse.
         try:
             return pd.read_parquet(path)
-        except Exception as exc:
+        except (OSError, ValueError) as exc:
             logger.warning(
                 "failed to read %s %s for season=%s date=%s: %s",
                 self.label,
@@ -111,17 +111,6 @@ class DatedSnapshotStore:
                 exc,
             )
             return None
-
-    def load_asof(self, season: int, game_date: date | datetime, tool: str) -> pd.DataFrame | None:
-        """Load ``tool`` from the latest snapshot strictly before ``game_date``.
-
-        ``None`` when no snapshot predates the game — the caller degrades to
-        gamelog-only features, so an absent backfill never leaks or crashes.
-        """
-        snap_date = self.latest_before(season, game_date)
-        if snap_date is None:
-            return None
-        return self.load_snapshot(season, snap_date, tool)
 
 
 def _asof_snapshot_frames(

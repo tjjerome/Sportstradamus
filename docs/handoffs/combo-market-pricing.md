@@ -9,7 +9,7 @@ quote of its own, and as the shape around the book's line where it has one
 (`3389372f`, `9b025fde`; both 2026-08-31). Lane B closed in `65ecfe87`
 (2026-09-01). Open: the dispersion-prior experiment (Lane B, "What would change
 the answer"). Opened 2026-08-30 alongside the stop-serve gate described below.
-Context spine: CLAUDE.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md),
+Context spine: AGENTS.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md),
 predecessor incident: the Sleeper discount-line poisoning repair (2026-08-29,
 devel `e1246576..55587e66`) whose fallback rewrite exposed this lane.
 
@@ -43,11 +43,11 @@ cell is ~6 pt overconfident like the MLB cells, not condemned. The cell itself:
 
 The MLB hitter cell currently has **no pickle** (culled), so before the gate it
 served 100% fallback → combo inversion. Since this lane's opening commit,
-`servable_fallback_quotes` (`prediction/book_quotes.py`) runs its combo second
+`servable_fallback_quotes` (`model/book_quotes.py`) runs its combo second
 pass — now the component sum — **only for `combo_props` markets**; fantasy
 markets get none, so the fallback path never prices them from their
 components. Pinned by
-`tests/golden/test_book_fallback_quotes.py::test_fantasy_market_never_serves_combo_fallback`.
+`tests/golden/test_book_quotes.py::test_fantasy_market_never_serves_combo_fallback`.
 
 ## Legacy mechanics (replaced 2026-08-31; the scalar mean is the training rung below the kernel)
 
@@ -60,7 +60,7 @@ derived market. It fed three consumers:
    the training matrix. The stop-serve commit left it ungated on purpose, a
    temporary train/serve divergence that Lane A closed: the kernel quote now
    outranks it (`7757cab3`), and the mean is the rung below.
-2. **Model-path Market EV** — `prediction/book_quotes.py`
+2. **Model-path Market EV** — `model/book_quotes.py`
    (`book_evs_for_players`): rebuilt 2026-08-30 on the same modal-cohort
    admission as the fallback path. A player with no real-book cohort (and no
    `combo_props` component sum) gets a NaN book leg: the blend runs model-only
@@ -69,7 +69,7 @@ derived market. It fed three consumers:
    path's market side, and serving runs no component sum on a fantasy market,
    so a served fantasy model's only market reference is still the platform's
    own payout.
-3. **Fallback serving** — `prediction/book_quotes.py` `servable_fallback_quotes`
+3. **Fallback serving** — `model/book_quotes.py` `servable_fallback_quotes`
    second pass (now the component sum, `combo_props` only; see above).
 
 Mechanics of the mean:
@@ -105,7 +105,7 @@ unders that hit 17%.
 each component's own marginal, inverted under the exact `get_odds`
 parameterization, with Bernoulli terms and a post hook for derived functionals
 (the MLB quality start, the hit-type split of a sampled `hits`).
-`Stats.combo_quote` calls it for every league's `combo_props` sums and
+`combo_quote` (`stats/combo_quote.py`) calls it for every league's `combo_props` sums and
 `_fantasy_combo_spec` specs, the NFL's per-position fantasy specs included, so
 the NFL `check_combo_markets` stub survives only as the dead lower rung.
 
@@ -128,8 +128,8 @@ above is what shipped):
    invert machinery from the fallback rewrite (now
    `helpers/training_quotes.quote_pricing_params`) applies per component.
 2. Combine into the weighted-sum distribution: PMF convolution for count
-   components, Monte-Carlo with a Gaussian copula (rho from
-   `corr_same_team.parquet` same-slot pairs) when families are mixed or
+   components, Monte-Carlo with a Gaussian copula (rho from the `same_player`
+   pairs of `corr_market_summary.parquet`) when families are mixed or
    weights non-integer — the general fantasy case.
 3. Emit `under_prob` at the offered combo line. Feed all three consumers the
    same object; retire the mean-only path.
@@ -164,6 +164,10 @@ not on any serving path; the lane's deliverable is this verdict.
 
 ### What was built
 
+Deleted 2026-12-01 with the closed-research scripts (the scorecard's `ComponentSum` family
+stays); `git log --diff-filter=D -- src/sportstradamus/training/component_sum.py` finds the
+commit to restore it from.
+
 * `training/component_cells.py` — which components, at what weight, decoded per row.
   Weights come from the tables serving already uses (`combo_props`, each league's
   `Stats._fantasy_combo_spec`), never a copy. Per-row predictives are read out of each
@@ -172,17 +176,12 @@ not on any serving path; the lane's deliverable is this verdict.
 * `training/component_sum.py` — `component_sum_frame(league, market, ...)`, which feeds
   those components to the *same* `helpers/combined_markets.combo_sum_quote` kernel Lane A
   uses and returns a row-aligned `(candidate, baseline)` pair for the ship scorecard.
-* `training/scorecard.py` — a `ComponentSum` family that grades a distribution-free
+* `training/predictive.py` — a `ComponentSum` family that grades a distribution-free
   predictive from six persisted endpoints (`SUM_CDF`, `SUM_PMF`, `SUM_Q10/Q25/Q75/Q90`).
   Without it Gate 4 — the only gate that sees dispersion, and the whole point of a
   component sum — silently fell back to a point-IQR estimator.
 * `scripts/backtest_component_sum.py` — the sweep driver.
 
-Reproduce:
-
-    poetry run python -m sportstradamus.scripts.backtest_component_sum --rho both
-    poetry run python -m sportstradamus.scripts.backtest_component_sum \
-        --rho book --mixture-weight 0.5
 
 ### The arms
 
@@ -303,6 +302,5 @@ test it on.
 3. ~~Lane B behind the scorecard A/B~~ **done, NO-GO** — graded on all 16
    reachable cells, none supersedes; see the Lane B section above.
 
-Usual gates apply throughout (`ruff`, golden, `-m integration -n0`,
-refactoring-specialist before push). No serving behavior changes without the
+Usual gates apply throughout (`scripts/check.sh --full`, `/tidy` before push). No serving behavior changes without the
 backtest/scorecard evidence attached.

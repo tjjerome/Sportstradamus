@@ -1,16 +1,20 @@
-"""Contracts for the read-only training-matrix integrity auditor."""
+"""Contracts for the training matrix's integrity: the read-only auditor and the load guard.
+
+The matrix stage must refuse a matrix whose odds-provenance block is half populated.
+Cached rows predating the block concat against fresh rows carrying it, and ``pd.concat``
+back-fills history with NaN. The guard has to fire before the stage persists, or the bad
+matrix lands on disk and every later run on that cell raises too.
+"""
 
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from click.testing import CliRunner
 
 from sportstradamus.helpers.training_quotes import PROVENANCE_COLUMNS
-from sportstradamus.training.matrix_audit import (
-    audit_matrix,
-    incomplete_provenance_rows,
-    main,
-)
+from sportstradamus.training.matrix_audit import audit_matrix, main
+from tests.golden.test_matrix_rebuild_lineage import StubStats, prepare_matrix
 
 
 def _write_matrix(path: Path, **overrides) -> None:
@@ -96,7 +100,7 @@ def _write_pickem_matrix(path: Path, *, archived: bool) -> None:
     )
 
 
-def test_auditor_accepts_a_pickem_row_as_an_archived_line_but_not_book_evidence(tmp_path):
+def test_auditor_accepts_a_pickem_row_only_as_an_archived_line(tmp_path):
     path = tmp_path / "NFL_fantasy-points-underdog.parquet"
     _write_pickem_matrix(path, archived=True)
 
@@ -107,27 +111,8 @@ def test_auditor_accepts_a_pickem_row_as_an_archived_line_but_not_book_evidence(
     assert report["quote_counts"]["archive_coverage"] == 1.0
     assert report["quote_classification"] == "partial"
 
-
-def test_auditor_flags_a_pickem_row_not_marked_archived(tmp_path):
-    path = tmp_path / "NFL_fantasy-points-underdog.parquet"
     _write_pickem_matrix(path, archived=False)
-
-    report = audit_matrix(path)
-
-    assert report["violations"] == ["Archived disagrees with explicit authenticity"]
-
-
-def test_incomplete_provenance_counts_only_the_half_populated_block(tmp_path):
-    path = tmp_path / "NBA_PTS.parquet"
-    _write_matrix(path)
-    populated = pd.read_parquet(path)
-
-    assert incomplete_provenance_rows(populated) == 0
-    assert incomplete_provenance_rows(populated.drop(columns=list(PROVENANCE_COLUMNS))) == 0
-
-    half = populated.copy()
-    half.loc[0, "QuoteAuthenticity"] = None
-    assert incomplete_provenance_rows(half) == 1
+    assert audit_matrix(path)["violations"] == ["Archived disagrees with explicit authenticity"]
 
 
 def test_auditor_flags_a_half_populated_provenance_block(tmp_path):
@@ -157,3 +142,59 @@ def test_auditor_rejects_non_goalies_in_goalie_matrix(tmp_path):
 
     assert report["invalid_nhl_position_rows"] == 1
     assert "ineligible NHL market position" in report["violations"]
+
+
+def _matrix(**overrides) -> pd.DataFrame:
+    columns = {
+        "Player": ["A", "B"],
+        "Date": ["2025-01-01", "2025-01-02"],
+        "Result": [1.0, 2.0],
+        "Line": [1.5, 1.5],
+        "Odds": [0.45, 0.55],
+        "EV": [1.4, 1.6],
+        "Archived": [True, False],
+        "Odds_synthetic": [False, True],
+        "QuoteSource": ["book_direct", "neutral_fallback"],
+        "QuoteAuthenticity": ["authentic", "synthetic"],
+        "QuoteSyntheticReason": [None, "no_usable_book_probability"],
+        "QuoteObservedAt": ["2024-12-31T12:00:00", None],
+        "QuoteBookCount": [2, 0],
+    }
+    columns.update(overrides)
+    return pd.DataFrame(columns)
+
+
+def _load(frame: pd.DataFrame, tmp_path):
+    return prepare_matrix(
+        StubStats(frame),
+        "MLB_runs-allowed",
+        "MLB",
+        "runs allowed",
+        force=True,
+        full_rebuild=True,
+        matrix_output=tmp_path,
+    )
+
+
+def test_half_populated_provenance_block_is_refused(tmp_path):
+    half = _matrix()
+    half.loc[0, ["QuoteSource", "QuoteAuthenticity", "QuoteBookCount"]] = None
+
+    with pytest.raises(ValueError) as excinfo:
+        _load(half, tmp_path)
+
+    message = str(excinfo.value)
+    assert "MLB runs allowed" in message
+    assert "1 of 2 rows" in message
+    # The remedy must be runnable as printed: the repair is a module, not a console script.
+    assert "python -m sportstradamus.scripts.inject_backfilled_odds" in message
+    assert not (tmp_path / "MLB_runs-allowed.parquet").exists()
+
+
+def test_fully_populated_and_legacy_matrices_both_load(tmp_path):
+    populated, _, _ = _load(_matrix(), tmp_path)
+    assert len(populated) == 2
+
+    legacy = _matrix().drop(columns=list(PROVENANCE_COLUMNS))
+    loaded, _, _ = _load(legacy, tmp_path)
+    assert len(loaded) == 2

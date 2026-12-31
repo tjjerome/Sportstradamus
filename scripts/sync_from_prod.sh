@@ -2,7 +2,7 @@
 # Pull production's odds archive, runtime outputs, simulated-bettor ledger and
 # player/team collector snapshots down to this dev machine and fold them in
 # losslessly. Run from
-# the dev box whenever you want to sync up:
+# the dev box whenever you want to sync up (`meditate --sync` runs it first):
 #
 #   scripts/sync_from_prod.sh             # full sync
 #   scripts/sync_from_prod.sh --dry-run   # print the commands without running them
@@ -23,20 +23,25 @@
 # with no script change needed. Every ssh/rsync uses a connect timeout so a
 # powered-off prod fails fast instead of hanging.
 #
-# Environment (optional overrides):
-#   PROD_SSH             ssh target for prod  (default: sportstradamus@192.168.1.84)
-#   PROD_DIR             prod project root    (default: /home/sportstradamus/Sportstradamus)
+# Environment. The repo is public, so where prod is lives in the gitignored .prod.env at the
+# project root (docs/OPERATIONS.md), which the script reads:
+#   PROD_SSH             ssh target for prod, user@host  (required)
+#   PROD_DIR             prod project root               (required)
+# Optional overrides:
 #   SSH_CONNECT_TIMEOUT  seconds before giving up if prod is off (default: 15)
 #   RSYNC_TIMEOUT        per-transfer I/O timeout in seconds      (default: 120)
 set -euo pipefail
 
-PROD_SSH="${PROD_SSH:-sportstradamus@192.168.1.84}"
-PROD_DIR="${PROD_DIR:-/home/sportstradamus/Sportstradamus}"
 SSH_CONNECT_TIMEOUT="${SSH_CONNECT_TIMEOUT:-15}"
 RSYNC_TIMEOUT="${RSYNC_TIMEOUT:-120}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 LOCAL_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+# shellcheck source=/dev/null
+[[ -r "$LOCAL_DIR/.prod.env" ]] && source "$LOCAL_DIR/.prod.env"
+: "${PROD_SSH:?not set: put PROD_SSH and PROD_DIR in $LOCAL_DIR/.prod.env}"
+: "${PROD_DIR:?not set: put PROD_SSH and PROD_DIR in $LOCAL_DIR/.prod.env}"
 
 DRY_RUN=0
 case "${1:-}" in
@@ -49,6 +54,8 @@ case "${1:-}" in
 esac
 
 ARCHIVE_LOCK="/tmp/sportstradamus-archive.lock"
+# Archive backups kept after a sync: a few weeks to roll back to, ~7.5 GB of disk.
+KEEP_BACKUPS=3
 SNAPSHOT="/tmp/sportstradamus_prod_snapshot.duckdb"
 # Data dirs pulled additively (update mode, never delete; see header).
 PULL_RELS=(
@@ -57,6 +64,9 @@ PULL_RELS=(
     "src/sportstradamus/data/team_data"
     "data/ledger"
 )
+# Left on prod: the stored simulated games (docs/simulation.md). Each box simulates its own,
+# a week of them is hundreds of MB, and this pull never deletes what prod has pruned.
+PULL_EXCLUDES=(--exclude='/sim_draws/')
 SSH_OPTS=(-o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o BatchMode=yes)
 RSYNC_SSH="ssh -o ConnectTimeout=$SSH_CONNECT_TIMEOUT -o BatchMode=yes"
 
@@ -106,9 +116,18 @@ run rsync -a --partial --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
 #    prod, so this pull is its one copy off the box.
 for rel in "${PULL_RELS[@]}"; do
     run mkdir -p "$LOCAL_DIR/$rel"
-    run rsync -au --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
+    run rsync -au "${PULL_EXCLUDES[@]}" --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
         "$PROD_SSH:$PROD_DIR/$rel/" "$LOCAL_DIR/$rel/"
 done
+
+# Meditate also reads the histories that reflect and prophecize extend. Leave fitted
+# tables and tracked configs alone. A newer local backfill wins under -u.
+league_dir=src/sportstradamus/data/leagues
+run mkdir -p "$LOCAL_DIR/$league_dir"
+run rsync -au --prune-empty-dirs --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
+    --include='*/' --include='season_tables/***' --include='players.json' \
+    --exclude='corr_*' --include='*.parquet' --exclude='*' \
+    "$PROD_SSH:$PROD_DIR/$league_dir/" "$LOCAL_DIR/$league_dir/"
 
 # 5. Fold prod's rows into dev's archive losslessly. Run from the repo root so
 #    merge-archives' default relative target resolves to dev's archive. Module
@@ -126,5 +145,16 @@ run poetry run python -m sportstradamus.scripts.fold_modifier_overrides --prune
 # shellcheck disable=SC2029
 run ssh "${SSH_OPTS[@]}" "$PROD_SSH" "rm -f '$SNAPSHOT'"
 run rm -f "$SNAPSHOT"
+
+# 7. merge-archives backs dev's archive up on every sync, about 2.5 GB a copy: keep the
+#    newest KEEP_BACKUPS and delete the rest.
+#    The stamps are fixed-width epoch seconds, so the glob's order is oldest first.
+shopt -s nullglob
+backups=("$LOCAL_DIR"/archive/archive.duckdb.bak-*)
+if ((${#backups[@]} > KEEP_BACKUPS)); then
+    for old in "${backups[@]:0:${#backups[@]}-KEEP_BACKUPS}"; do
+        run rm -f "$old"
+    done
+fi
 
 echo ">> sync complete."

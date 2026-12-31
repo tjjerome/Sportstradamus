@@ -1,6 +1,6 @@
 # Lane brief — NFL back to 15+ shipped cells, yards family and targets mandatory
 
-**Read first:** CLAUDE.md, [CONTRIBUTING.md](../../CONTRIBUTING.md),
+**Read first:** AGENTS.md, [CONTRIBUTING.md](../../CONTRIBUTING.md),
 [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [model_improvement_track.md](model_improvement_track.md)
 §6–§8 and the §10 ledger, [docs/ship_gate.md](../ship_gate.md), and
 [docs/fantasypoints_expansion.md](../fantasypoints_expansion.md). This brief is self-contained but
@@ -164,13 +164,16 @@ corners; `-j` parallelizes cells, never corners). A corner that outruns the per-
 **`--confirm`** turns a board into shipped cells. Two lanes, decided by the cell's current
 `shipped` value:
 
-- *Fresh lane* (`shipped: "withheld"`): nominees walk in slack order; each is persisted to
-  `stat_meta.json`, retrained with **full HPO**, and read back from `model_stats.parquet`.
-  A clean 6/6 ships the cell (`shipped: "devel"`); a failure auto-reverts stat_meta and pickle.
+- *Fresh lane* (`shipped: "withheld"`): every nominee trains with **full HPO** in a sandbox and
+  is scored blind on the cross-fit validation half; the blind 6/6 passer with the most slack is
+  persisted to `stat_meta.json`, refit from its sandbox pickle (`--params-from`), and read back
+  from `model_stats.parquet` once. A clean 6/6 ships the cell (`shipped: "devel"`); a failure
+  auto-reverts stat_meta and pickle and ends the cell's walk.
   Nominee policy: only positive-slack corners nominate; 7/7 shipped at ≥ +0.07 slack, 0/5 at
   ≤ +0.05 on the first campaign (memory `confirm_board_confident_nominee_policy`).
 - *Live lane* (`shipped: "devel"`, needs `--include-shipped`): supersession test against the
-  incumbent — S1 (candidate passes all six) **and** S2 (paired Brier CI excludes 0 in the
+  incumbent, first blind against the incumbent recipe's own sandbox run to pick the nominee, then
+  once on the test half for that nominee's refit — S1 (candidate passes all six) **and** S2 (paired Brier CI excludes 0 in the
   candidate's favour) **and** S3 (paired Sharpe z above the bar). Against an incumbent that
   itself fails the gates this is nearly unpassable on purpose: S2/S3 measure "better than", not
   "good enough". The one waiver is `--min-model-weight T`: a candidate at or above `T` may
@@ -179,13 +182,14 @@ corners; `-j` parallelizes cells, never corners). A corner that outruns the per-
 
 `--min-model-weight T` also binds the fresh lane, and this lane runs every walk at 0.2 (section 6,
 decision 5): a board corner whose fitted weight is below `T` never nominates (when none is left
-the seeds and the incumbent still walk), and a confirmed retrain that lands below it reverts even
-at 6/6. A book-less cell, at the 1.0 fallback, is unaffected.
+the seeds and the incumbent still walk), a nominee whose blind run lands below it never ranks as
+a pass, and a canonical refit that lands below it reverts even at 6/6. A book-less cell, at the 1.0 fallback, is unaffected.
 
 Consequence for this lane: **a served cell that fails the gates is best recovered through the
 fresh lane**, which means flipping it to `shipped: "withheld"` first. That is a `stat_meta`
-edit and therefore the owner's (section 6, decision 1). It also darkens the cell on the next
-`meditate` until it ships again — which is what serve-iff-ship says should happen anyway.
+edit and therefore the owner's (section 6, decision 1). From the next board the cell's quoted
+offers serve the book consensus and its unquoted props leave the board, until it ships again —
+which is what serve-iff-ship says should happen anyway.
 
 **Automatic g4 rescue.** When a nominee fails ship on Gate 4 alone and sits within 0.010 of its
 cap (`_G4_RETRY_MAX_EXCESS`), the walk pins `hpo_selection: "calibrated"` and reruns the
@@ -305,7 +309,7 @@ weight on both cells (honest-receipts decision 70), on a sample thin enough to m
 retrain.
 
 1. The deep evidence is two seasons of Odds API history, and it exists: a one-date probe of the 2024
-   opener returned both markets with real cross-book spread. The `odds-backfill` job buys it from
+   opener returned both markets with real cross-book spread. `reflect`'s `odds backfill` stage buys it from
    each credit cycle's leftover, newest date first (section 6, decision 3). It is honest evidence,
    not a pass ticket: it can hold either cell withheld.
 2. The job writes prod's archive. Before a retrain that should see the new quotes, pull prod's
@@ -350,7 +354,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    2026-09-27 06:09 CDT; receiving yards back to `devel` in `34fbdcb4` after the floor-20k
    retrain), which put the remaining eight on the fresh lane: `ship sweep --league NFL --confirm`
    auto-ships a withheld cell on a clean 6/6. Serving never reads a withheld cell's model: its offers
-   serve the book consensus whether or not its pickle is on disk (`prediction/scoring.py::match_offers`;
+   serve the book consensus whether or not its pickle is on disk (`model/serve.py::match_offers`;
    until 2026-10-23 a pickle on disk blanked the market); a dev
    `meditate` prunes a withheld cell's pickle and `sync_to_prod.sh` mirrors `models/` with
    `--delete`.
@@ -364,7 +368,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    targets projection while the withheld cell's own offers serve the book consensus. The kept
    pickle is not retrained either: a withheld denominator ages until the cell ships or a
    `--bypass-withholding` run refreshes it.
-2. **Trim floor — decided 2026-09-27.** `pipeline._MATRIX_TRIM_FLOOR` is 20,000 (`0a22c0a9`;
+2. **Trim floor — decided 2026-09-27.** `matrix._MATRIX_TRIM_FLOOR` is 20,000 (`0a22c0a9`;
    was a literal 15,000). The floor is the row count below which `trim_matrix` never balances,
    so at 20,000 the six WR/RB/TE cells the old floor was cutting gained 2.4–5.8k rows: targets
    14,548 → 18,915 (now below the floor, unbalanced), yards 14,546 → 19,863, receiving yards
@@ -385,7 +389,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    rows only; re-trimming the current caches with nothing new returns them unchanged (fantasy
    prizepicks was −859 a pass, receptions −273, NBA PTS −17; tds still gives back 60 rows to the
    floor-bounded balancing above 20,000, by design). Golden pin
-   `tests/golden/test_trim_matrix.py`. The rows already lost return only with a rebuild;
+   `tests/golden/test_training_matrix.py`. The rows already lost return only with a rebuild;
    none was run.
 3. **Combo quote history — a monthly job buys it from each credit cycle's leftover.** Owner's call
    of 2026-10-09. The hole is the same on dev and on prod: sportsbook quotes for the two combos
@@ -395,7 +399,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    spread. Filling 2024-09-05 to 2026-10-04 — the 2024 and 2025 seasons and the first four weeks
    of 2026 — is about 140 game dates and about 12,700 credits (one events call plus 20 a game).
 
-   The `odds-backfill` cron job (schedule, flags and couplings:
+   `reflect`'s `odds backfill` stage (schedule, pull and couplings:
    [docs/OPERATIONS.md](../OPERATIONS.md)) runs `backfill_historical_odds` on prod, newest date
    first and in leftover-only mode. It pays with `odds_api_plus` because the default
    `odds_api_max` key answers HTTP 401, seeds its dates from other markets because the combos
@@ -472,7 +476,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    one, while no NBA matrix holds a `pickem` row. The WNBA's rebuild follows honest-receipts
    asks 7 and 14.
 10. **A pick'em composite hides its component sum at serve — recorded, no change proposed here.**
-    `prediction/book_quotes.py` anchors a combo's component sum on the composite's own direct
+    `model/book_quotes.py` anchors a combo's component sum on the composite's own direct
     quote whenever one exists, a pick'em-only one included, and the anchored quote then fails
     `_has_serving_support`. So once a platform's row for the composite is archived, the player
     has no book leg although the sum was admitted. It predates this lane, costs nothing while a
@@ -497,9 +501,8 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
   (`fetch fp run --season YYYY --week N --only team_proe_report`), then
   `fetch fp run --season YYYY --week N --refetch` (memory `fp_column_map_applies_at_fetch_time`).
   Never sync a partial week.
-- Any `.py` touched: `refactoring-specialist` on every touched file, then the single gate run
-  `poetry run ruff check src/sportstradamus/`, `poetry run pytest tests/golden/`,
-  `poetry run pytest -m integration -n0`.
+- Any `.py` touched: `/tidy` on the Python diff, then the single gate run
+  `scripts/check.sh --full`.
 - Distribution-family or dispersion-mechanism changes and §8.2 levers: `research-analyst`
   brief first. Genuinely new families (skew-t, SHASH revisit, comp-PMF ladder) are dead prior
   art until a brief says otherwise (memory `research_verdicts_ledger`).
@@ -647,7 +650,7 @@ star under-read and the WNBA lean fit the same mechanism (inferred, untested).
 `_balance_over_under` (every line of it read the outcome: the `MeanYr`-weighted over/under rate
 and the push drop; with the trimmed rows back, targets and yards pass the 20,000-row floor and
 their unquoted over-rates, targets 0.528 against 0.437, would have made it delete star Over
-games); the line clip and the line balancing stay. Pinned by `tests/golden/test_trim_matrix.py`.
+games); the line clip and the line balancing stay. Pinned by `tests/golden/test_training_matrix.py`.
 The code change alone changes nothing: the trimmed rows were gone from the cached matrices, so each
 in-season league was cold-rebuilt from its game logs and the odds archive and retrained once, on
 2026-10-18 (NFL, NBA, NHL; recipes, timings and row counts in

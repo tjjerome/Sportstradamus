@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500&family=IBM+Plex+Mono:wght@500&family=Spectral:wght@400;600&display=swap"
       rel="stylesheet"
     />
     <script src="https://cdn.plot.ly/plotly-2.27.0.min.js" charset="utf-8"></script>
@@ -15,7 +15,6 @@
       /* Token values mirror DESIGN.md §2 — the iframe can't read .streamlit/config.toml,
          so the surface/border/text/gold/primary hexes are restated here verbatim. */
       :root {
-        --bg: #0e1117;
         --surface: #1a1d24;
         --border: #2a2e37;
         --text: #e6e9ef;
@@ -29,7 +28,7 @@
         margin: 0;
         padding: 0;
         background: transparent;
-        font-family: "IBM Plex Sans", system-ui, sans-serif;
+        font-family: "Spectral", serif;
         color: var(--text);
         overflow: visible;
       }
@@ -61,6 +60,19 @@
       #chart {
         position: relative;
         width: 100%;
+      }
+      /* The stage clips at its own edge, so the keyboard's focus ring is drawn inside it. */
+      #chart:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: -2px;
+      }
+      /* What the keyboard's star says to a screen reader; its card shows the same to the eye. */
+      #said {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
       }
       /* A wider glide starts each star where the old figure drew it, which a figure that shrinks
          leaves outside its new plot, so plotly's clips give way to the stage's (main.js). */
@@ -124,8 +136,15 @@
         font-size: 12px;
         margin-bottom: 8px;
       }
-      .cst-kelly {
+      /* The leg's line and its ladder note: a numeral is never set in the body face (DESIGN.md §2). */
+      .cst-num {
+        font-family: "IBM Plex Mono", monospace;
+      }
+      .cst-ev {
         color: var(--gold);
+      }
+      .cst-model {
+        color: var(--gray);
       }
       /* The last-five fallback: a leg the gamelog can't answer for. */
       .cst-scar {
@@ -157,6 +176,7 @@
         padding: 6px 8px;
         margin-bottom: 8px;
         color: var(--gray);
+        font-family: "IBM Plex Mono", monospace;
         font-size: 11px;
       }
       .cst-spark svg {
@@ -206,10 +226,16 @@
       <div id="layers">
         <div id="lower"></div>
         <svg id="edges"><g class="lens"></g><g class="base"></g></svg>
-        <div id="chart"></div>
+        <div
+          id="chart"
+          tabindex="0"
+          role="application"
+          aria-label="Star map of the game's legs. Arrow keys walk the stars, Enter adds or removes a leg, Tab reaches its card, Escape closes it."
+        ></div>
       </div>
     </div>
     <div id="card" class="cst-card cst-hidden" aria-hidden="true"></div>
+    <div id="said" role="status"></div>
     <script src="./main.js"></script>
   </body>
 </html>

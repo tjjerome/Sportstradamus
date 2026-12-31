@@ -1,10 +1,9 @@
 """Book/model probability pooling for the group-conditional engine.
 
-Two pool families sit behind ``pool_weight``. ``fixed_0.8`` is the two-part
-variant's auditable 80/20 policy prior, applied only to explicitly authentic
-quotes and otherwise leaving the model probability untouched. ``fit`` is the
-affine strategy's Brier-optimal convex pool, delegated verbatim to the shared
-probability-pool helper.
+Two pool families. The two-part variant uses an auditable fixed 80/20 policy
+prior, applied only to explicitly authentic quotes and otherwise leaving the
+model probability untouched. The affine strategy fits a Brier-optimal convex
+pool, delegated verbatim to the shared probability-pool helper.
 """
 
 from __future__ import annotations

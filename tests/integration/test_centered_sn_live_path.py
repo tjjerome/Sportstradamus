@@ -27,12 +27,9 @@ from sportstradamus import data
 from sportstradamus.helpers.distributions import get_odds
 from sportstradamus.skew_normal_centered import CenteredSkewNormal
 from sportstradamus.stats import StatsWNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    fit_lss_model,
-    predict_lss_params,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.lss_fit import fit_lss_model, predict_lss_params
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
 
 _GATE_N_ROWS = 4000
 
@@ -46,7 +43,7 @@ def _load_pa_splits():
     M = M.sort_values(["Date"]).head(_GATE_N_ROWS).reset_index(drop=True)
 
     cols = StatsWNBA().get_stat_columns("PA")
-    # reindex (not M[cols]) matches production _step_build_splits: a feature_filter
+    # reindex (not M[cols]) matches production step_build_splits: a feature_filter
     # addition not yet regenerated into the cached parquet fills NaN, not KeyError.
     X = M.reindex(columns=cols).copy()
     for c in ("Home", "Player position"):

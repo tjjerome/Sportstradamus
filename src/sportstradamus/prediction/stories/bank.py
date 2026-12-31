@@ -1,36 +1,42 @@
-"""Phrase-bank lookups for prophecy prose: JSON-backed cells plus the fallback chain.
+"""Story-text word tables: the JSON under ``data/config/`` and the lookups every reader shares.
 
-Template strings live in ``data/config/`` JSON — a phrase bank is data, not
-code. ``voice_bank.json`` holds thesis cells nested ``voice → archetype →
-shape → direction → category → [variants]``; voices are ``basketball`` (NBA
-and WNBA), ``football``, ``hockey``, ``baseball``, and the league-neutral
-``shared`` safety net every chain ends on. Direction keys are *narrative*
-(thrive/fade), not bet-literal: "Over" cells describe a thriving subject even
-when a negative-market leg's actual bet is Under, so templates outside the
-``mistakes`` category must carry mood, never literal bet-side words.
-``why_bank.json`` holds the per-offer case clauses and story-dek clauses
-(``{clause: {branch: [variants]}}`` plus the pronoun map). ``stat_words.json``
-holds the stat-family words a Mixed headline's engine-supplied effect clauses
-are built from. This module is the only reader and stays pure stdlib so the
-dashboard can import it live.
+Words are data, not code. ``stat_words.json`` holds, per league and market, the stat's noun
+and the verb phrases a headline says a player's Over and Under with; ``why_bank.json`` holds
+the headline's sentence frames, the per-offer case clauses and the story-dek clauses
+(``{clause: {branch: [variants]}}``), the script phrases, pronouns and count words. This
+module is the only reader and stays pure stdlib so the dashboard can import it live.
 """
 
 import functools
+import hashlib
 import importlib.resources as pkg_resources
 import json
 
 from sportstradamus import data
 
+# Nicknames that run to two words; every other team's is the last word of its name.
+_TWO_WORD_NICKNAMES = frozenset(
+    {
+        "trail blazers",
+        "red sox",
+        "white sox",
+        "blue jays",
+        "maple leafs",
+        "golden knights",
+        "red wings",
+        "blue jackets",
+    }
+)
+
 
 @functools.cache
-def _bank(filename: str = "voice_bank.json") -> dict:
-    """Load and memoize a packaged phrase-bank JSON by filename."""
+def _bank(filename: str) -> dict:
     resource = pkg_resources.files(data) / "config" / filename
     return json.loads(resource.read_text(encoding="utf-8"))
 
 
 def why_bank() -> dict:
-    """The why/dek phrase bank: pronoun map plus clause → branch → variants."""
+    """Sentence frames and clause variants for the headline, the per-offer case and the dek."""
     return _bank("why_bank.json")
 
 
@@ -40,60 +46,26 @@ def team_assets() -> dict:
 
 
 def stat_words() -> dict:
-    """Effect-clause words per voice and stat family.
+    """Each league's own stat words: ``{league: {over, under, markets}}``.
 
-    ``{voice: {family: {noun, thrive, fade, owned_thrive, owned_fade}}}`` — the
-    plural stat noun with the verb phrases for a thriving and a fading side,
-    plus the player-subject templates used when both sides share a family.
-    Narrative valence is baked in: a ``mistakes`` family thrives on staying down.
+    ``markets`` maps a market's ``Stat`` key to its ``noun`` and, where the league's
+    ``over`` / ``under`` phrases would misread it, its own; ``low`` holds the phrases for a
+    line under one. A phrase marks its verb ending ("pile(s) up {noun}"): kept for one
+    player, dropped for several.
     """
     return _bank("stat_words.json")
 
 
-def bank_cell(voice: str, archetype: str, shape: str, direction: str, category: str) -> list[str]:
-    """Return the template variants for a cell via the shape-first fallback chain.
+def team_nickname(league: str, team: str) -> str:
+    """The team's nickname ("Celtics"); its code where the assets name no such team."""
+    name = team_assets().get(league, {}).get(team, {}).get("name")
+    if not name:
+        return team
+    words = name.split()
+    last_two = " ".join(words[-2:])
+    return last_two if last_two.lower() in _TWO_WORD_NICKNAMES else words[-1]
 
-    Shape outranks both voice and category: a shootout keeps shootout copy even
-    when the voice authors no such cell and the category has to degrade to
-    ``production``, because shape-blind prose contradicts the game it describes
-    ("low ceiling — fade the scoring" on a Coors slate). The one exception is
-    ``mistakes``, which outranks shape instead: every voice authors ``mistakes``
-    cells only under ``even``, so that lookup probes voice/shared × shape/even
-    for ``mistakes`` before taking any ``production`` step. Under a shape node
-    the chain probes ``category`` then ``production`` and nothing else, so the
-    authoring invariant the design rests on is that every authored shaped node
-    carries a ``production`` cell. Only when neither the voice nor ``shared``
-    authors *any* cell for that shape and direction does the chain fall to
-    ``"even"``, and finally to the guaranteed ``shared (archetype, "even",
-    direction, "production")`` endpoint. A voice missing from the bank reads
-    straight from ``shared``.
-    """
-    bank = _bank()
-    shared = bank["shared"]
-    voiced = bank.get(voice, shared)
-    mistakes_probe = (
-        (
-            (voiced, shape, "mistakes"),
-            (shared, shape, "mistakes"),
-            (voiced, "even", "mistakes"),
-            (shared, "even", "mistakes"),
-        )
-        if category == "mistakes"
-        else ()
-    )
-    for phrases, shape_key, category_key in (
-        *mistakes_probe,
-        (voiced, shape, category),
-        (voiced, shape, "production"),
-        (shared, shape, category),
-        (shared, shape, "production"),
-        # Defense in depth: no mapped league reaches these last two or the endpoint,
-        # because each voice authors the shaped player and game-script/Mixed nodes
-        # that shared leaves empty (pinned by test_shape_never_falls_through_to_even).
-        (voiced, "even", category),
-        (shared, "even", category),
-    ):
-        cell = phrases.get(archetype, {}).get(shape_key, {}).get(direction, {}).get(category_key)
-        if cell:
-            return cell
-    return shared[archetype]["even"][direction]["production"]
+
+def seeded_index(seed: str, size: int) -> int:
+    """The md5 rotation: a stable seed's place among ``size`` variants, never random."""
+    return int(hashlib.md5(seed.encode(), usedforsecurity=False).hexdigest(), 16) % size

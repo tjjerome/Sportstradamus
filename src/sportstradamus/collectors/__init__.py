@@ -13,7 +13,6 @@ from sportstradamus.collectors.auth import (
     ResolvedAuth,
     load_keys,
     read_auth,
-    refresh_auth_from_curl,
     update_keys,
 )
 from sportstradamus.collectors.catalog import (
@@ -42,7 +41,6 @@ __all__ = [
     "load_catalog",
     "load_keys",
     "read_auth",
-    "refresh_auth_from_curl",
     "save_catalog",
     "update_keys",
 ]

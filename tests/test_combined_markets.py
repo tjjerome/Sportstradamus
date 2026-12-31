@@ -154,7 +154,7 @@ def test_zinb_ppf_matches_distributions_cdf():
         return 0.25 + 0.75 * nbinom.cdf(k, r, p)
 
     u = np.array([0.01, 0.13, 0.24, 0.2500001, 0.31, 0.5, 0.777, 0.9, 0.99, 0.9999])
-    x = cm._component_ppf(u, c)
+    x = cm.component_ppf(u, c)
     assert np.all(zi_cdf(x) >= u)
     positive = x >= 1
     assert np.all(zi_cdf(x[positive] - 1) < u[positive])
@@ -172,7 +172,7 @@ def test_dpo_ppf_matches_distributions_cdf():
     cdf = np.cumsum(pmf)
     assert cdf[-1] == pytest.approx(1.0, abs=1e-9)
     u = np.array([0.02, 0.1, 0.31, 0.5, 0.68, 0.9, 0.99, 0.9995])
-    x = cm._component_ppf(u, c).astype(int)
+    x = cm.component_ppf(u, c).astype(int)
     grid_quantile = np.searchsorted(cdf, u)
     assert np.array_equal(x, grid_quantile)
     assert np.all(cdf[x] >= u - 1e-12)

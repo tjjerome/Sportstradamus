@@ -22,7 +22,7 @@ _RIGHT_STYLE = {"textAlign": "right", "fontFamily": _MONO}
 # Same style as a JS object literal, for the heatmap expression's null / neutral branches.
 _RIGHT_EXPR = "{'textAlign':'right','fontFamily':'IBM Plex Mono, monospace'}"
 # Append a "%" to a numeric cell for display only — the underlying value stays numeric so
-# sorting and the heatmap still see the number (the Board's edge columns are EV − 1, x100).
+# sorting and the heatmap still see the number (the Board's percent columns are kept x100).
 _PERCENT_FORMATTER = JsCode(
     "function(params){return (params.value==null||isNaN(params.value))?'':params.value.toFixed(1)+'%';}"
 )
@@ -45,25 +45,54 @@ _SIGNED_FORMATTER = JsCode(
     "function(params){if(params.value==null||isNaN(params.value))return '';"
     "return (params.value>0?'+':'')+params.value.toFixed(2);}"
 )
+# A number no model gave reads as a dash, not an empty cell, which would pass for a missing
+# read (no model projects a team, matchup or game line); a present value shows as it would
+# with no formatter.
+_DASH_FORMATTER = JsCode(
+    "function(params){return (params.value==null||isNaN(params.value))?'—':String(params.value);}"
+)
+# Minutes to the start as "2h 05m" or "43m", "Live" once started: columns.format_countdown in
+# JS, the cell value kept the number so the column sorts by start.
+_COUNTDOWN_FORMATTER = JsCode(
+    "function(params){var v=params.value;if(v==null||isNaN(v))return '';if(v<=0)return 'Live';"
+    "var h=Math.floor(v/60),m=Math.floor(v%60);"
+    "return h?h+'h '+String(m).padStart(2,'0')+'m':m+'m';}"
+)
 
 # The sparkline cell holds a fixed 78px SVG box (spark_svg's geometry) plus the signed delta.
 # fit_columns_on_grid_load sizes every other column from its header text, which would clip
 # the trace, so this column states its own width and holds it as the flex floor.
 _SPARK_COL_WIDTH = 140
+# A fitted Board grid otherwise squeezes its first column into one letter per line.
+_BOARD_MIN_WIDTH = 56
+# Keep Board rows single-line. AG Grid measures wrapped cells before the spark renderer settles.
+_BOARD_WIDTHS = {
+    "Player": 128,
+    "Market": 118,
+    "Match": 84,
+    "League": 88,
+    "Starts": 84,
+    "Proj": 84,
+    "Cons Edge": 78,
+    "Win %": 72,
+    "Kelly": 74,
+    "Line": 64,
+    "Boost": 82,
+}
 
 # Light text (textColor token) reads on every painted bucket because only the saturated
 # ramp ends are painted — the near-neutral band stays unpainted.
-_HEAT_TEXT = "#E6E9EF"
+_HEAT_TEXT = theme.TEXT
 # Saturated diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the
 # centre (negative edge), mild/strong blue above it. The deepest ramp ends ([0]/[9]) and
 # the neutral middle stay unpainted so only genuine outliers carry a tint.
 _NEG_STRONG, _NEG_MILD = theme.DIVERGING_COLORS[1], theme.DIVERGING_COLORS[2]
 _POS_MILD, _POS_STRONG = theme.DIVERGING_COLORS[6], theme.DIVERGING_COLORS[7]
 # Absolute |edge − centre| thresholds (in the heatmap column's own units — percentage
-# points for the Board's Model Edge) that split the buckets: below MILD stays unpainted,
+# points for the by-side panel's ROI) that split the buckets: below MILD stays unpainted,
 # MILD..STRONG paints the mild bucket, at/beyond STRONG the saturated one. Absolute, not a
-# fraction of the column max — the old fraction scheme painted the whole first screen the
-# moment the board was edge-sorted (the max set the scale, so everything looked extreme).
+# fraction of the column max — the old fraction scheme painted the whole first screen as soon
+# as the column was sorted high to low (the max set the scale, so everything looked extreme).
 _HEAT_MILD_EDGE = 4.0
 _HEAT_STRONG_EDGE = 10.0
 
@@ -76,13 +105,18 @@ _HEAT_STRONG_EDGE = 10.0
 # engraved header degrades to a serif; small-caps + tracking + the engrave shadow carry it. Every
 # color is a design token: the slab is surface/background, gold is chrome only (frame, brackets,
 # rules, hover — never a data mark, DESIGN §2/§6), header ink is the neutral gray token.
-_SLAB_GRADIENT = "linear-gradient(158deg,#1A1D24 0%,#0E1117 100%)"  # surface → background tokens
+_SLAB_GRADIENT = f"linear-gradient(158deg,{theme.SURFACE} 0%,{theme.BACKGROUND} 100%)"
 _FRAME_GOLD = "rgba(201,162,39,0.45)"  # 1px tablet frame (the GOLD token in rgba form)
 _FRAME_HALO = "rgba(201,162,39,0.12)"  # faint ring just outside the frame
 _HEADER_RULE_GOLD = "rgba(201,162,39,0.28)"  # heavier gold rule under the header band
 _ETCH_GOLD = "rgba(201,162,39,0.10)"  # hairline gold-etched row separators
 _ZEBRA_WASH = "rgba(255,255,255,0.018)"  # even-row lift, a hair above the slab
 _ROW_HOVER_GOLD = "rgba(201,162,39,0.09)"  # gold row hover, composited over the slab
+# A glowing row (glow_col): gold marks correlation strength (DESIGN §2). The wash sits under the
+# hover alpha so hover still reads over it; the halo rides a ::after overlay because
+# getRowStyle's inline rail box-shadow would override one on the row itself.
+_GLOW_WASH = "rgba(201,162,39,0.05)"
+_GLOW_HALO = "rgba(201,162,39,0.30)"
 # Four L-shaped corner marks as a multi-stop background: a 12px horizontal + 12px vertical bar
 # at each corner. pointer-events:none on the ::after keeps it from swallowing a row click.
 _BRACKET_GOLD = "rgba(201,162,39,0.55)"
@@ -109,6 +143,8 @@ _OBSIDIAN_CSS = {
         "--ag-odd-row-background-color": "transparent",
         "--ag-row-border-color": _ETCH_GOLD,
         "--ag-row-hover-color": _ROW_HOVER_GOLD,
+        # The cell the keyboard is on; the stock blue is the primary button's.
+        "--ag-range-selection-border-color": theme.TEXT,
     },
     ".ag-root-wrapper::before": {
         "content": "''",
@@ -146,6 +182,14 @@ _OBSIDIAN_CSS = {
     ".ag-cell": {"font-family": "'Spectral', Georgia, serif"},
     ".ag-row-even": {"background-color": _ZEBRA_WASH},
     ".ag-row-hover .ag-cell:first-child": {"box-shadow": "inset 3px 0 0 " + theme.GOLD},
+    ".ag-row.row-corr": {"background-color": _GLOW_WASH},
+    ".ag-row.row-corr::after": {
+        "content": "''",
+        "position": "absolute",
+        "inset": "0",
+        "box-shadow": "inset 0 0 10px " + _GLOW_HALO,
+        "pointer-events": "none",
+    },
 }
 
 
@@ -157,13 +201,16 @@ def _arrow_cellrenderer() -> JsCode:
     returns an SVG string renders it as an *escaped* text node in AG Grid 34 — the ``<svg>``
     shows as literal markup — whereas ``getGui``'s DOM element takes the SVG through
     ``innerHTML``. The cell value is left untouched, so the Line column still sorts
-    numerically. ``narrative.bet_arrow`` stays the one source of the SVG strings.
+    numerically. ``narrative.bet_arrow`` stays the one source of the SVG strings. A row whose
+    ``Market Level`` is "matchup" shows a blank cell: its stored line is the home team's
+    handicap, while its label names the side it backs at that side's own line.
     """
     up, down = bet_arrow("Over"), bet_arrow("Under")
     return JsCode(
         "class ArrowCellRenderer{init(p){"
         "this.eGui=document.createElement('span');"
-        "this.eGui.innerHTML=(p.data.Bet==='Over'?" + repr(up) + ":" + repr(down) + ")"
+        "this.eGui.innerHTML=p.data['Market Level']==='matchup'?'':("
+        "p.data.Bet==='Over'?" + repr(up) + ":" + repr(down) + ")"
         "+(p.value==null?'':p.value);"
         "}getGui(){return this.eGui;}}"
     )
@@ -238,18 +285,16 @@ def _numeric_col_kwargs(
     *,
     heatmap_col: str | None,
     heatmap_center: float,
-    pct: set[str],
-    signed_pct: set[str],
-    decimal: set[str],
+    formatter: JsCode | None,
     arrow_col: str | None,
     has_bet: bool,
     spark_col: str | None,
     spark_svg_col: str | None,
     tip: str | None,
 ) -> dict:
-    """``configure_column`` kwargs for one numeric column: heatmap-or-plain cellStyle, an
-    optional "%" formatter (signed for ``signed_pct``, plain for ``pct``) or a 3-decimal
-    formatter (``decimal``), an optional arrow or sparkline cellRenderer, an optional tooltip.
+    """``configure_column`` kwargs for one numeric column: heatmap-or-plain cellStyle, its
+    format bucket's ``formatter`` if any, an optional arrow or sparkline cellRenderer, an
+    optional tooltip.
 
     The sparkline column brings its own signed-delta formatter and width rather than taking
     them from the format buckets: a trace plus a "%" suffix is not a combination any caller
@@ -257,12 +302,8 @@ def _numeric_col_kwargs(
     """
     cell_style = _heatmap_cellstyle(heatmap_center) if col == heatmap_col else dict(_RIGHT_STYLE)
     kwargs = {"cellStyle": cell_style}
-    if col in signed_pct:
-        kwargs["valueFormatter"] = _SIGNED_PERCENT_FORMATTER
-    elif col in pct:
-        kwargs["valueFormatter"] = _PERCENT_FORMATTER
-    elif col in decimal:
-        kwargs["valueFormatter"] = _FIXED3_FORMATTER
+    if formatter:
+        kwargs["valueFormatter"] = formatter
     if col == arrow_col and has_bet:
         kwargs["cellRenderer"] = _arrow_cellrenderer()
     elif col == spark_col and spark_svg_col:
@@ -289,6 +330,38 @@ def _get_row_style(flag_col: str, flag_below: float) -> JsCode:
         + " ? {boxShadow: 'inset 3px 0 0 "
         + theme.ORANGE
         + "'} : null;}"
+    )
+
+
+def _count_reclicks(col: str) -> JsCode:
+    """An onRowClicked counting a row's clicks in its own data under ``col``.
+
+    A click on the row already selected changes no selection, so the grid would report nothing:
+    from the second click on, the row is selected afresh and comes back with a new count.
+    """
+    clicks = "params.data[" + repr(col) + "]"
+    return JsCode(
+        "function(params){"
+        + clicks
+        + "=("
+        + clicks
+        + "||0)+1;if("
+        + clicks
+        + ">1){params.node.setSelected(false);params.node.setSelected(true);}}"
+    )
+
+
+def _minutes_until(col: str) -> JsCode:
+    """A valueGetter reading a start in epoch milliseconds as minutes from now, so the clock
+    runs in the browser and the grid's rows stay the same from one rerun to the next.
+    """
+    start = "params.data[" + repr(col) + "]"
+    return JsCode(
+        "function(params){return !params.data||"
+        + start
+        + "==null?null:("
+        + start
+        + "-Date.now())/60000;}"
     )
 
 
@@ -361,13 +434,26 @@ def _configure_remaining_columns(
     glyph_colors: Mapping[str, str] | None,
     help_map: Mapping[str, str],
     hidden_cols: Sequence[str],
+    label_cols: Mapping[str, str],
+    col_widths: Mapping[str, int],
 ) -> None:
-    """The non-numeric column passes: glyph cellStyles, header tooltips on columns
-    ``numeric_cols`` didn't already cover, and ``hide`` on ``hidden_cols``.
+    """The passes beyond the numeric styling: glyph cellStyles, the ``label_cols`` text shown in
+    a column's place, the wrapping ``col_widths``, header tooltips on columns ``numeric_cols``
+    didn't already cover, and ``hide`` on ``hidden_cols``.
     """
-    for col in glyph_cols:
-        if col in present:
-            gb.configure_column(col, cellStyle=_glyph_cellstyle(glyph_colors or {}))
+    for col in present.intersection(glyph_cols):
+        gb.configure_column(col, cellStyle=_glyph_cellstyle(glyph_colors or {}))
+    for col in present.intersection(col_widths):
+        gb.configure_column(col, width=col_widths[col], wrapText=True, autoHeight=True)
+    # A formatter, not a swapped value: the selected row hands back the column's own value,
+    # which the caller matches its frame on.
+    for col in present.intersection(label_cols):
+        gb.configure_column(
+            col,
+            valueFormatter=JsCode(
+                "function(params){return params.data[" + repr(label_cols[col]) + "];}"
+            ),
+        )
     for col, tip in help_map.items():
         if col not in numeric_cols and col in present:
             gb.configure_column(col, headerTooltip=tip)
@@ -387,14 +473,20 @@ def build_themed_grid_options(
     percent_cols: Sequence[str] = (),
     signed_percent_cols: Sequence[str] = (),
     decimal_cols: Sequence[str] = (),
+    dash_cols: Sequence[str] = (),
+    countdown_cols: Sequence[str] = (),
     arrow_col: str | None = None,
     spark_col: str | None = None,
     spark_svg_col: str | None = None,
     hidden_cols: Sequence[str] = (),
+    label_cols: Mapping[str, str] | None = None,
+    col_widths: Mapping[str, int] | None = None,
     flag_col: str | None = None,
     flag_below: float = 0.0,
     rail_col: str | None = None,
     rail_colors: Mapping[str, str] | None = None,
+    glow_col: str | None = None,
+    click_count_col: str | None = None,
     glyph_cols: Sequence[str] = (),
     glyph_colors: Mapping[str, str] | None = None,
 ) -> dict:
@@ -403,7 +495,12 @@ def build_themed_grid_options(
     ``percent_cols`` (kept numeric underneath). ``signed_percent_cols`` is the same suffix
     with a leading "+" on positives, for signed deltas like the edge columns.
     ``decimal_cols`` renders at a fixed 3 decimals (e.g. a Brier Skill Score), value kept
-    numeric so sorting is unaffected. Pure — no Streamlit call.
+    numeric so sorting is unaffected; ``dash_cols`` prints a blank cell as "—";
+    ``countdown_cols`` holds a start in epoch milliseconds and reads the time left on the
+    browser's clock as "2h 05m", "Live" once started. A column in
+    several format buckets takes the first of signed percent, percent, decimal, countdown and
+    dash.
+    Pure — no Streamlit call.
 
     ``arrow_col`` prefixes that column's cells with the row's Over/Under arrow, keyed
     off a ``Bet`` column in the row data. ``spark_col`` does the same with a sparkline,
@@ -418,22 +515,55 @@ def build_themed_grid_options(
     mapped straight to a rail color, for cases a single numeric threshold can't express.
     Only one of ``flag_col``/``rail_col`` should be passed per call — both set
     ``getRowStyle`` and ``rail_col`` always wins if both are given, regardless of
-    kwarg order (a fixed precedence, not "last kwarg wins").
+    kwarg order (a fixed precedence, not "last kwarg wins"). ``glow_col`` names a boolean
+    column whose true rows wear the ``row-corr`` class, a faint gold glow beside whichever rail
+    paints. ``click_count_col`` names the key a selected row carries its click count under (absent
+    before the first), so a caller can tell a second click on one row from a rerun.
     ``glyph_cols``/``glyph_colors`` color cells by their own literal value (e.g. a
-    ●/○ pass/fail glyph) rather than by a numeric heatmap.
+    ●/○ pass/fail glyph) rather than by a numeric heatmap. ``label_cols`` maps a column to
+    the (normally hidden) column whose text the cell shows in its place, the column's own
+    value kept for sorting and for the selected row. ``col_widths`` gives each named column a
+    width, shared out in proportion when the grid fits its columns, and runs text past it onto
+    more lines.
     """
     help_map = dict(header_help or {})
-    pct = set(percent_cols)
-    signed_pct = set(signed_percent_cols)
-    decimal = set(decimal_cols)
+    # Later buckets win, so the order is the precedence reversed.
+    formatters = {
+        **dict.fromkeys(dash_cols, _DASH_FORMATTER),
+        **dict.fromkeys(countdown_cols, _COUNTDOWN_FORMATTER),
+        **dict.fromkeys(decimal_cols, _FIXED3_FORMATTER),
+        **dict.fromkeys(percent_cols, _PERCENT_FORMATTER),
+        **dict.fromkeys(signed_percent_cols, _SIGNED_PERCENT_FORMATTER),
+    }
     present = set(df.columns)
     has_bet = "Bet" in present
     gb = GridOptionsBuilder.from_dataframe(df)
+    if arrow_col:
+        gb.configure_default_column(
+            minWidth=_BOARD_MIN_WIDTH,
+            wrapHeaderText=True,
+            autoHeaderHeight=True,
+            suppressHeaderFilterButton=True,
+        )
+        for col in present.intersection(_BOARD_WIDTHS):
+            gb.configure_column(col, minWidth=_BOARD_WIDTHS[col], tooltipField=col)
+    for col in present.intersection(countdown_cols):
+        gb.configure_column(col, valueGetter=_minutes_until(col), tooltipField=None)
     gb.configure_selection(selection_mode=selection_mode, use_checkbox=False)
     # enableBrowserTooltips renders the header tooltips as native browser titles (reliable;
     # AG Grid's own tooltip component otherwise needs extra wiring and a long show delay).
     grid_opts = {"rowStyle": {"cursor": "pointer"}, "enableBrowserTooltips": True}
     grid_opts.update(_row_style_options(flag_col, flag_below, rail_col, rail_colors))
+    if glow_col is not None:
+        grid_opts["rowClassRules"] = {
+            "row-corr": JsCode(
+                "function(params){return Boolean(params.data && params.data["
+                + repr(glow_col)
+                + "]);}"
+            )
+        }
+    if click_count_col is not None:
+        grid_opts["onRowClicked"] = _count_reclicks(click_count_col)
     gb.configure_grid_options(**grid_opts)
     for col in numeric_cols:
         if col not in present:
@@ -442,9 +572,7 @@ def build_themed_grid_options(
             col,
             heatmap_col=heatmap_col,
             heatmap_center=heatmap_center,
-            pct=pct,
-            signed_pct=signed_pct,
-            decimal=decimal,
+            formatter=formatters.get(col),
             arrow_col=arrow_col,
             has_bet=has_bet,
             spark_col=spark_col,
@@ -460,6 +588,8 @@ def build_themed_grid_options(
         glyph_colors=glyph_colors,
         help_map=help_map,
         hidden_cols=hidden_cols,
+        label_cols=label_cols or {},
+        col_widths=col_widths or {},
     )
     return gb.build()
 
@@ -475,14 +605,20 @@ def render_themed_grid(
     percent_cols: Sequence[str] = (),
     signed_percent_cols: Sequence[str] = (),
     decimal_cols: Sequence[str] = (),
+    dash_cols: Sequence[str] = (),
+    countdown_cols: Sequence[str] = (),
     arrow_col: str | None = None,
     spark_col: str | None = None,
     spark_svg_col: str | None = None,
     hidden_cols: Sequence[str] = (),
+    label_cols: Mapping[str, str] | None = None,
+    col_widths: Mapping[str, int] | None = None,
     flag_col: str | None = None,
     flag_below: float = 0.0,
     rail_col: str | None = None,
     rail_colors: Mapping[str, str] | None = None,
+    glow_col: str | None = None,
+    click_count_col: str | None = None,
     glyph_cols: Sequence[str] = (),
     glyph_colors: Mapping[str, str] | None = None,
     height: int = 720,
@@ -503,14 +639,20 @@ def render_themed_grid(
         percent_cols=percent_cols,
         signed_percent_cols=signed_percent_cols,
         decimal_cols=decimal_cols,
+        dash_cols=dash_cols,
+        countdown_cols=countdown_cols,
         arrow_col=arrow_col,
         spark_col=spark_col,
         spark_svg_col=spark_svg_col,
         hidden_cols=hidden_cols,
+        label_cols=label_cols,
+        col_widths=col_widths,
         flag_col=flag_col,
         flag_below=flag_below,
         rail_col=rail_col,
         rail_colors=rail_colors,
+        glow_col=glow_col,
+        click_count_col=click_count_col,
         glyph_cols=glyph_cols,
         glyph_colors=glyph_colors,
     )
@@ -526,7 +668,4 @@ def render_themed_grid(
         key=key,
     )
     selected = grid.selected_rows
-    # Newer streamlit-aggrid returns a DataFrame; older versions return a list.
-    if isinstance(selected, pd.DataFrame):
-        return selected.to_dict("records")
-    return selected or []
+    return [] if selected is None else selected.to_dict("records")

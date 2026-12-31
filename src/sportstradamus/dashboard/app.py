@@ -15,18 +15,30 @@ if _src_dir not in sys.path:
 
 import streamlit as st
 
-from sportstradamus.dashboard import theme
-from sportstradamus.dashboard.components.deep_dive import drop_detail_on_page_change
-from sportstradamus.dashboard.components.locked_shelf import render_locked_shelf
-from sportstradamus.dashboard.components.slip_dock import render_slip_dock
-from sportstradamus.dashboard.components.slip_state import init_slip_state
-from sportstradamus.dashboard.viewport import is_mobile
-
 st.set_page_config(
     page_title="Sportstradamus Dashboard",
     page_icon=str(Path(__file__).parent / "static/favicon.svg"),
     layout="wide",
 )
+
+# helpers.config reads its git-ignored config and credential files as it is imported, and
+# every page imports it. On a machine without them no page can run, so the app says which
+# file is missing once, here, in place of the import's traceback on every page.
+try:
+    from sportstradamus.dashboard import theme
+    from sportstradamus.dashboard.components.deep_dive import drop_detail_on_page_change
+    from sportstradamus.dashboard.components.locked_shelf import render_locked_shelf
+    from sportstradamus.dashboard.components.slip_dock import render_slip_dock
+    from sportstradamus.dashboard.components.slip_state import init_slip_state
+    from sportstradamus.dashboard.viewport import is_mobile
+except FileNotFoundError as missing:
+    st.error(
+        f"Sportstradamus is not set up on this machine: `{missing.filename}` is missing. "
+        'Create the credential and config stubs (CONTRIBUTING.md, "Credential and config '
+        'stubs"), then run `sportstradamus confer`, `meditate` and `prophecize` once '
+        "(README.md) to write the snapshots these pages read."
+    )
+    st.stop()
 
 # Reserved commissioned-logo slot (docs/art_briefs/logo_guru.md): neither file is
 # committed today, so this renders nothing and the sidebar keeps its plain text
@@ -47,16 +59,17 @@ init_slip_state()
 
 _mobile = is_mobile()
 
-# Global sport switch: stored under plain key so surfaces read it without the
-# widget-key indirection. Copy widget value into the plain key each run.
+# Global sport switch: copied each run into a plain key, so surfaces read it without the
+# widget-key indirection.
 _SPORT_OPTIONS = ["All", "WNBA", "MLB", "NBA", "NFL", "NHL"]
-_sport_widget = st.segmented_control(
+st.session_state["sport"] = st.segmented_control(
     "Sport",
     _SPORT_OPTIONS,
     default="All",
+    required=True,
     key="_sport_widget",
+    label_visibility="collapsed",
 )
-st.session_state["sport"] = _sport_widget if _sport_widget is not None else "All"
 
 _surfaces = Path(__file__).parent / "surfaces"
 
@@ -65,12 +78,13 @@ _surfaces = Path(__file__).parent / "surfaces"
 pg = st.navigation(
     {
         "": [
+            # The default page serves at the root: Streamlit ignores a url_path on it, so
+            # there is no /tonight to link to.
             st.Page(
                 str(_surfaces / "tonight.py"),
                 title="Tonight",
                 icon=":material/dark_mode:",
                 default=True,
-                url_path="tonight",
             ),
             st.Page(
                 str(_surfaces / "board.py"),
@@ -97,6 +111,12 @@ pg = st.navigation(
                 title="Diagnostics",
                 icon=":material/science:",
                 url_path="lab-diagnostics",
+            ),
+            st.Page(
+                str(_surfaces / "lab_ev_fit.py"),
+                title="EV Fit",
+                icon=":material/balance:",
+                url_path="lab-ev-fit",
             ),
             st.Page(
                 str(_surfaces / "lab_correlations.py"),
@@ -128,7 +148,11 @@ with st.sidebar:
 # global session state and would otherwise re-open on the next dialog-owning page).
 drop_detail_on_page_change(st.session_state, pg.url_path)
 
-pg.run()
-
 if _mobile:
+    page = st.container()
+    # Drawn before the page runs: a page may call st.stop(), which ends this script too.
     render_slip_dock()
+    with page:
+        pg.run()
+else:
+    pg.run()

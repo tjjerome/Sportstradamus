@@ -1,8 +1,8 @@
 """Shared fixtures for the integration suite.
 
 The integration suite exercises the full ``confer -> meditate -> prophecize``
-pipeline on cached fixtures. It is opt-in via ``pytest -m integration``;
-``pytest tests/golden/`` does not collect these tests.
+pipeline on cached fixtures. It is opt-in via ``pytest -m integration``; the default
+``pytest`` run deselects it.
 """
 
 from __future__ import annotations
@@ -119,8 +119,36 @@ def feature_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     partitions past the retention window. Autouse so the live-path tests, which score
     synthetic offers through the real ``model_prob``, are covered without opting in.
     """
-    from sportstradamus.prediction import feature_log
+    from sportstradamus.model import feature_log
 
     log_dir = tmp_path / "feature_log"
     monkeypatch.setattr(feature_log, "FEATURE_LOG_DIR", log_dir)
     return log_dir
+
+
+@pytest.fixture(autouse=True)
+def sim_draws_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the simulation's stored games at a scratch directory; return it.
+
+    A scoring run stores each game it simulates and the nightly pre-warm deletes the stored
+    games of days gone: unredirected, either would reach the developer's real store.
+    """
+    from sportstradamus.simulation import store
+
+    draws_dir = tmp_path / "sim_draws"
+    monkeypatch.setattr(store, "SIM_DRAWS_DIR", draws_dir)
+    return draws_dir
+
+
+@pytest.fixture(autouse=True)
+def sim_failures_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the simulation's record of failed steps at a scratch file; return it.
+
+    A step that fails behind the pillar's bulkhead is recorded: unredirected, among the
+    developer's real runtime files.
+    """
+    from sportstradamus.simulation import failures
+
+    path = tmp_path / "sim_failures.parquet"
+    monkeypatch.setattr(failures, "SIM_FAILURES_PATH", path)
+    return path

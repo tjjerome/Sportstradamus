@@ -1,88 +1,78 @@
-"""The History, Model, Comps, Other-stats and Correlated tab bodies of the offer-detail
-dialog (the Movement tab is ``deep_dive_movement``).
+"""The History, Comps, Other-stats and Correlated tab bodies of the offer-detail dialog
+(the Model tab is ``deep_dive_ladder``, the Movement tab ``deep_dive_movement``).
 
 ``deep_dive.show_detail`` builds the header/case/context strip and the ``st.tabs``
-shell, then calls the five public renderers here. Split out of ``deep_dive.py`` so the
-orchestration and the tab content live in one purpose each; the private helpers
-(``_decode``, ``_heat_css``, ``_gauge_svg``, ``_lift_survivors``, ``_render_stat_row``,
-``_render_corr_cards``, ``_select_history_df``, ``_p_over``) are used only within this
-file. The Comps / Other-stats tabs read the ``current_offer_details`` sidecar
-prerendered at ``prophecize`` time; the Correlated tab prices each candidate live via
-the copula scorer (``slip_engine.ev_lift``).
+shell, then calls the four public renderers here. The Comps / Other-stats tabs read the
+``current_offer_details`` sidecar prerendered at ``prophecize`` time and draw each row as a
+name, a graphic and a numeral, the row's other figures in its hover title; the Correlated tab
+prices each player partner beside the offer live through the slip rail's copula scorer
+(``slip_engine.score_slip``) and lists the best pairs by their fitted EV, then the team,
+matchup and game lines it correlates with by their lift. An empty tab shows one faint mark.
 """
 
 import html
 import json
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.deep_dive_charts import (
-    DIST_PARAM_COLS,
     build_h2h_history,
     build_recent_history,
-    distribution_chart,
-    distribution_frame,
     history_chart,
-    sparkline,
 )
-from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
+from sportstradamus.dashboard.components.hero import empty_mark
+from sportstradamus.dashboard.components.slip_state import add_to_simple_slip, holds_other_app
+from sportstradamus.dashboard.components.spark_svg import trend_svg
 from sportstradamus.dashboard.data import (
     GAMELOG_SCHEMA,
-    load_game_ctxs,
     load_pair_modifiers,
+    load_pair_rho,
     load_stat_tooltips,
 )
-from sportstradamus.dashboard.legs import find_offer_idx
-from sportstradamus.dashboard.slip_engine import ev_lift
-from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, SEQUENTIAL_COLORS
-from sportstradamus.helpers.distributions import resolve_std
+from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
+from sportstradamus.dashboard.narrative import team_mark
+from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
+from sportstradamus.dashboard.theme import (
+    BORDER,
+    DIVERGING_COLORS,
+    GOLD,
+    GRAY,
+    GREEN,
+    RED,
+    SEQUENTIAL_COLORS,
+)
 from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.prediction.team_legs import is_line
 
-# Comps-tab heatmap on the "vs their avg" column: same diverging-ramp bucket semantics
-# as grid.py so a painted cell reads the same everywhere (DESIGN §4). Only the saturated
-# tails paint (red below the comp's own average, blue above); the near-neutral middle
-# stays unpainted, keeping the light text readable on painted cells. Center is 0 because
-# pct_diff is already a signed deviation from the comp's own norm.
-_HEAT_TEXT = "#E6E9EF"
-_NEG_STRONG, _NEG = DIVERGING_COLORS[0], DIVERGING_COLORS[1]
-_POS, _POS_STRONG = DIVERGING_COLORS[7], DIVERGING_COLORS[8]
+# Comps-tab deviation bars: the diverging ramp's buckets as grid.py cuts them (DESIGN §4), so a
+# bar reads the way a painted cell does elsewhere. Only the tails take a hue (red below the
+# comp's own average, blue above), the near-neutral middle stays gray. The ramp's mid steps,
+# not its darkest ends, so a bar keeps its contrast on the dark surface.
+_NEG_STRONG, _NEG = DIVERGING_COLORS[1], DIVERGING_COLORS[2]
+_POS, _POS_STRONG = DIVERGING_COLORS[6], DIVERGING_COLORS[7]
 _HEAT_STRONG_FRAC = 0.6
 _HEAT_NEUTRAL_FRAC = 0.2
+# A deviation bar's box (px): it grows from the centre, so either side gets half less a margin.
+_BAR_W, _BAR_H = 140, 10
 
-# Comps table is a plain HTML table (borderColor token, hardcoded per grid.py's own
-# precedent — the token isn't a theme.py export) rather than st.dataframe: the DataFrame
-# grid renders to a <canvas>, so zebra striping and per-column mono/right-align (DESIGN
-# §4) aren't reachable via CSS/column_config on it. A real <table> gets all three
-# directly, matching the mockup's own markup for this tab.
-_TABLE_BORDER = "#2A2E37"
-_TABLE_MONO = "font-family:'IBM Plex Mono',monospace;text-align:right"
+# Other-stats percentile meter: a SEQUENTIAL_COLORS fill (magnitude, not good/bad — a high
+# turnovers percentile is not "good"), never gold (DESIGN §2: gold is never a data mark). Step 4
+# of the ramp reads clearly against the border-token track while steering clear of the
+# primary-button blue (SEQUENTIAL_COLORS[6]). A tick marks the median.
+_METER_FILL = SEQUENTIAL_COLORS[3]
+_METER_W, _METER_H = 110, 8
 
-# Other-stats vertical percentile gauge: a SEQUENTIAL_COLORS fill (magnitude, not
-# good/bad — a high turnovers percentile is not "good"), never gold (DESIGN §2: gold is
-# never a data mark). Step 4 of the 10-step blue ramp reads clearly against the
-# border-token track while steering clear of the primary-button blue (SEQUENTIAL_COLORS[6]).
-# Geometry mirrors the mockup's 10×30 viewBox two-rect gauge.
-_GAUGE_FILL = SEQUENTIAL_COLORS[3]
-_GAUGE_TRACK = "#2A2E37"
-_GAUGE_TRACK_Y = 2.0
-_GAUGE_TRACK_H = 26.0
+# The Correlated tab's pair-EV bar spans this far either side of an even 1.0 before it pins.
+_EV_REACH = 0.25
+_EV_BAR_W = 64
 
-
-def _p_over(row: pd.Series) -> float | None:
-    """Model P(outcome over the line), or ``None`` if ``Win Prob`` is absent.
-
-    ``Win Prob`` is ``max(Model Over, Model Under)`` with ``Bet`` its argmax, so it
-    approximates P(over) on an Over pick and its complement on an Under pick. The raw
-    ``Model Over`` is not persisted to the offer snapshot; this recovers it. Note:
-    ``_finalize_records`` clips each side to 90% independently before taking the max,
-    so on a >90%-confidence Under pick the derived complement can slightly overstate
-    true P(over).
-    """
-    win = row.get("Win Prob")
-    if not pd.notna(win):
-        return None
-    return float(win) if row.get("Bet") == "Over" else 1.0 - float(win)
+# Partners listed per side in the Correlated tab: under the fitted EV most pairs price
+# below 1, so the tab ranks instead of filtering, and the best few fit the dialog unscrolled.
+# The cap counts player pairs and lines together.
+_CORR_PARTNERS_SHOWN = 5
 
 
 def _decode(detail: pd.Series | None, col: str):
@@ -95,183 +85,229 @@ def _decode(detail: pd.Series | None, col: str):
     return json.loads(raw) if isinstance(raw, str) and raw else []
 
 
-def _heat_css(value: float, span: float) -> str:
-    """Diverging-ramp cell CSS for a signed ``pct_diff`` (center 0), or ``""`` neutral.
-
-    Mirrors ``grid.py``'s bucket thresholds: below the neutral band paints red (mild →
-    strong), above it blue, and light text on any painted cell keeps contrast.
-    """
-    if not span or pd.isna(value):
-        return ""
+def _heat_color(value: float, span: float) -> str:
+    """The diverging-ramp color of a signed ``pct_diff`` (center 0), gray in the neutral band."""
     if value <= -_HEAT_STRONG_FRAC * span:
-        bg = _NEG_STRONG
-    elif value <= -_HEAT_NEUTRAL_FRAC * span:
-        bg = _NEG
-    elif value < _HEAT_NEUTRAL_FRAC * span:
-        return ""
-    elif value < _HEAT_STRONG_FRAC * span:
-        bg = _POS
-    else:
-        bg = _POS_STRONG
-    return f"background-color: {bg}; color: {_HEAT_TEXT}"
+        return _NEG_STRONG
+    if value <= -_HEAT_NEUTRAL_FRAC * span:
+        return _NEG
+    if value < _HEAT_NEUTRAL_FRAC * span:
+        return GRAY
+    if value < _HEAT_STRONG_FRAC * span:
+        return _POS
+    return _POS_STRONG
 
 
-def _table_cell(text: str, *, mono: bool = False, extra: str = "") -> str:
-    style = f"padding:7px 10px;border-bottom:1px solid {_TABLE_BORDER}"
-    if mono:
-        style += f";{_TABLE_MONO}"
-    if extra:
-        style += f";{extra}"
-    return f'<td style="{style}">{html.escape(text)}</td>'
-
-
-def _comps_table_html(comps: list[dict], avg_label: str, span: float) -> str:
-    """A zebra-striped HTML table: right-aligned Plex Mono numerals, the last column
-    (``avg_label``'s % deviation) heatmapped via ``_heat_css``. ``comps`` iterates in
-    the order given — the caller preserves the KNN closest-first order, not this table.
-    """
-    labels = ["Comp", "Games", html.escape(avg_label), "vs their avg"]
-    header = "".join(
-        f'<th style="padding:7px 10px;text-align:{"left" if lbl == "Comp" else "right"};'
-        f'color:{GRAY};font-size:11px;border-bottom:1px solid {_TABLE_BORDER}">{lbl}</th>'
-        for lbl in labels
-    )
-    rows = []
-    for i, c in enumerate(comps):
-        pct = c["pct_diff"]
-        cells = (
-            _table_cell(c["comp"])
-            + _table_cell(str(c["n_games"]), mono=True)
-            + _table_cell(f"{c['avg_vs_opp']:.1f}", mono=True)
-            + _table_cell(f"{pct * 100:+.0f}%", mono=True, extra=_heat_css(pct, span))
-        )
-        zebra = "background:rgba(255,255,255,.015)" if i % 2 else ""
-        rows.append(f'<tr style="{zebra}">{cells}</tr>')
+def _deviation_bar(value: float, span: float) -> str:
+    """A bar from the centre rule, its length ``value``'s share of ``span``, in its bucket's hue."""
+    mid = _BAR_W / 2
+    end = mid + value / span * (mid - 2) if span else mid
+    x, w = min(mid, end), abs(end - mid)
     return (
-        '<table style="width:100%;border-collapse:collapse;font-size:13px">'
-        f"<thead><tr>{header}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+        f'<svg viewBox="0 0 {_BAR_W} {_BAR_H}" width="{_BAR_W}" height="{_BAR_H}">'
+        f'<line x1="{mid}" y1="0" x2="{mid}" y2="{_BAR_H}" stroke="{BORDER}"/>'
+        f'<rect x="{x:.1f}" y="1" width="{w:.1f}" height="{_BAR_H - 2}" rx="2" '
+        f'fill="{_heat_color(value, span)}"/></svg>'
     )
+
+
+def _comps_html(comps: list[dict], opp: str) -> str:
+    """One row per comp, closest first: name, deviation bar, signed %; games and the comp's
+    average against ``opp`` in the row's hover title.
+    """
+    span = float(max(abs(c["pct_diff"]) for c in comps))
+    rows = "".join(
+        f'<div class="detail-row" style="grid-template-columns:1fr {_BAR_W}px 52px" '
+        f'title="{c["n_games"]} games · {c["avg_vs_opp"]:.1f} vs {html.escape(opp)}">'
+        f"<span>{html.escape(c['comp'])}</span>{_deviation_bar(c['pct_diff'], span)}"
+        f'<span class="num">{c["pct_diff"] * 100:+.0f}%</span></div>'
+        for c in comps
+    )
+    return f'<div class="detail-rows">{rows}</div>'
 
 
 def render_comps_tab(detail: pd.Series | None, row: pd.Series) -> None:
-    """KNN comps who faced this opponent, heat-mapped against their own 300-day norm."""
+    """KNN comps who faced this opponent, each against their own 300-day norm."""
     comps = _decode(detail, "comps_vs_opp")
-    opp = row.get("Opponent", "")
+    opp = str(row.get("Opponent", ""))
     if not comps:
-        st.caption(f"No comparable player has faced {opp} in the last 300 days.")
+        empty_mark(f"No comps vs {opp}")
         return
     # comps_vs_opponent already returns closest-comp-first (KNN order); preserve it.
-    span = float(max(abs(c["pct_diff"]) for c in comps))
-    st.caption(
-        f"KNN comps who faced {opp} in the last 300 days — their average then, "
-        "against their own 300-day norm."
+    st.markdown(
+        f'<div class="detail-matchup">{team_mark(str(row.get("League", "")), opp)}</div>'
+        f"{_comps_html(comps, opp)}",
+        unsafe_allow_html=True,
     )
-    st.markdown(_comps_table_html(comps, f"Avg vs {opp}", span), unsafe_allow_html=True)
 
 
-def _gauge_svg(percentile: float) -> str:
-    """A slim vertical percentile gauge: a SEQUENTIAL_COLORS fill over a track, bottom-
-    anchored so its height is the percentile (0..1). Inline SVG for st.markdown.
-    """
-    fill_h = _GAUGE_TRACK_H * percentile
-    fill_y = _GAUGE_TRACK_Y + _GAUGE_TRACK_H - fill_h
+def _meter_svg(percentile: float) -> str:
+    """A horizontal percentile meter: the fill's width is the percentile, a tick at the median."""
+    fill = _METER_W * percentile
+    mid = _METER_W / 2
     return (
-        '<svg viewBox="0 0 10 30" width="10" height="30">'
-        f'<rect x="2" y="{_GAUGE_TRACK_Y}" width="6" height="{_GAUGE_TRACK_H}" rx="3" '
-        f'fill="{_GAUGE_TRACK}"/>'
-        f'<rect x="2" y="{fill_y:.2f}" width="6" height="{fill_h:.2f}" rx="3" '
-        f'fill="{_GAUGE_FILL}"/></svg>'
+        f'<svg viewBox="0 0 {_METER_W} {_METER_H}" width="100%" height="{_METER_H}" '
+        'preserveAspectRatio="none">'
+        f'<rect width="{_METER_W}" height="{_METER_H}" rx="3" fill="{BORDER}"/>'
+        f'<rect width="{fill:.1f}" height="{_METER_H}" rx="3" fill="{_METER_FILL}"/>'
+        f'<line x1="{mid}" y1="0" x2="{mid}" y2="{_METER_H}" stroke="{GRAY}"/></svg>'
     )
 
 
-def _render_stat_row(entry: dict, tooltip: str | None) -> None:
-    gauge_col, val_col, spark_col = st.columns([1, 3, 4])
+def _stat_row(entry: dict, tooltip: str | None) -> str:
+    """Stat name, value, percentile meter and recent trend, the figures' words in hover titles."""
     pct = entry.get("percentile")
+    meter = ""
     if pct is not None:
-        gauge_col.markdown(
-            f'<div style="display:flex;flex-direction:column;align-items:center;gap:2px">'
-            f"{_gauge_svg(pct)}"
-            f"<span style=\"font-family:'IBM Plex Mono',monospace;font-size:10px;"
-            f'color:{GRAY}">{pct * 100:.0f}</span></div>',
-            unsafe_allow_html=True,
+        meter = (
+            f'<span title="{pct * 100:.0f}th percentile at the position">{_meter_svg(pct)}</span>'
         )
-    val_col.metric(entry["stat"], f"{entry['value']:.3g}", help=tooltip)
-    if entry.get("series"):
-        spark_col.altair_chart(sparkline(entry["series"]), width="stretch")
+    series = entry.get("series")
+    trend = f'<span class="trend">{trend_svg(series, "Recent games")}</span>' if series else ""
+    name = html.escape(entry["stat"])
+    tip = f' title="{html.escape(tooltip)}"' if tooltip else ""
+    return (
+        '<div class="detail-row stat-row">'
+        f'<span class="stat-name"{tip}>{name}</span>'
+        f'<span class="num">{entry["value"]:.3g}</span>{meter}{trend}</div>'
+    )
 
 
 def render_other_stats_tab(detail: pd.Series | None, row: pd.Series) -> None:
-    """Volume trend plus supporting stats, each with a same-position percentile gauge."""
+    """Volume trend plus supporting stats, each with a same-position percentile meter."""
     volume = _decode(detail, "volume_trend")
     volume = volume if isinstance(volume, dict) else None
     others = _decode(detail, "other_stats")
     if not volume and not others:
-        st.caption("No prerendered supporting-stat detail — re-run `prophecize` to refresh.")
+        empty_mark("No supporting stats")
         return
     tips = load_stat_tooltips().get(row.get("League", ""), {})
-    for entry in ([volume] if volume else []) + list(others):
-        _render_stat_row(entry, tips.get(entry["stat"]))
-    st.caption("Gauge: percentile among same-position slate players, low → high.")
+    rows = "".join(
+        _stat_row(entry, tips.get(entry["stat"])) for entry in ([volume] if volume else []) + others
+    )
+    st.markdown(f'<div class="detail-rows">{rows}</div>', unsafe_allow_html=True)
 
 
-def _lift_survivors(
+def ranked_partners(
     items: list[dict],
     filtered: pd.DataFrame,
     focus_leg: dict,
-    ctxs: dict,
+    pair_rho: dict,
     mods: dict,
     platform: str | None,
-) -> list[tuple[dict, int, float]]:
-    """``(item, offer_idx, lift)`` for each partner with positive EV lift.
+) -> list[tuple[dict, int, SlipScore | None]]:
+    """``(item, offer_idx, pair score)`` for the best partners: player pairs by pair EV,
+    then lines by lift.
 
     Resolves each partner back to its offer row (``find_offer_idx`` pinned to the
-    displayed offer's book), builds a canonical candidate leg, and prices the pair
-    against the focus alone. A partner that isn't in the current grid (``idx is None``,
-    e.g. a Board selection narrower than the offer pool) has no computable lift and is
-    dropped, as is any candidate whose lift isn't positive (``ev_lift`` returns a raw EV
-    multiplier, so "positive lift" is ``> 1.0`` — the ``_edge_badge`` convention). A
-    partner the book refuses beside the focus prices at $0, so it drops the same way.
+    displayed offer's book). A player partner is priced as the two-leg pair the slip rail
+    would build; one the platform refuses beside the focus, or one the fit did not price,
+    has no pair EV and stays out. A team, matchup or game line enters no two-leg entry (an
+    app takes a line only beside two or more players), so it comes back with no pair score,
+    after the priced pairs, highest ``mult`` (the snapshot's both-hit lift) first. A partner
+    that isn't in the current grid (``idx is None``, e.g. a Board selection narrower than
+    the offer pool) stays out. At most ``_CORR_PARTNERS_SHOWN`` come back.
     """
-    survivors = []
+    priced, lines = [], []
     for item in items:
         idx = find_offer_idx(item, filtered, platform=platform)
         if idx is None:
             continue
-        lift = ev_lift(focus_leg, build_leg(filtered.loc[idx]), ctxs, mods, platform=platform or "")
-        if lift > 1.0:
-            survivors.append((item, idx, lift))
-    return survivors
+        partner = filtered.loc[idx]
+        if is_line(partner):
+            lines.append((item, idx, None))
+            continue
+        pair = score_slip(
+            [focus_leg, build_leg(partner)],
+            pair_rho,
+            mods,
+            platform=platform or "",
+            bankroll=Decimal("0"),
+        )
+        if not pair.banned and pair.ev is not None:
+            priced.append((item, idx, pair))
+    priced.sort(key=lambda entry: entry[2].ev, reverse=True)
+    lines.sort(key=lambda entry: entry[0]["mult"], reverse=True)
+    return (priced + lines)[:_CORR_PARTNERS_SHOWN]
+
+
+def _pair_ev_html(pair: SlipScore) -> str:
+    """The pair's EV as a bar off an even 1.0 (green above, red below) and its numeral; the
+    Model EV in the hover title.
+    """
+    mid = _EV_BAR_W / 2
+    lean = max(-_EV_REACH, min(_EV_REACH, pair.ev - 1)) / _EV_REACH * (mid - 1)
+    color = GREEN if pair.ev >= 1 else RED
+    return (
+        f'<div class="detail-row" style="grid-template-columns:{_EV_BAR_W}px 40px;border:0;'
+        f'padding:4px 0" title="Pair EV {pair.ev:.2f} · Model EV {number_text(pair.model_ev, ".2f")}">'
+        f'<svg viewBox="0 0 {_EV_BAR_W} 8" width="{_EV_BAR_W}" height="8">'
+        f'<line x1="{mid}" y1="0" x2="{mid}" y2="8" stroke="{BORDER}"/>'
+        f'<rect x="{min(mid, mid + lean):.1f}" y="1" width="{abs(lean):.1f}" height="6" rx="2" '
+        f'fill="{color}"/></svg><span class="num">{pair.ev:.2f}</span></div>'
+    )
+
+
+def _lift_html(item: dict, partner: pd.Series) -> str:
+    """A line's lift on the slip's both-hit chance, in the correlation's gold ∿ (DESIGN §2)."""
+    return (
+        f'<div title="Lift ×{item["mult"]:.2f} · Leg EV {number_text(partner["EV"], ".2f")}" '
+        f"style=\"font-family:'IBM Plex Mono',monospace;color:{GOLD};padding:4px 0\">"
+        f"∿×{item['mult']:.2f}</div>"
+    )
 
 
 def _render_corr_cards(
-    survivors: list[tuple[dict, int, float]],
-    group_label: str,
+    ranked: list[tuple[dict, int, SlipScore | None]],
+    heading: str,
     filtered: pd.DataFrame,
     tab_key_prefix: str,
 ) -> None:
-    """Render one correlated-partner group. ``survivors`` are the positive-lift partners
-    ``_lift_survivors`` already resolved to their offer rows, so the row's Boost/View
-    lookup is fixed to the displayed offer's own book (``find_correlation`` runs once per
-    platform; ``filtered`` can hold both books for a game, so the resolution is pinned).
+    """Render one correlated-partner group under ``heading``, a team mark.
+
+    ``ranked`` are the partners ``ranked_partners`` already resolved to their offer rows, so
+    the row's view/add lookup is fixed to the displayed offer's own book (``find_correlation``
+    runs once per platform; ``filtered`` can hold both books for a game, so the resolution is
+    pinned). A pair draws its EV bar; a line, which has no pair price, its lift. The label
+    reads off the offer row: the stored partner record has no market level, so it would label
+    a line as a player's prop.
     """
-    if not survivors:
+    if not ranked:
         return
-    st.markdown(f"**{group_label}**")
-    for i, (item, idx, lift) in enumerate(survivors):
-        col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
-        col1.markdown(f"**{leg_label(item)}**")
-        col2.markdown(f":green[**{lift - 1.0:+.1%} EV**]")
-        if col3.button("View", icon=":material/arrow_forward:", key=f"{tab_key_prefix}_view_{i}"):
+    st.markdown(f'<div class="detail-matchup">{heading}</div>', unsafe_allow_html=True)
+    for i, (item, idx, pair) in enumerate(ranked):
+        partner = filtered.loc[idx]
+        col1, col2, col3, col4 = st.columns([4, 2, 1, 1], vertical_alignment="center")
+        col1.markdown(leg_label(build_leg(partner)))
+        col2.markdown(
+            _lift_html(item, partner) if pair is None else _pair_ev_html(pair),
+            unsafe_allow_html=True,
+        )
+        if col3.button(
+            ":material/arrow_forward:",
+            help="Open",
+            key=f"{tab_key_prefix}_view_{i}",
+            type="tertiary",
+        ):
             st.session_state.detail_stack.append(idx)
             st.session_state.corr_nav = True
             st.rerun()
-        if col4.button("+ slip", icon=":material/add:", key=f"{tab_key_prefix}_slip_{i}"):
-            add_to_simple_slip(filtered.loc[idx])
-            st.toast(f"Added {filtered.loc[idx]['Player']} to slip")
+        if col4.button(
+            ":material/add:",
+            help="Add to slip",
+            key=f"{tab_key_prefix}_slip_{i}",
+            type="tertiary",
+            disabled=holds_other_app(partner["Platform"]),
+        ):
+            subject = offer_subject(partner)
+            if add_to_simple_slip(partner):
+                st.toast(f"Added {subject} to slip")
+            else:
+                st.toast(f"{subject} is already in the slip")
 
 
 def _select_history_df(
-    hist_df: pd.DataFrame, h2h_df: pd.DataFrame, league: str, opponent: str, row_id: int
+    hist_df: pd.DataFrame, h2h_df: pd.DataFrame, league: str, opponent: str, player: str
 ) -> pd.DataFrame:
     if hist_df.empty or league == "NFL" or h2h_df.empty:
         return hist_df
@@ -279,7 +315,9 @@ def _select_history_df(
         "Filter by opponent",
         options=["All games", f"vs {opponent}"],
         default="All games",
-        key=f"h2h_filter_{row_id}",
+        required=True,
+        key=f"h2h_filter_{league}_{player}_{opponent}",
+        label_visibility="collapsed",
     )
     return h2h_df if filter_opt == f"vs {opponent}" else hist_df
 
@@ -299,54 +337,15 @@ def render_history_tab(row: pd.Series) -> None:
         if league != "NFL" and opponent:
             h2h_df = build_h2h_history(row, league, stat_key, line, opponent, schema)
 
-    display_df = _select_history_df(hist_df, h2h_df, league, opponent, id(row))
+    display_df = _select_history_df(hist_df, h2h_df, league, opponent, row["Player"])
     if not display_df.empty:
         st.altair_chart(history_chart(display_df, line), width="stretch")
     elif hist_df.empty:
-        st.caption("No history available for this player/stat.")
-
-
-def render_model_tab(row: pd.Series) -> None:
-    """The model's fitted distribution vs. the app/consensus lines, plus P(over)."""
-    dist = row.get("Dist")
-    ev = row.get("Projection")
-    cv = row.get("CV")
-    line = row.get("Line")
-    if not (pd.notna(dist) and pd.notna(ev) and pd.notna(cv)):
-        st.caption("Distribution parameters unavailable — re-run `prophecize` to refresh.")
-        return
-
-    params = {
-        param: row.get(col) for col, param in DIST_PARAM_COLS.items() if pd.notna(row.get(col))
-    }
-    recal_raw = row.get("Model PIT Recal")
-    recal_blob = json.loads(recal_raw) if isinstance(recal_raw, str) and recal_raw else None
-    std = resolve_std(row.get("Projection STD"), ev, cv)
-    try:
-        df_pdf, y_title, is_continuous = distribution_frame(dist, ev, std, params, line, recal_blob)
-        chart = distribution_chart(
-            df_pdf,
-            is_continuous,
-            line,
-            row["Market"],
-            y_title,
-            projection=ev,
-            consensus_line=row.get("Consensus Line"),
-        )
-        st.altair_chart(chart, width="stretch")
-        p_over = _p_over(row)
-        if p_over is not None:
-            st.markdown(f":green[**P(over) {p_over:.0%}**]")
-        st.caption(
-            ":green[over] / :red[under] mass · app line (dashed white) · "
-            ":gray[consensus line (solid)] · model projection (gold dot)"
-        )
-    except Exception as e:
-        st.error(f"Error computing distribution: {e}")
+        empty_mark("No history")
 
 
 def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
-    """Same-team and opponent partners that clear the positive-EV-lift threshold."""
+    """Same-team and opponent partners: each side's best pairs by fitted EV, then its lines."""
     # A parquet round-trip decodes a list<struct> cell to a numpy ndarray, not a
     # list — `x or []` on a >1-element ndarray raises (ambiguous truth value), so
     # branch on identity and convert explicitly instead of relying on truthiness.
@@ -356,11 +355,12 @@ def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
     opp_items = [] if raw_opp is None else list(raw_opp)
     platform = row.get("Platform")
     focus_leg = build_leg(row)
-    ctxs = load_game_ctxs()
+    pair_rho = load_pair_rho()
     mods = load_pair_modifiers()
-    same = _lift_survivors(same_items, filtered, focus_leg, ctxs, mods, platform)
-    opp = _lift_survivors(opp_items, filtered, focus_leg, ctxs, mods, platform)
-    _render_corr_cards(same, f"Same team — {row['Team']}", filtered, "corr_same")
-    _render_corr_cards(opp, f"Opponent — {row['Opponent']}", filtered, "corr_opp")
+    same = ranked_partners(same_items, filtered, focus_leg, pair_rho, mods, platform)
+    opp = ranked_partners(opp_items, filtered, focus_leg, pair_rho, mods, platform)
+    league = str(row.get("League", ""))
+    _render_corr_cards(same, team_mark(league, str(row["Team"])), filtered, "corr_same")
+    _render_corr_cards(opp, team_mark(league, str(row["Opponent"])), filtered, "corr_opp")
     if not same and not opp:
-        st.caption("No correlated legs cleared the positive-EV-lift threshold for this offer.")
+        empty_mark("No correlated legs")

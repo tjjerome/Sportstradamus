@@ -1,19 +1,17 @@
-"""Bet-sizing and contest-construction strategies.
+"""Bet sizing, Pick'em entry construction, and the simulated-bettor ledger.
 
-Phase 3 §3.1 introduces fractional-Kelly sizing here; §3.3 adds the
-:mod:`underdog_pickem` orchestrator behind ``bet pickem``.
+``kelly`` sizes stakes, ``underdog_pickem`` builds the entries behind ``bet pickem``, and
+``ledger`` commits the simulated bettors' entries. ``profit_sim`` is the Kelly-sized backtest.
+Underscore-prefixed modules are internal to this package.
 """
 
 from sportstradamus.strategies.kelly import (
     DEFAULT_KELLY_FRACTION,
-    LIVE_BLEND_FLOOR,
-    LIVE_BLEND_FULL,
     MAX_FRACTION_OF_BANKROLL,
     SHRINKAGE_FLOOR,
     KellyCandidate,
     fractional_kelly_stake,
     joint_kelly_portfolio,
-    resolve_shrinkage,
 )
 from sportstradamus.strategies.underdog_pickem import (
     PickemConfig,
@@ -23,8 +21,6 @@ from sportstradamus.strategies.underdog_pickem import (
 
 __all__ = [
     "DEFAULT_KELLY_FRACTION",
-    "LIVE_BLEND_FLOOR",
-    "LIVE_BLEND_FULL",
     "MAX_FRACTION_OF_BANKROLL",
     "SHRINKAGE_FLOOR",
     "KellyCandidate",
@@ -33,5 +29,4 @@ __all__ = [
     "construct_entries",
     "fractional_kelly_stake",
     "joint_kelly_portfolio",
-    "resolve_shrinkage",
 ]

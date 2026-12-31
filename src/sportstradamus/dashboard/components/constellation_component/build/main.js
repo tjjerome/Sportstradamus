@@ -41,11 +41,12 @@
   const baseEdges = edgeSvg.querySelector("g.base");
   const chartDiv = document.getElementById("chart");
   const card = document.getElementById("card");
+  const said = document.getElementById("said");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CONFIG = { displayModeBar: false, scrollZoom: false, responsive: true };
   const LOWER_CONFIG = { staticPlot: true, responsive: true, displayModeBar: false };
   const FRAME_PAD = 8; // headroom so top-row star labels aren't clipped
-  const HOVER_FAINT = 0.18; // faint opacity for a hidden edge previewed on hover
+  const HOVER_SHARE = 0.45; // of its lit opacity, what a tie previewed on hover shows at
   const HIDE_DELAY_MS = 220; // hover-intent: keep the card while the cursor travels to it
   // A fresh desktop card lets presses through to the stars under it, and takes the pointer only
   // once the pointer has rested on its star this long: longer than a pointer takes to pass over
@@ -75,11 +76,13 @@
   const RECEDE_MS = 500; // wider on or off: the map glides between its poses
   const DEEP_GROUPS = ".tracedeep, .tracedeep_banned, #edges g.lens";
   const SKY_GROUPS = ".tracewider, .tracewider_labels, .tracewider_banned";
-  // The opacity a star wears while a click contradicts its in_slip: a candidate or deep star
-  // lights fully, a slip star dims to layout.meta's dim_alpha, and a wider star hides until
-  // Python redraws it as a slip leg.
-  const FLIP_OPACITY = { candidate: 1, deep: 1, wider: 0 };
+  // The opacity a star out of the slip wears while a click contradicts its in_slip, by trace: a
+  // candidate, deep or game star lights fully, and a wider star hides until Python redraws it as
+  // a slip leg. A slip star dims to layout.meta's dim_alpha instead (flipOpacity).
+  const FLIP_OPACITY = { candidate: 1, deep: 1, game: 1, wider: 0 };
   const NO_EDGES = { edges: [], focus_scale: 1 }; // an empty figure carries no layout.meta
+  // A player star's customdata ends at its in-slip flag, cd[10]; a line's goes on (showCard).
+  const PLAYER_FIELDS = 11;
   const REDUCED_MOTION =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const COARSE_POINTER =
@@ -106,6 +109,7 @@
   let holdTimer = null;
   let pointer = [0, 0]; // the pointer's last position, which a pending hide checks
   let activeKey = null; // key whose card is showing
+  let walked = null; // key of the star the keyboard is on; null while the pointer drives
 
   // --- Figure layers -----------------------------------------------------------
   function render(args) {
@@ -212,6 +216,7 @@
     Plotly.react(chartDiv, upper, without(layout, ["images", "shapes", "meta"]), CONFIG);
     if (!shown) attachHandlers();
     drawEdges();
+    if (walked) revisit();
     let motion = [];
     if (shown && !REDUCED_MOTION) {
       if (lens.deep && !shown.deep) {
@@ -253,9 +258,14 @@
       const points = trace.customdata;
       if (!points) return;
       points.forEach(function (cd) {
-        inSlip[cd[0]] = !!cd[8];
+        inSlip[cd[0]] = !!cd[10];
       });
       const opacity = trace.marker.opacity === undefined ? 1 : trace.marker.opacity;
+      // A trace whose stars wear a gradient (a game line's two teams) carries its flip look as
+      // {color, gradient}, the gradient's right-hand ends beside the fills; any other trace
+      // carries the fills alone, and a wider trace none (constellation_traces.fill_meta).
+      const gradient = trace.marker.gradient;
+      const flip = Array.isArray(trace.meta) ? { color: trace.meta } : trace.meta || {};
       const star = {
         index: index,
         name: trace.name,
@@ -267,15 +277,17 @@
         y: trace.y,
         sizes: trace.marker.size,
         colors: perPoint(trace.marker.color, points),
+        gradients: gradient && perPoint(gradient.color, points),
         opacities: perPoint(opacity, points),
-        flipColors: trace.meta,
-        flipOpacity: trace.name === "active" ? meta.dim_alpha : FLIP_OPACITY[trace.name],
+        flipColors: flip.color,
+        flipGradients: flip.gradient,
       };
       const next = look(star);
       star.flipped = next.flipped;
       if (next.flipped) {
         trace.marker.color = next.colors;
         trace.marker.opacity = next.opacities;
+        if (gradient) gradient.color = next.gradients;
       }
       stars.push(star);
     });
@@ -527,57 +539,62 @@
     return key in intents ? intents[key].lit : !!inSlip[key];
   }
 
-  // A star trace's colours and opacities as the paint rule has them, and which points flipped.
+  // A star trace's colours, gradient ends and opacities as the paint rule has them, and which
+  // points flipped. A trace with no gradient has no gradient ends.
   function look(star) {
     const colors = star.colors.slice();
+    const gradients = star.gradients && star.gradients.slice();
     const opacities = star.opacities.slice();
     const flipped = [];
     star.keys.forEach(function (key, i) {
       if (isLit(key) === inSlip[key]) return;
       flipped.push(i);
       if (star.flipColors) colors[i] = star.flipColors[i];
-      opacities[i] = star.flipOpacity;
+      if (star.flipGradients) gradients[i] = star.flipGradients[i];
+      opacities[i] = flipOpacity(star, key);
     });
-    return { flipped: flipped.join(), colors: colors, opacities: opacities };
+    return { flipped: flipped.join(), colors: colors, gradients: gradients, opacities: opacities };
+  }
+
+  // Read per star, not per trace: the game trace holds slip stars and candidates side by side.
+  function flipOpacity(star, key) {
+    return inSlip[key] ? meta.dim_alpha : FLIP_OPACITY[star.name];
   }
 
   // A wider star a click has hidden stays out of reach of hover and clicks until Python
   // redraws it.
   function hidden(star, i) {
     const key = star.keys[i];
-    return (isLit(key) === inSlip[key] ? star.opacities[i] : star.flipOpacity) === 0;
+    return (isLit(key) === inSlip[key] ? star.opacities[i] : flipOpacity(star, key)) === 0;
   }
 
   // Repaints stars and ties after a click. Only star traces whose flipped points changed are
-  // restyled, so a click restyles one trace.
+  // restyled, so a click restyles one trace. A trace restyles on its own because only a trace
+  // that wears a gradient has gradient ends to repaint.
   function paint() {
-    const index = [];
-    const colors = [];
-    const opacities = [];
     stars.forEach(function (star) {
       const next = look(star);
       if (next.flipped === star.flipped) return;
       star.flipped = next.flipped;
-      index.push(star.index);
-      colors.push(next.colors);
-      opacities.push(next.opacities);
+      const update = { "marker.color": [next.colors], "marker.opacity": [next.opacities] };
+      if (next.gradients) update["marker.gradient.color"] = [next.gradients];
+      Plotly.restyle(chartDiv, update, [star.index]);
     });
-    if (index.length) {
-      Plotly.restyle(chartDiv, { "marker.color": colors, "marker.opacity": opacities }, index);
-    }
     paintEdges(lines);
   }
 
   // A tie touching a pending intent shows the slip to come — lit only when both ends are —
-  // and every other tie keeps the server's opacity. Hover lifts a star's ties to HOVER_FAINT.
+  // and every other tie keeps the server's opacity. Hover lifts the ties that help
+  // a star, the stronger the brighter; the ones that fight it wait until both legs are in.
   function paintEdges(list) {
     list.forEach(function (line) {
       const rec = line.rec;
       let alpha = rec.opacity;
       if (rec.a in intents || rec.b in intents) {
-        alpha = isLit(rec.a) && isLit(rec.b) ? rec.lit : meta.edge_base;
+        alpha = isLit(rec.a) && isLit(rec.b) ? rec.lit : rec.base;
       }
-      if (previewKey === rec.a || previewKey === rec.b) alpha = Math.max(alpha, HOVER_FAINT);
+      const previewed = previewKey === rec.a || previewKey === rec.b;
+      if (previewed && rec.dash !== "dot") alpha = Math.max(alpha, rec.lit * HOVER_SHARE);
       line.el.style.opacity = alpha;
     });
   }
@@ -603,6 +620,7 @@
         i: pt.pointNumber,
       };
       if (hidden(hit.star, hit.i)) return;
+      walked = null;
       preview(hit.star.keys[hit.i]);
       showCard(hit);
     });
@@ -653,6 +671,86 @@
     card.addEventListener("mouseleave", function () {
       if (!MOBILE) hideCard();
     });
+    document.addEventListener("keydown", onKey);
+    // A press hands the map back to the pointer before the focus it moves could close a card.
+    window.addEventListener(
+      "pointerdown",
+      function () {
+        walked = null;
+      },
+      true
+    );
+    [chartDiv, card].forEach(function (el) {
+      el.addEventListener("focusout", function (event) {
+        const to = event.relatedTarget;
+        if (walked && to !== chartDiv && !card.contains(to)) leave();
+      });
+    });
+  }
+
+  // --- Keyboard ----------------------------------------------------------------
+  // The arrows walk the stars left to right, each showing its card, and Enter or Space toggles
+  // the one they are on. Tab goes on to the card's own buttons, which answer Enter themselves.
+  function onKey(event) {
+    if (event.key === "Escape" && walked) leave();
+    if (event.target !== chartDiv) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      walk(step);
+    } else if (walked && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      toggle(walked);
+      revisit();
+    }
+  }
+
+  // Every star a pointer could reach, left to right.
+  function walkable() {
+    const out = [];
+    stars.forEach(function (star) {
+      star.keys.forEach(function (key, i) {
+        if (!hidden(star, i)) out.push({ star: star, i: i });
+      });
+    });
+    return out.sort(function (a, b) {
+      return a.star.x[a.i] - b.star.x[b.i];
+    });
+  }
+
+  function walk(step) {
+    const order = walkable();
+    if (!order.length) return;
+    const at = order.findIndex(isWalked);
+    const start = step > 0 ? -1 : order.length; // off the map: the first arrow lands on an end
+    visit(order[((at < 0 ? start : at) + step + order.length) % order.length]);
+  }
+
+  function isWalked(hit) {
+    return hit.star.keys[hit.i] === walked;
+  }
+
+  function visit(hit) {
+    const cd = hit.star.points[hit.i];
+    walked = cd[0];
+    preview(walked);
+    showCard(hit);
+    // A line's name is its whole label, market, side and line included.
+    const leg = cd.length > PLAYER_FIELDS ? cd[1] : cd.slice(1, 5).join(" ");
+    const ev = cd[7] === null ? "no EV" : "EV " + Number(cd[7]).toFixed(3);
+    said.textContent = [leg, ev, isLit(walked) ? "in the slip" : "not in the slip"].join(", ");
+  }
+
+  // Shows the walked star afresh after its state or the whole map changed, unless it is gone.
+  function revisit() {
+    const hit = walkable().find(isWalked);
+    if (hit) visit(hit);
+    else leave();
+  }
+
+  function leave() {
+    hideCard();
+    walked = null;
   }
 
   // The star under a click, picked by plotly's own closest-point rule so the star whose card
@@ -681,7 +779,9 @@
   // --- Hover card --------------------------------------------------------------
   function showCard(hit) {
     clearTimeout(hideTimer);
-    const cd = hit.star.points[hit.i]; // [key, player, market, bet, line, win, boost, kelly, inSlip]
+    // [key, player, market, bet, line, win, boost, ev, model_win, model_ev, inSlip], and on a
+    // line's star [..., level, book, sim, team codes] (constellation_traces.card_row)
+    const cd = hit.star.points[hit.i];
     activeKey = cd[0];
     card.innerHTML = cardHtml(cd);
     card.querySelector(".cst-btn.cst-detail").addEventListener("click", function () {
@@ -706,7 +806,7 @@
         card.classList.add("cst-held");
       }, HOLD_MS);
     } else {
-      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      card.scrollIntoView({ block: "nearest", behavior: REDUCED_MOTION ? "auto" : "smooth" });
     }
   }
 
@@ -736,6 +836,8 @@
   }
 
   function hideCard() {
+    // Hiding the card would drop the keyboard's focus with it.
+    if (walked && card.contains(document.activeElement)) chartDiv.focus();
     clearTimeout(holdTimer);
     card.classList.remove("cst-held");
     card.classList.add("cst-hidden");
@@ -745,8 +847,9 @@
   }
 
   // --- Card content ------------------------------------------------------------
+  // A chance nothing priced (no model, no book, no simulation) arrives null and reads "—".
   function pct(v) {
-    return Math.round((Number(v) || 0) * 100) + "%";
+    return v === null ? "—" : Math.round(Number(v) * 100) + "%";
   }
 
   function initials(name) {
@@ -801,6 +904,11 @@
       : '<div class="cst-shot">' + esc(initials(player)) + "</div>";
   }
 
+  // A team's code in the headshot's disc, where a player's initials would be.
+  function codeHtml(code) {
+    return '<div class="cst-shot">' + esc(code) + "</div>";
+  }
+
   // The platform's refusal to pair this leg with one already in the slip, worded
   // server-side. Most stars carry none, and those draw no row.
   function banHtml(key) {
@@ -808,28 +916,47 @@
     return ban ? '<div class="cst-ban">' + esc(ban) + "</div>" : "";
   }
 
+  // A team, matchup or game line has no face and no model. Its team codes stand where a
+  // headshot goes, its name is its label (which already reads market, side and line), and the
+  // chances it has stand where the model's would.
   function cardHtml(cd) {
     const player = cd[1];
     const market = cd[2];
     const bet = cd[3];
     const line = cd[4];
     const win = cd[5];
-    const boost = cd[6];
-    const kelly = cd[7];
+    const boost = (Number(cd[6]) || 1).toFixed(2) + "x";
+    const ev = cd[7];
+    const isLine = cd.length > PLAYER_FIELDS;
+    // A leg the fit did not price (one side posted) has no win chance or EV of its own.
+    const fitted =
+      ev === null
+        ? boost + " · no EV"
+        : "Win " + pct(win) + " · " + boost + ' · <span class="cst-ev">EV ' +
+          Number(ev).toFixed(3) + "</span>";
+    const modelEv = cd[9] === null ? "—" : Number(cd[9]).toFixed(2);
+    const chances = isLine
+      ? "Fit " + pct(win) + " · Book " + pct(cd[12]) + " · Sim " + pct(cd[13])
+      : "Model win " + pct(cd[8]) + " · Model EV " + modelEv;
+    // An alternate rung names its ladder's main line (layout.meta.alts) on its leg line; a
+    // line's card has no leg line, so the note takes one of its own.
+    const leg = isLine
+      ? []
+      : [esc(market) + " · " + esc(bet) + ' <span class="cst-num">' + esc(line) + "</span>"];
+    const alt = meta.alts && meta.alts[cd[0]];
+    if (alt) leg.push('<span class="cst-num">' + esc(alt) + "</span>");
     return [
       '<div class="cst-head">',
-      shotHtml(player),
+      isLine ? cd[14].map(codeHtml).join("") : shotHtml(player),
       '<div class="cst-id"><div class="cst-name">',
       esc(player),
-      '</div><div class="cst-leg">',
-      esc(market) + " · " + esc(bet) + " " + esc(line),
-      "</div></div></div>",
-      '<div class="cst-stats">Win ',
-      pct(win),
-      " · ",
-      (Number(boost) || 1).toFixed(2),
-      'x · <span class="cst-kelly">Kelly ',
-      pct(kelly),
+      "</div>",
+      leg.length ? '<div class="cst-leg">' + leg.join(" · ") + "</div>" : "",
+      "</div></div>",
+      '<div class="cst-stats">',
+      fitted,
+      '<br><span class="cst-model">',
+      chances,
       "</span></div>",
       banHtml(cd[0]),
       sparkHtml(cd[0]),

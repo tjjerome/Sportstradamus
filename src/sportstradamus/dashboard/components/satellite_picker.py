@@ -1,10 +1,10 @@
 """Supplemental leg data — non-star legs that ride along in a same-game slip.
 
 The constellation builder is same-game (DESIGN §4a), so a leg from another game can
-never be one of its stars. A game whose ``K`` > 0 legs sit on only one of its two teams
-can't form a valid parlay alone (``validate_parlay_legs`` needs two distinct teams), so
-:func:`satellite_groups` offers ``K`` > 0 legs from *other* games on the platform,
-grouped by game — the "look wider" lens (``constellation_wider``) scatters its output
+never be one of its stars. A game whose priced legs sit on only one of its two teams can't
+form a valid parlay alone (``validate_parlay_legs`` needs two distinct teams), so
+:func:`satellite_groups` offers the priced legs of *other* games on the platform, grouped
+by game — the "look wider" lens (``constellation_wider``) scatters its output
 through the open sky around the map, clustered by game; tapping one adds it as a
 satellite.
 
@@ -21,44 +21,51 @@ from collections.abc import Mapping
 import pandas as pd
 import streamlit as st
 
-from sportstradamus.dashboard.legs import corr_key
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.dashboard.components.constellation_wider import WIDER_GAMES
+from sportstradamus.dashboard.narrative import game_mask
+from sportstradamus.leg_schema import GameKey, leg_label
+from sportstradamus.prediction.team_legs import corr_key
 
 # Top legs offered per other game — enough to grab a small second cluster, few enough
 # that one game's sky cluster still reads as a group.
-_PER_GAME_CAP = 6
+PER_GAME_CAP = 6
 
 
 def satellite_groups(
     offers: pd.DataFrame,
     *,
-    focus_game: str,
+    focus: GameKey,
     platform: str,
     exclude_keys: set[str],
 ) -> list[tuple[str, list[dict]]]:
-    """Other-game edge legs to offer, grouped by game, games ranked by best edge.
+    """Other games' priced legs to offer, grouped by game, games ranked by their best EV.
 
-    Filters ``offers`` to model-liked legs (``K`` > 0) on ``platform`` in games other
-    than ``focus_game``, drops anything already in the slip (``exclude_keys`` of
-    ``corr_key``), keeps each game's top ``_PER_GAME_CAP`` by ``K``, and orders the
-    games by their single strongest leg so the best options lead.
+    Filters ``offers`` to the legs the fit priced on ``platform`` in games other than
+    ``focus``, drops anything already in the slip (``exclude_keys`` of
+    ``corr_key``), keeps each game's top ``PER_GAME_CAP`` legs by ``EV``, and orders the
+    games by their single highest-EV leg so the best options lead. A leg's alt lines
+    share one ``corr_key`` and the sky draws one star per key, so each leg is offered
+    once, on its best-EV line. Only the ``WIDER_GAMES`` games the lens draws come back:
+    the builder works out a hover card for every row it is handed.
     """
     if offers.empty:
         return []
+    league, date, game = focus
     pool = offers[
-        (offers["Platform"] == platform) & (offers["Game"] != focus_game) & (offers["Kelly"] > 0)
+        (offers["Platform"] == platform)
+        & ~game_mask(offers, league, game, date)
+        & offers["EV"].notna()
     ]
     groups: list[tuple[str, list[dict]]] = []
-    for game, block in pool.groupby("Game", sort=False):
-        rows = [
-            row
-            for row in block.sort_values("Kelly", ascending=False).to_dict("records")
-            if corr_key(row) not in exclude_keys
-        ]
+    for (_, game), block in pool.groupby(["League", "Game"], sort=False):
+        best: dict[str, dict] = {}
+        for row in block.sort_values("EV", ascending=False).to_dict("records"):
+            best.setdefault(corr_key(row), row)
+        rows = [row for key, row in best.items() if key not in exclude_keys]
         if rows:
-            groups.append((str(game), rows[:_PER_GAME_CAP]))
-    groups.sort(key=lambda g: float(g[1][0]["Kelly"]), reverse=True)
-    return groups
+            groups.append((str(game), rows[:PER_GAME_CAP]))
+    groups.sort(key=lambda g: float(g[1][0]["EV"]), reverse=True)
+    return groups[:WIDER_GAMES]
 
 
 def render_added_legs(

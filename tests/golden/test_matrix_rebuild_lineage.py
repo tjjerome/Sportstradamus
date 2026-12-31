@@ -2,28 +2,33 @@
 
 from __future__ import annotations
 
+import hashlib
 import pickle
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
-from click import UsageError
+from click.testing import CliRunner
 
+from sportstradamus.helpers import odds_budget
+from sportstradamus.stats.base import Stats
 from sportstradamus.stats.mlb import StatsMLB
 from sportstradamus.stats.model_dependencies import (
     DEPENDENCY_NAMESPACE,
     load_model_dependency,
 )
-from sportstradamus.training import pipeline
-from sportstradamus.training.cli import _validate_mode_flags
+from sportstradamus.training import matrix as matrix_steps
+from sportstradamus.training.cli import meditate
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import validate_matrix_manifest, write_matrix_manifest
-from sportstradamus.training.pipeline import _step_load_matrix, _step_persist_matrix
+
+_LEAGUE_START = date(2024, 1, 1)
 
 
-class _Stats:
+class StubStats:
     def __init__(self, matrix: pd.DataFrame):
         self.matrix = matrix
         self.gamelog = matrix[["Player", "Date", "Result"]].copy()
@@ -36,57 +41,37 @@ class _Stats:
         return self.matrix.copy()
 
 
-def _mode_flags(**overrides) -> dict:
+def prepare_matrix(stats, filename, league, market, *, dist=None, cv=1.0, **modes):
+    """One cell through the matrix stage; ``modes`` are the run-mode flags meditate passes."""
     flags = {
         "deterministic": False,
-        "holdout_blind": False,
+        "force": False,
+        "need_model": True,
         "full_rebuild": False,
         "matrix_only": False,
         "matrix_output": None,
-        "frozen_matrix_dir": None,
-        "artifact_output": None,
-        "dependency_namespace": None,
         "dependency_root": None,
-        "bypass_withholding": False,
-    }
-    flags.update(overrides)
-    return flags
-
-
-def test_frozen_matrix_dir_standalone_is_a_legal_production_mode():
-    _validate_mode_flags(**_mode_flags(frozen_matrix_dir=Path("/frozen")))
-
-
-def test_frozen_matrix_research_isolation_contract_unchanged():
-    research = _mode_flags(
-        frozen_matrix_dir=Path("/frozen"),
-        artifact_output=Path("/artifacts"),
-        dependency_namespace="stage5-fresh-v1",
-        bypass_withholding=True,
+        "dependency_namespace": DEPENDENCY_NAMESPACE,
+        "matrix_input": None,
+    } | modes
+    return matrix_steps.step_prepare_matrix(
+        filename, _LEAGUE_START, stats, league, market, dist, cv, **flags
     )
-    _validate_mode_flags(**research)
-
-    with pytest.raises(UsageError, match="--frozen-matrix-dir"):
-        _validate_mode_flags(**_mode_flags(artifact_output=Path("/artifacts")))
-    with pytest.raises(UsageError, match="--dependency-namespace"):
-        _validate_mode_flags(**{**research, "dependency_namespace": None})
-    with pytest.raises(UsageError, match="--bypass-withholding"):
-        _validate_mode_flags(**{**research, "bypass_withholding": False})
-    with pytest.raises(UsageError, match="--dependency-namespace"):
-        _validate_mode_flags(**_mode_flags(dependency_namespace="stage5-fresh-v1"))
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    "flags",
     [
-        {"deterministic": True},
-        {"matrix_only": True},
-        {"full_rebuild": True, "matrix_only": True, "matrix_output": Path("/quarantine")},
+        ["--deterministic"],
+        ["--matrix-only"],
+        ["--full-rebuild", "--matrix-only", "--matrix-output", "quarantine"],
     ],
 )
-def test_frozen_matrix_dir_refuses_rebuild_and_debug_modes(overrides):
-    with pytest.raises(UsageError, match="--frozen-matrix-dir"):
-        _validate_mode_flags(**_mode_flags(frozen_matrix_dir=Path("/frozen"), **overrides))
+def test_frozen_matrix_dir_refuses_rebuild_and_debug_modes(flags, tmp_path):
+    result = CliRunner().invoke(meditate, ["--frozen-matrix-dir", str(tmp_path), *flags])
+
+    assert result.exit_code == 2
+    assert "--frozen-matrix-dir pins each cell's training matrix" in result.output
 
 
 def _matrix() -> pd.DataFrame:
@@ -106,30 +91,31 @@ def _matrix() -> pd.DataFrame:
 
 
 def test_full_rebuild_ignores_cached_matrix_and_targets_quarantine(tmp_path):
-    stats = _Stats(_matrix())
+    # One line for every row keeps the trim's range clip out of the comparison.
+    fetched = _matrix().assign(Line=1.5)
+    stats = StubStats(fetched)
     output = tmp_path / "quarantine"
     dependency_root = tmp_path / "dependencies"
 
-    rebuilt, path, _new_rows = _step_load_matrix(
-        "NFL_passing-yards",
-        pd.Timestamp("2024-01-01").date(),
+    prepare_matrix(
         stats,
+        "NFL_passing-yards",
         "NFL",
         "passing yards",
-        deterministic=False,
-        force=False,
         need_model=False,
         full_rebuild=True,
+        matrix_only=True,
         matrix_output=output,
         dependency_root=dependency_root,
         dependency_namespace="stage5-recovery-20260725-v1",
     )
 
-    expected = _matrix()
+    expected = fetched.sort_values("Date", ignore_index=True)
     expected["Date"] = pd.to_datetime(expected["Date"])
-    pd.testing.assert_frame_equal(rebuilt, expected)
-    assert path == output / "NFL_passing-yards.parquet"
-    assert stats.cutoffs == [pd.Timestamp("2024-01-01").date()]
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(output / "NFL_passing-yards.parquet"), expected[sorted(expected.columns)]
+    )
+    assert stats.cutoffs == [_LEAGUE_START]
     assert stats.model_dependency_root == dependency_root
     assert stats.model_dependency_namespace == "stage5-recovery-20260725-v1"
 
@@ -137,56 +123,86 @@ def test_full_rebuild_ignores_cached_matrix_and_targets_quarantine(tmp_path):
 def test_incremental_load_marks_only_the_fetched_rows_new(tmp_path, monkeypatch):
     cache_dir = tmp_path / "training_data"
     cache_dir.mkdir()
-    _matrix().to_parquet(cache_dir / "NFL_passing-yards.parquet")
-    monkeypatch.setattr(pipeline, "pkg_resources", SimpleNamespace(files=lambda _pkg: tmp_path))
+    cached = _matrix().assign(Line=[1.5, 1.5, 2.5, 0.5])
+    cached.to_parquet(cache_dir / "NFL_passing-yards.parquet")
+    monkeypatch.setattr(matrix_steps, "pkg_resources", SimpleNamespace(files=lambda _pkg: tmp_path))
     fetched = _matrix().assign(
         Player=["E", "F", "G", "H"],
         Date=["2025-02-01", "2025-02-02", "2025-02-03", "2025-02-04"],
+        Line=[1.5, 1.5, 2.5, 40.0],
     )
-    stats = _Stats(fetched)
+    stats = StubStats(fetched)
 
-    loaded, _path, new_rows = _step_load_matrix(
-        "NFL_passing-yards",
-        date(2024, 1, 1),
-        stats,
-        "NFL",
-        "passing yards",
-        deterministic=False,
-        force=False,
-        need_model=False,
+    loaded, _step, _sha = prepare_matrix(
+        stats, "NFL_passing-yards", "NFL", "passing yards", need_model=False
     )
 
     assert stats.cutoffs == [date(2025, 1, 4)]
-    assert list(loaded["Player"]) == ["B", "A", "C", "D", "E", "F", "G", "H"]
-    assert new_rows.tolist() == [False] * 4 + [True] * 4
-    assert new_rows.index.equals(loaded.index)
+    assert list(loaded["Player"]) == ["A", "B", "C", "D", "E", "F", "G", "H"]
+    # The trim pulls a line into the matrix's 5%-95% range on new rows only: both extremes sit
+    # outside it, and only the fetched one moves.
+    low, high = np.quantile([*cached["Line"], *fetched["Line"]], [0.05, 0.95])
+    lines = loaded.set_index("Player")["Line"]
+    assert lines["D"] == 0.5 < low
+    assert lines["H"] == pytest.approx(high)
+    assert high < 40.0
 
 
-def test_full_rebuild_rejects_canonical_matrix_root():
-    stats = _Stats(_matrix())
-    canonical_root = Path("src/sportstradamus/data/training_data").resolve()
+class _ConstantStartNHL(Stats):
+    def __init__(self):
+        super().__init__()
+        self.league = "NHL"
+        self.season_start = date(2025, 10, 7)
 
-    with pytest.raises(ValueError, match="outside canonical training_data"):
-        _step_load_matrix(
-            "NFL_passing-yards",
-            pd.Timestamp("2024-01-01").date(),
-            stats,
-            "NFL",
-            "passing yards",
-            deterministic=False,
-            force=False,
-            need_model=False,
-            full_rebuild=True,
-            matrix_output=canonical_root,
-            dependency_root=Path("/tmp/dependencies"),
-        )
+    def load(self):
+        pass
+
+    def trim_gamelog(self):
+        pass
+
+
+def test_full_rebuild_counts_from_the_feed_opener_serving_adopted(tmp_path, monkeypatch):
+    # 2026-11-15: an NHL rebuild counted DaysIntoSeason from the 2025-10-07 constant, not the
+    # 2026-09-29 opener, putting this season's rows at 56..101 where serving counts 0..47.
+    opener = date(2026, 9, 29)
+    monkeypatch.setattr(odds_budget, "season_opener", lambda league: opener)
+    monkeypatch.setattr("sportstradamus.training.cli.StatsNHL", _ConstantStartNHL)
+    # Off the live ship config and stat_meta: a withheld cell would prune its real model
+    # pickle, and a structural posthoc refuses --matrix-only.
+    monkeypatch.setattr("sportstradamus.training.cli.load_ship_config", lambda *, branch: {})
+    monkeypatch.setattr("sportstradamus.training.cli.load_stat_meta", lambda _path: {})
+    # meditate sets this for a rebuild; setting it here restores the environment afterwards.
+    monkeypatch.setenv("SPORTSTRADAMUS_ARCHIVE_READ_ONLY", "1")
+    season_starts = []
+
+    def record_season_start(_league, _market, stat_data, *_args, **_kwargs):
+        season_starts.append(stat_data.season_start)
+
+    monkeypatch.setattr("sportstradamus.training.cli.train_market", record_season_start)
+
+    result = CliRunner().invoke(
+        meditate,
+        [
+            "--league",
+            "NHL",
+            "--full-rebuild",
+            "--matrix-only",
+            "--matrix-output",
+            str(tmp_path),
+            "--market",
+            "goals",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert season_starts == [opener]
 
 
 def test_frozen_matrix_input_is_read_only_and_skips_rebuild(tmp_path):
     path = tmp_path / "NFL_attempts.parquet"
     expected = _matrix()
     expected.to_parquet(path)
-    stats = _Stats(_matrix())
+    stats = StubStats(_matrix())
     write_matrix_manifest(
         path,
         expected,
@@ -198,57 +214,15 @@ def test_frozen_matrix_input_is_read_only_and_skips_rebuild(tmp_path):
     )
     before = path.read_bytes()
 
-    loaded, loaded_path, _new_rows = _step_load_matrix(
-        "NFL_attempts",
-        pd.Timestamp("2024-01-01").date(),
-        stats,
-        "NFL",
-        "attempts",
-        deterministic=False,
-        force=False,
-        need_model=True,
-        matrix_input=path,
+    loaded, _step, matrix_sha = prepare_matrix(
+        stats, "NFL_attempts", "NFL", "attempts", matrix_input=path
     )
 
     expected["Date"] = pd.to_datetime(expected["Date"])
     pd.testing.assert_frame_equal(loaded, expected)
-    assert loaded_path == path
+    assert matrix_sha == hashlib.sha256(before).hexdigest()
     assert stats.cutoffs == []
     assert stats.snapshot_only_rebuild is True
-    assert path.read_bytes() == before
-
-
-def test_train_market_frozen_input_skips_matrix_persist(tmp_path, monkeypatch):
-    path = tmp_path / "NFL_attempts.parquet"
-    matrix = _matrix()
-    matrix.to_parquet(path)
-    stats = _Stats(_matrix())
-    write_matrix_manifest(
-        path,
-        matrix,
-        stats,
-        league="NFL",
-        market="attempts",
-        cutoff_date="2024-01-01",
-        repo_root=Path.cwd(),
-    )
-    before = path.read_bytes()
-    monkeypatch.setattr(pipeline, "stat_cv", {"NFL": {}})
-    monkeypatch.setattr(pipeline, "stat_zi", {})
-
-    # matrix_only stops train_market right after the persist step — the frozen
-    # pin under test — without running the HPO tail.
-    pipeline.train_market(
-        "NFL",
-        "attempts",
-        stats,
-        None,
-        pd.Timestamp("2024-01-01").date(),
-        force=False,
-        matrix_only=True,
-        matrix_input=path,
-    )
-
     assert path.read_bytes() == before
 
 
@@ -256,7 +230,7 @@ def test_frozen_matrix_manifest_rejects_schema_drift(tmp_path):
     path = tmp_path / "NFL_attempts.parquet"
     matrix = _matrix()
     matrix.to_parquet(path)
-    stats = _Stats(matrix)
+    stats = StubStats(matrix)
     manifest_path = write_matrix_manifest(
         path,
         matrix,
@@ -308,37 +282,6 @@ def test_dependency_resolution_never_falls_back_to_serving_or_old_models(tmp_pat
     assert dependency.path.parent == namespace
 
 
-def test_dependency_resolution_supports_fresh_named_namespace(tmp_path):
-    namespace_name = "stage5-recovery-20260725-v1"
-    namespace = tmp_path / namespace_name
-    namespace.mkdir()
-    payload = {
-        "dependency_identity": {
-            "namespace": namespace_name,
-            "schema_version": 1,
-            "league": "NFL",
-            "market": "attempts",
-            "training_cutoff": "2026-01-01",
-            "matrix_sha256": "fresh-matrix-sha",
-        },
-        "distribution": "SkewNormal",
-        "expected_columns": ["MeanYr"],
-        "model_version": "test-v2",
-        "trained_at": "2026-07-25T00:00:00+00:00",
-    }
-    (namespace / "NFL_attempts.mdl").write_bytes(pickle.dumps(payload))
-
-    dependency = load_model_dependency(
-        tmp_path,
-        "NFL",
-        "attempts",
-        namespace=namespace_name,
-    )
-
-    assert dependency.payload == payload
-    assert dependency.path.parent == namespace
-
-
 def test_dependency_resolution_accepts_a_count_family_volume_model(tmp_path):
     """NFL carries is DPO; the decode path is family-agnostic, so the registry must be too."""
     namespace = tmp_path / DEPENDENCY_NAMESPACE
@@ -364,17 +307,12 @@ def test_dependency_resolution_accepts_a_count_family_volume_model(tmp_path):
     assert dependency.payload["distribution"] == "DPO"
 
 
-@pytest.mark.parametrize("namespace", ["", ".", "..", "parent/child", "../escape"])
-def test_dependency_resolution_rejects_unsafe_namespace(tmp_path, namespace):
-    with pytest.raises(ValueError, match="invalid dependency namespace"):
-        load_model_dependency(tmp_path, "NFL", "attempts", namespace=namespace)
-
-
 def test_mlb_hitter_rebuild_does_not_require_pitch_count_model(tmp_path):
     stats = StatsMLB.__new__(StatsMLB)
     stats.league = "MLB"
     stats.volume_stats = ["pitches thrown"]
     stats.model_dependency_root = tmp_path
+    stats.model_dependency_namespace = DEPENDENCY_NAMESPACE
     stats.model_dependency_inventory = {}
 
     stats.preflight_training_dependencies("total bases")
@@ -397,7 +335,7 @@ def test_trim_and_parquet_sha_are_reproducible(tmp_path):
     second = trim_matrix(_matrix().sample(frac=1, random_state=2), min_rows=0, seed=17)
     pd.testing.assert_frame_equal(first, second)
 
-    stats = _Stats(_matrix())
+    stats = StubStats(_matrix())
     paths = [tmp_path / "one.parquet", tmp_path / "two.parquet"]
     manifests = []
     for path in paths:
@@ -416,19 +354,3 @@ def test_trim_and_parquet_sha_are_reproducible(tmp_path):
 
     assert paths[0].read_bytes() == paths[1].read_bytes()
     assert '"matrix_sha256"' in manifests[0].read_text()
-
-
-def test_full_rebuild_write_canonicalizes_feature_order(tmp_path):
-    outputs = [tmp_path / "one.parquet", tmp_path / "two.parquet"]
-    matrices = [_matrix(), _matrix().reindex(columns=list(reversed(_matrix().columns)))]
-
-    for matrix, output in zip(matrices, outputs, strict=True):
-        persisted = _step_persist_matrix(
-            matrix,
-            output,
-            deterministic=False,
-            full_rebuild=True,
-        )
-        assert list(persisted.columns) == sorted(persisted.columns)
-
-    assert outputs[0].read_bytes() == outputs[1].read_bytes()

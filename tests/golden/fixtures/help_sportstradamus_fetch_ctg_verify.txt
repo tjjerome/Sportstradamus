@@ -6,7 +6,7 @@ Usage: sportstradamus fetch ctg verify [OPTIONS]
   a botched capture without parsing stdout.
 
 Options:
-  --season INTEGER   Season. Defaults to current.
+  --season INTEGER   Season (year). Defaults to current.
   --date [%Y-%m-%d]  Capture-date stamp (YYYY-MM-DD) for the snapshot dir.
                      Defaults to today.
   --only TEXT        Only check these endpoint names (repeatable).

@@ -15,12 +15,17 @@ from click.testing import CliRunner
 from sportstradamus import data
 from sportstradamus.moneylines import (
     OddsAPIAuthError,
-    _archive_event_props,
-    _historical_observed_at,
+    archive_event_props,
+    historical_observed_at,
 )
 from sportstradamus.scripts import backfill_historical_odds as bho
 
-FAKE_KEYS = {bho.HISTORICAL_KEY_NAME: "key-string", "odds_api": "other-key"}
+FAKE_KEYS = {
+    bho.HISTORICAL_KEY_NAME: "key-string",
+    "odds_api": "other-key",
+    "odds_api_alt": "alt-key-string",
+}
+CLOSE_LAYER = ["--layer", "close", "--snapshot-hour", "23"]
 PROPS = {"NFL": {"player_pass_yds": "passing yards"}}
 DATES = [datetime.datetime(2023, 10, 29)]
 # Opening week of 2024: a one-game Thursday, a fourteen-game Sunday, a one-game Monday.
@@ -51,34 +56,59 @@ def fake_fetches(monkeypatch, tmp_path):
     return prop_calls, moneyline_calls
 
 
-def test_probe_passes_key_string(monkeypatch):
-    seen = []
-    monkeypatch.setattr(bho, "get_props", lambda archive, apikey, *a, **k: seen.append(apikey))
-    bho._probe(FAKE_KEYS, PROPS, "NFL", "americanfootball_nfl", DATES, 6)
-    assert seen == ["key-string"]
-
-
-def test_backfill_passes_key_string_and_creds_dict(fake_fetches):
+def _invoke_main(monkeypatch, fake_fetches, args, dates=DATES):
     prop_calls, moneyline_calls = fake_fetches
-    bho._backfill(FAKE_KEYS, PROPS, "NFL", "americanfootball_nfl", DATES, 6)
+    seeds = []
+    monkeypatch.setattr(
+        bho, "_load_keys_and_props", lambda league, markets, alt_mode: (dict(FAKE_KEYS), PROPS)
+    )
+    monkeypatch.setattr(
+        bho, "_game_dates", lambda league, markets, start, end: seeds.append(list(markets)) or dates
+    )
+    result = CliRunner().invoke(bho.main, ["--start", "2024-09-05", "--end", "2024-09-05", *args])
     props_keys = [apikey for apikey, _ in prop_calls]
     moneyline_keys = [apikey for apikey, _ in moneyline_calls]
+    return result, props_keys, moneyline_keys, seeds
+
+
+def test_a_dry_run_passes_the_key_string_and_marks_nothing_done(
+    monkeypatch, fake_fetches, tmp_path
+):
+    result, props_keys, moneyline_keys, _ = _invoke_main(monkeypatch, fake_fetches, ["--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert props_keys == ["key-string"]
+    assert moneyline_keys == []
+    assert not (tmp_path / "progress.json").exists()
+
+
+def test_backfill_passes_key_string_and_creds_dict(monkeypatch, fake_fetches):
+    result, props_keys, moneyline_keys, _ = _invoke_main(monkeypatch, fake_fetches, [])
+    assert result.exit_code == 0, result.output
     assert props_keys == ["key-string"]
     assert moneyline_keys == [FAKE_KEYS]
 
 
-def test_job_sig_modes_are_distinct_and_base_format_stable():
-    assert bho._job_sig("NFL", PROPS) == "NFL|passing yards"
-    assert bho._job_sig("NFL", PROPS, "alt") == "NFL|passing yards|alt"
-    assert bho._job_sig("NFL", PROPS, "altonly", "close") == "NFL|passing yards|altonly|close"
-    assert bho._job_sig("NFL", PROPS, None, "close") == "NFL|passing yards|close"
+def test_each_fetch_mode_keeps_its_own_resume_key_and_the_plain_key_stays_bare(
+    monkeypatch, fake_fetches, tmp_path
+):
+    modes = {
+        "NFL|passing yards": [],
+        "NFL|passing yards|alt": ["--alternates"],
+        "NFL|passing yards|altonly|close": ["--alternates-only", *CLOSE_LAYER],
+        "NFL|passing yards|close": CLOSE_LAYER,
+    }
+    for args in modes.values():
+        result, *_ = _invoke_main(monkeypatch, fake_fetches, args)
+        assert result.exit_code == 0, result.output
+    assert list(json.loads((tmp_path / "progress.json").read_text())) == list(modes)
 
 
-def test_backfill_game_lines_only_skips_the_paid_prop_calls(fake_fetches, tmp_path):
+def test_backfill_game_lines_only_skips_the_paid_prop_calls(monkeypatch, fake_fetches, tmp_path):
     """Repairing a window where game lines went unfetched must not re-buy props:
     the per-event prop calls are the whole cost, the h2h/totals/spreads call is one."""
     prop_calls, moneyline_calls = fake_fetches
-    bho._backfill(FAKE_KEYS, PROPS, "NFL", "americanfootball_nfl", DATES, 6, game_lines_only=True)
+    result, *_ = _invoke_main(monkeypatch, fake_fetches, ["--game-lines-only"])
+    assert result.exit_code == 0, result.output
     assert prop_calls == []
     assert len(moneyline_calls) == 1
     # Its own resume key, so a game-lines run can't mark dates done for the full job.
@@ -95,9 +125,12 @@ def test_alt_market_names_resolve_to_stat_map():
         assert all(key.endswith("_alternate") for key in alts), league
 
 
-def test_backfill_close_layer_skips_lines_and_stamps_close_hour(fake_fetches, tmp_path):
+def test_backfill_close_layer_skips_lines_and_stamps_close_hour(
+    monkeypatch, fake_fetches, tmp_path
+):
     prop_calls, moneyline_calls = fake_fetches
-    bho._backfill(FAKE_KEYS, PROPS, "NFL", "americanfootball_nfl", DATES, 23, "alt", "close")
+    result, *_ = _invoke_main(monkeypatch, fake_fetches, ["--alternates", *CLOSE_LAYER])
+    assert result.exit_code == 0, result.output
     calls = [kwargs for _, kwargs in prop_calls]
     assert moneyline_calls == []
     assert [c["observed_at_hour"] for c in calls] == [bho.CLOSE_LAYER_HOUR]
@@ -107,9 +140,9 @@ def test_backfill_close_layer_skips_lines_and_stamps_close_hour(fake_fetches, tm
 
 def test_historical_observed_at_hour_override():
     d = datetime.datetime(2025, 6, 10)
-    assert _historical_observed_at(True, d).hour == 1
-    assert _historical_observed_at(True, d, bho.CLOSE_LAYER_HOUR).hour == 23
-    assert _historical_observed_at(False, d, 23) is None
+    assert historical_observed_at(True, d).hour == 1
+    assert historical_observed_at(True, d, bho.CLOSE_LAYER_HOUR).hour == 23
+    assert historical_observed_at(False, d, 23) is None
 
 
 def _alt_game(market_key, extra_markets=()):
@@ -142,7 +175,7 @@ class _RecordingArchive:
 def test_alternate_market_feeds_ladder_only():
     props = {"MLB": {"batter_hits": "hits", "batter_hits_alternate": "hits"}}
     archive = _RecordingArchive()
-    _archive_event_props(
+    archive_event_props(
         archive, _alt_game("batter_hits_alternate"), "MLB", props, "2025-06-10", None
     )
     assert archive.merged == []
@@ -166,40 +199,21 @@ def test_standard_market_still_prices_ev():
         ],
     )
     archive = _RecordingArchive()
-    _archive_event_props(archive, game, "MLB", props, "2025-06-10", None)
+    archive_event_props(archive, game, "MLB", props, "2025-06-10", None)
     assert [(m, p) for m, p, _ in archive.merged] == [("hits", "Aaron Judge")]
     (_market, _entity, _book, rungs) = archive.ladders[0]
     assert len(rungs) == 4
 
 
-def test_backfill_props_only_skips_the_game_line_call(fake_fetches, tmp_path):
+def test_backfill_props_only_skips_the_game_line_call(monkeypatch, fake_fetches, tmp_path):
     prop_calls, moneyline_calls = fake_fetches
-    bho._backfill(FAKE_KEYS, PROPS, "NFL", "americanfootball_nfl", DATES, 6, props_only=True)
+    result, *_ = _invoke_main(monkeypatch, fake_fetches, ["--props-only"])
+    assert result.exit_code == 0, result.output
     assert moneyline_calls == []
     assert len(prop_calls) == 1
     assert list(json.loads((tmp_path / "progress.json").read_text())) == [
         "NFL|passing yards|propsonly"
     ]
-
-
-def test_job_sig_props_only_is_its_own_resume_key():
-    assert bho._job_sig("NFL", PROPS, props_only=True) == "NFL|passing yards|propsonly"
-
-
-def _invoke_main(monkeypatch, fake_fetches, args, dates=DATES):
-    prop_calls, moneyline_calls = fake_fetches
-    seeds = []
-    keys = {**FAKE_KEYS, "odds_api_alt": "alt-key-string"}
-    monkeypatch.setattr(
-        bho, "_load_keys_and_props", lambda league, markets, alt_mode: (dict(keys), PROPS)
-    )
-    monkeypatch.setattr(
-        bho, "_game_dates", lambda league, markets, start, end: seeds.append(list(markets)) or dates
-    )
-    result = CliRunner().invoke(bho.main, ["--start", "2024-09-05", "--end", "2024-09-05", *args])
-    props_keys = [apikey for apikey, _ in prop_calls]
-    moneyline_keys = [apikey for apikey, _ in moneyline_calls]
-    return result, props_keys, moneyline_keys, seeds
 
 
 def test_main_key_name_dates_from_and_props_only(monkeypatch, fake_fetches):
@@ -227,7 +241,7 @@ def test_main_key_name_funds_the_game_line_call_too(monkeypatch, fake_fetches):
     ("args", "message"),
     [
         (["--props-only", "--game-lines-only"], "opposites"),
-        (["--props-only", "--layer", "close", "--snapshot-hour", "23"], "already props-only"),
+        (["--props-only", *CLOSE_LAYER], "already props-only"),
         (["--dates-from", "Moneyline", "--check-all"], "walks the calendar"),
         (["--surplus-only", "--props-only", "--dry-run"], "sizes a real run"),
         (["--surplus-only"], "pass --props-only"),
@@ -263,22 +277,25 @@ def test_main_newest_first_fetches_the_latest_dates_first(monkeypatch, fake_fetc
     assert _fetched_dates(fake_fetches) == [MONDAY, SUNDAY]
 
 
-def _stub_surplus(monkeypatch, *allowances):
-    """Stub the free quota probe, the archived slate sizes and the governor's allowance:
-    one value per plan, in order."""
+def _stub_quota(monkeypatch, *allowances):
+    """Stub the free quota probe and the governor's allowance: one value per plan, in order."""
     probes, asked = [], []
     granted = iter(allowances)
     quota = SimpleNamespace(headers={"X-Requests-Remaining": "5000"})
     monkeypatch.setattr(
-        bho, "_get_with_retry", lambda url, params=None: probes.append(params) or quota
+        bho, "get_with_retry", lambda url, params=None: probes.append(params) or quota
     )
     monkeypatch.setattr(
         bho.odds_budget,
         "backfill_allowance",
         lambda now, remaining, cfg: asked.append(remaining) or next(granted),
     )
-    monkeypatch.setattr(bho, "_games_per_date", lambda league, dates: dict(ARCHIVED_GAMES))
     return probes, asked
+
+
+def _stub_surplus(monkeypatch, *allowances):
+    monkeypatch.setattr(bho, "_games_per_date", lambda league, dates: dict(ARCHIVED_GAMES))
+    return _stub_quota(monkeypatch, *allowances)
 
 
 @pytest.mark.parametrize(
@@ -394,7 +411,9 @@ def test_main_out_of_credits_exits_nonzero_with_the_bought_dates_saved(
     }
 
 
-def test_games_per_date_counts_two_moneyline_teams_a_game(monkeypatch, tmp_path):
+def test_a_surplus_date_is_priced_at_two_moneyline_teams_a_game(
+    monkeypatch, fake_fetches, tmp_path
+):
     db = tmp_path / "archive.duckdb"
     con = duckdb.connect(str(db))
     con.execute("CREATE TABLE odds (league TEXT, market TEXT, game_date DATE, entity TEXT)")
@@ -409,4 +428,60 @@ def test_games_per_date_counts_two_moneyline_teams_a_game(monkeypatch, tmp_path)
     )
     con.close()
     monkeypatch.setattr(bho, "ARCHIVE_DB", db)
-    assert bho._games_per_date("NFL", [SUNDAY, MONDAY]) == {SUNDAY: 2, MONDAY: 1}
+    # One market at 10 a game, a game over the count, plus the events call: Monday's one
+    # game prices at 21 and Sunday's two at 31, and each plan is granted exactly that.
+    _stub_quota(monkeypatch, 21, 31)
+    result, *_ = _invoke_main(
+        monkeypatch,
+        fake_fetches,
+        ["--surplus-only", "--props-only", "--newest-first"],
+        dates=[SUNDAY, MONDAY],
+    )
+    assert result.exit_code == 0, result.output
+    assert "21 spare -> 1 date(s), priced at most 21 credits" in result.output
+    assert "31 spare -> 1 date(s), priced at most 31 credits" in result.output
+    assert _fetched_dates(fake_fetches) == [MONDAY, SUNDAY]
+
+
+@pytest.mark.parametrize(
+    ("allowance", "bought"),
+    [
+        # Monday 21 + Sunday 301; Thursday's 41 does not fit the 8 left.
+        (330, [MONDAY, SUNDAY]),
+        # Sunday does not fit, and Thursday is not bought around it: no holes.
+        (100, [MONDAY]),
+        (0, []),
+    ],
+)
+def test_early_windows_buy_the_newest_dates_the_game_halfs_leftover_covers(
+    monkeypatch, tmp_path, allowance, bought
+):
+    """Two early markets: a date is priced at 1 for the events call plus 20 a game, for one
+    game more than the archive shows."""
+    fetched = []
+    monkeypatch.setattr(bho, "Archive", _FakeArchive)
+    monkeypatch.setattr(bho, "PROGRESS_PATH", tmp_path / "progress.json")
+    monkeypatch.setattr(
+        bho,
+        "event_game_markets",
+        lambda league: (("totals_h1", "spreads_h1") if league == "NFL" else (), ()),
+    )
+    monkeypatch.setattr(bho, "_game_dates", lambda league, markets, start, end: list(WEEK_ONE))
+    monkeypatch.setattr(bho, "_games_per_date", lambda league, dates: dict(ARCHIVED_GAMES))
+    quota = SimpleNamespace(headers={"X-Requests-Remaining": "5000"})
+    monkeypatch.setattr(bho, "get_with_retry", lambda url, params=None: quota)
+    monkeypatch.setattr(
+        bho.odds_budget, "game_backfill_allowance", lambda now, remaining, cfg: allowance
+    )
+    monkeypatch.setattr(
+        bho, "get_game_markets", lambda archive, apikey, credits, **kwargs: fetched.append(kwargs)
+    )
+
+    bho.backfill_early_windows("odds_api_plus", datetime.date(2024, 9, 10))
+
+    assert [k["date"].date() for k in fetched] == bought
+    assert all((k["sport"], k["key"]) == ("NFL", "americanfootball_nfl") for k in fetched)
+    assert all(k["date"].hour == bho.EARLY_WINDOW_SNAPSHOT_HOUR for k in fetched)
+    if bought:
+        done = json.loads((tmp_path / "progress.json").read_text())["NFL|early-windows"]
+        assert done == [d.isoformat() for d in bought]

@@ -19,7 +19,6 @@ import pandas as pd
 import pytest
 
 from sportstradamus.stats import StatsNBA
-from sportstradamus.stats.base import _EXPANDING_EB_PRIOR_K
 
 GAMEDAY = date(2025, 3, 15)
 # P1: 4 career games (one >300 days back, proving full-history read) vs DET/CHI.
@@ -30,7 +29,9 @@ OPPONENT = {"P1": "DET", "P2": "DET", "P3": "CHI"}
 
 
 def _gamelog_rows():
-    d = lambda n: (GAMEDAY - timedelta(days=n)).isoformat()  # noqa: E731
+    def d(n):
+        return (GAMEDAY - timedelta(days=n)).isoformat()
+
     return [
         ("P1", "DET", d(400), 12.0),
         ("P1", "DET", d(3), 8.0),
@@ -77,7 +78,8 @@ def test_expanding_vsopp_is_the_head_to_head_subset():
 
 def test_expanding_eb_shrinks_sparse_players_toward_the_position_baseline():
     out = _run_expanding()
-    k = _EXPANDING_EB_PRIOR_K
+    # The NBA's prior strength: a player's mean counts as much as the baseline at ten games.
+    k = 10.0
     # Position-1 baseline is the mean of P1/P2 career means; P3's NaN falls back to
     # the global mean of the expanding means (also the P1/P2 mean here).
     pos1_baseline = (70.0 / 4 + 10.0) / 2

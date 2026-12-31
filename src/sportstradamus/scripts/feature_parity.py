@@ -1,6 +1,6 @@
 """Feature parity: the serve-time feature log replayed against the training matrix.
 
-``prediction.feature_log`` keeps, for every player-game ``model_prob`` scores, the frame the
+``model.feature_log`` keeps, for every player-game ``model_prob`` scores, the frame the
 model was fed and what it answered. This command replays that log and reports, per cell and
 model version:
 
@@ -45,6 +45,10 @@ features' doing (between versions, the model's). The line it is read at:
   ``Quote Line``, the consensus line when the row was scored. A row no book quoted has none
   and is left out.
 
+A refit file (one carrying ``refit_through``) trained on every row through that date, so no
+row dated on or before it is scored through that file, in any mode
+(``tail_pricing.out_of_sample``).
+
 Dev-side and read-only: it never runs in production, no served probability depends on it,
 and its one write is the sandbox CSV at ``--out``.
 """
@@ -72,13 +76,14 @@ from sportstradamus.helpers.io import (
     read_history,
     resolve_model_version,
 )
-from sportstradamus.prediction.model_prob import (
-    _BOOK_FALLBACK_VERSION,
-    _build_prob_params,
-    _decode_model_params,
-    _model_over_and_push,
-    _resolve_serving_strategy,
+from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
+from sportstradamus.model.model_prob import (
+    build_prob_params,
+    decode_served_params,
+    model_over_and_push,
+    resolve_serving_strategy,
 )
+from sportstradamus.scripts.tail_pricing import CellExcludedError, out_of_sample
 
 TRAINING_DATA_DIR = Path(str(pkg_resources.files(data) / "training_data"))
 _DEFAULT_OUT = Path("/tmp/feature_parity.csv")
@@ -104,7 +109,7 @@ FEATURE_TOL = 1e-6
 # Differing features printed per cell and version; the CSV keeps every one.
 _WORST_FEATURES = 5
 
-# Sends _build_prob_params down its booster branch; volume cells are excluded before it.
+# Sends build_prob_params down its booster branch; volume cells are excluded before it.
 _NO_VOLUME = SimpleNamespace(volume_stats=())
 
 # Coverage is read per platform: each platform's rows come from its own model_prob call, so
@@ -144,7 +149,7 @@ _PAIR_COLUMNS = [
 def load_model(path: Path) -> tuple[str, dict]:
     """A model file's version and its unpickled dict."""
     with path.open("rb") as infile:
-        filedict = pickle.load(infile)
+        filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
     return resolve_model_version(str(path), filedict), filedict
 
 
@@ -174,13 +179,15 @@ def score(
         frame: The file's ``expected_columns`` for the batch's rows.
         hist_gate: The zero-rate gate the SkewNormal decode reads.
     """
-    frame = frame.copy()  # _build_prob_params casts the categoricals in place
+    frame = frame.copy()  # build_prob_params casts the categoricals in place
     dist, norm = filedict["distribution"], filedict["target_normalization"]
-    structural = _resolve_serving_strategy(filedict, league, market).structural_strategy
-    outputs = _build_prob_params(
+    structural = resolve_serving_strategy(filedict, league, market).structural_strategy
+    outputs = build_prob_params(
         filedict, market, _NO_VOLUME, frame, dist, filedict["normalized"], norm, structural
     )
-    _decode_model_params(outputs, dist, frame, hist_gate, filedict["offset_meta"], norm)
+    decode_served_params(
+        outputs, dist, frame, hist_gate, filedict["offset_meta"], norm, filedict.get("mean_anchor")
+    )
     return outputs
 
 
@@ -188,7 +195,7 @@ def over_probability(outputs: pd.DataFrame, filedict: dict, line: pd.Series) -> 
     """The model's own over-probability at ``line`` from its decoded pre-blend outputs."""
     priced = outputs.assign(Line=line.to_numpy(float))
     base_mean = outputs["Projection"].to_numpy(float)
-    return _model_over_and_push(
+    return model_over_and_push(
         priced, filedict["distribution"], filedict["cv"], filedict["step"], base_mean
     )[0]
 
@@ -226,9 +233,11 @@ def check_version(
 
     Returns:
         The summary record (``note`` set when the version does not reproduce), the features
-        that differ on matched rows, and one record per other version.
+        that differ on matched rows, and one record per other version, over the rows that
+        version's file did not train on (``out_of_sample``; a note when it trained on all).
     """
     league, market, version = (rows[key].iat[0] for key in ("League", "Market", "Model Version"))
+    cell = market_file_slug(league, market)
     expected = filedict["expected_columns"]
     scoreable, pairs = {}, []
     for other, other_file in others.items():
@@ -319,12 +328,21 @@ def check_version(
         )
         features = features[features["differ_share"] > 0]
 
-    quoted = rows.index[reproduced & rows["Quote Line"].notna()]
-    line = rows.loc[quoted, "Quote Line"]
-    own = over_probability(served.loc[quoted], filedict, line)
+    quoted = rows[reproduced & rows["Quote Line"].notna()]
+    own = pd.Series(
+        over_probability(served.loc[quoted.index], filedict, quoted["Quote Line"]),
+        index=quoted.index,
+    )
     for other, outputs in rescored.items():
-        dp = pd.Series(
-            over_probability(pd.concat(outputs).loc[quoted], scoreable[other], line) - own
+        try:
+            unseen = out_of_sample(quoted, scoreable[other].get("refit_through"), cell)
+        except CellExcludedError as error:
+            pairs.append({"other_version": other, "note": str(error)})
+            continue
+        rescore = pd.concat(outputs).loc[unseen.index]
+        dp = (
+            over_probability(rescore, scoreable[other], unseen["Quote Line"])
+            - own.loc[unseen.index]
         )
         pairs.append(
             {
@@ -373,6 +391,9 @@ def check_cell(
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """One cell's logged rows, version by version or pooled under the served file.
 
+    A file scores only the rows its booster did not train on (``out_of_sample``), and a
+    version left with none is excluded with a note.
+
     Returns:
         Summary records per model version (``note`` set on an excluded one), the differing
         features per version, and the version-pair records.
@@ -392,7 +413,7 @@ def check_cell(
     files, refused = {}, {}
     for version, filedict in on_disk.items():
         try:
-            _resolve_serving_strategy(filedict, league, market)
+            resolve_serving_strategy(filedict, league, market)
         except ValueError as error:
             # Serving's own check: a file it would not serve today (a strategy identity the
             # code has since moved away from) is not one a re-score can be trusted through.
@@ -413,9 +434,14 @@ def check_cell(
             note = refused.get(version, "no model file on disk carries this version")
             records.append(tag | {"log_rows": len(rows), "note": note})
             continue
+        try:
+            unseen = out_of_sample(rows, files[version].get("refit_through"), cell)
+        except CellExcludedError as error:
+            records.append(tag | {"log_rows": len(rows), "note": str(error)})
+            continue
         others = {v: f for v, f in files.items() if v != version} if compare_versions else {}
         record, differing, version_pairs = check_version(
-            rows, files[version], others, train, fixed_file
+            unseen, files[version], others, train, fixed_file
         )
         records.append(tag | record)
         features += differing.assign(**tag).to_dict("records")
@@ -436,7 +462,7 @@ def served_legs(leagues: tuple[str, ...], start: str, end: str | None) -> pd.Ser
     history = read_history()
     served = (
         history["Actual"].notna()
-        & history["Model Version"].ne(_BOOK_FALLBACK_VERSION)
+        & history["Model Version"].ne(BOOK_FALLBACK_VERSION)
         & history["Date"].ge(start)
     )
     if end:

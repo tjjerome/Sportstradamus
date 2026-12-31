@@ -37,16 +37,14 @@ Layout on disk::
 
 Most file_kinds publish per-player-per-game rows. Two kinds currently
 land as 1-row placeholders showing a single (team, opponent, position)
-tile with full-season-looking numbers -- see
-:data:`PLACEHOLDER_SINGLE_TILE_KINDS`. Their final semantics will be
+tile with full-season-looking numbers: ``fantasy_points_allowed`` and
+``fantasy_points_scored``. No recipe reads them, and pooling them through
+:func:`load_window` would mean nothing. Their final semantics will be
 confirmed once the FP fetcher in :mod:`sportstradamus.collectors.fantasypoints`
 finishes parameterizing those endpoints.
 
-This module is read-only. It does NOT wire into ``build_comp_profile``
-or ``base_profile`` yet -- that swap happens in the Phase 1.5 / 2 / 3 / 4
-plans (see ``.claude/plans/nfl-fp-phase-2-3-4-followups.md``) once the
-historical seasons (2022-2024) and the in-flight 2025 season finish
-backfilling.
+This module only reads. :mod:`sportstradamus.stats.nfl_fp_weekly_aggregate`
+turns what it loads into the comp profile and the ``_asof`` player features.
 """
 
 from __future__ import annotations
@@ -90,31 +88,6 @@ FILE_KINDS: dict[str, str] = {
     "wr_coverage_matchup_cover6": "wr_coverage_matchup_cover6.parquet",
 }
 
-# Kinds the current API only exposes behind a request filter, where the
-# legacy API carried the same numbers inside the unfiltered tool's response.
-# Both spellings are read so archived legacy snapshots and new pulls
-# aggregate identically; a full history re-pull retires the legacy leg.
-FILTERED_SPLIT_KINDS: frozenset[str] = frozenset(
-    {
-        "offense_snaps_inside10",
-        "offense_snaps_inside20",
-        "wr_coverage_matchup_cover2",
-        "wr_coverage_matchup_cover3",
-        "wr_coverage_matchup_cover4",
-        "wr_coverage_matchup_cover6",
-    }
-)
-
-# File_kinds whose current parquets contain a single placeholder row
-# (a tile pull rather than the full per-game enumeration). Aggregating
-# these through :func:`load_window` will produce a useless result until
-# the fetcher's endpoint parameterization is finalized. Consumers should
-# special-case or skip these for now; the constant lets a downstream
-# auditor flag the anomaly without re-discovering it.
-PLACEHOLDER_SINGLE_TILE_KINDS: frozenset[str] = frozenset(
-    {"fantasy_points_allowed", "fantasy_points_scored"}
-)
-
 
 _store = SnapshotStore(base_dir="player_data/NFL", file_kinds=FILE_KINDS, label="FP weekly")
 
@@ -123,14 +96,10 @@ _store = SnapshotStore(base_dir="player_data/NFL", file_kinds=FILE_KINDS, label=
 # is justified parallelism -- same API, different config, no logic -- so the
 # duplicate-code check is silenced for it.
 # pylint: disable=duplicate-code
-snapshot_dir = _store.snapshot_dir
 available_snapshots = _store.available_snapshots
 load_snapshot = _store.load_snapshot
 load_window = _store.load_window
 load_window_or_empty = _store.load_window_or_empty
 load_through = _store.load_through
-load_all_snapshots = _store.load_all_snapshots
-snapshot_inventory = _store.snapshot_inventory
 enable_snapshot_cache = _store.enable_cache
-disable_snapshot_cache = _store.disable_cache
 consumed_snapshot_hashes = _store.consumed_hashes

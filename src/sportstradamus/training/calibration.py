@@ -1,10 +1,9 @@
 """Model calibration: book weight and book-shape fitting, and the model-blend weight."""
 
-import warnings
-
 import numpy as np
 from scipy.optimize import minimize
 from scipy.stats import gamma, nbinom, norm, poisson, skew, skewnorm
+from sklearn.metrics import log_loss
 
 from sportstradamus.helpers import (
     dp_crps,
@@ -16,12 +15,14 @@ from sportstradamus.helpers import (
     skewnormal_loc_from_mean,
     stat_cv,
 )
-from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_mu_from_mean
+from sportstradamus.helpers.distributions import dp_cdf_pmf, dp_mu_from_mean
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
+from sportstradamus.training.config import load_distribution_config
 
-# Per-observation log-likelihood clamp for the DPO blend-weight fit — mirrors the
-# -20 outlier clamp in fit_model_weight so w is fit on the same scale.
-_DPO_WEIGHT_LOGLIK_CLAMP: float = -20.0
+# Per-observation log-likelihood clamp of every nll blend-weight fit (fit_model_weight,
+# fit_dpo_weight): an outlier cannot dominate the mean, and every family's w is fit on
+# one scale.
+_WEIGHT_LOGLIK_CLAMP: float = -20.0
 
 logger = get_logger(__name__)
 
@@ -29,13 +30,13 @@ logger = get_logger(__name__)
 # bookmaker signal even when the model is dominant; 0.9 keeps a minimum model
 # signal even when the bookmaker is dominant. Both ends prevent degenerate
 # all-one-source blends that give log-likelihood no room to improve.
-_MODEL_WEIGHT_MIN: float = 0.05
-_MODEL_WEIGHT_MAX: float = 0.9
+MODEL_WEIGHT_MIN: float = 0.05
+MODEL_WEIGHT_MAX: float = 0.9
 
 # crps_1se grid: 35 points give 0.025 steps over the weight bounds — fine enough that
 # the 1-SE pick is grid-limited, coarse enough that the n×35 loss matrix stays cheap.
 _ONE_SE_GRID_POINTS: int = 35
-_ONE_SE_GRID: np.ndarray = np.linspace(_MODEL_WEIGHT_MIN, _MODEL_WEIGHT_MAX, _ONE_SE_GRID_POINTS)
+_ONE_SE_GRID: np.ndarray = np.linspace(MODEL_WEIGHT_MIN, MODEL_WEIGHT_MAX, _ONE_SE_GRID_POINTS)
 # κ = one standard error — the single global shrinkage intensity; never tuned per cell
 # or league (a per-cell κ reopens the selection channel the brief warns about).
 _ONE_SE_KAPPA: float = 1.0
@@ -45,9 +46,9 @@ _ONE_SE_BOOTSTRAP_DRAWS: int = 2000
 _ONE_SE_BOOTSTRAP_SEED: int = 1729
 # Below this many distinct clusters the clustered SE is too noisy to trust; the fit
 # collapses to the plain grid argmin instead. Also the evidence floor for fitting a blend
-# weight at all (pipeline._blend_fit_supported) and for scoring Gate 1 (scorecard._priced_rows):
-# moving it moves all three together.
-_ONE_SE_MIN_CLUSTERS: int = 10
+# weight at all (book_evidence.blend_fit_supported) and for scoring Gate 1
+# (gate_probability._priced_rows): moving it moves all three together.
+ONE_SE_MIN_CLUSTERS: int = 10
 
 # Minimum graded (book line vs realized result) samples before per-book weights
 # are fit. With fewer, the fit overfits a handful of games, so the caller keeps
@@ -146,7 +147,6 @@ def _make_book_objective(market, dist, cv):
     projection; everything else uses a precision-weighted Normal logpdf.
     """
     if market == "Moneyline":
-        from sklearn.metrics import log_loss
 
         def objective(w, x, y):
             prob = np.exp(
@@ -185,9 +185,6 @@ def _make_book_objective(market, dist, cv):
 
 def fit_book_weights(league: str, market: str, stat_data, archive, book_weights: dict) -> dict:
     """Fit optimal weights for multiple sportsbooks using historical accuracy."""
-    warnings.simplefilter("ignore", UserWarning)
-    from sportstradamus.training.config import load_distribution_config
-
     logger.info("Fitting Book Weights - %s, %s", league, market)
     df = archive.to_pandas(league, market)
     df = df[[col for col in df.columns if col != "pinnacle" and col not in DFS_PLATFORM_BOOKS]]
@@ -299,9 +296,9 @@ def fit_book_shape(
 
 
 def _minimize_weight(objective) -> float:
-    """Minimize a per-weight blend objective over ``[_MODEL_WEIGHT_MIN, _MODEL_WEIGHT_MAX]`` (TNC)."""
+    """Minimize a per-weight blend objective over ``[MODEL_WEIGHT_MIN, MODEL_WEIGHT_MAX]`` (TNC)."""
     res = minimize(
-        objective, 0.5, bounds=[(_MODEL_WEIGHT_MIN, _MODEL_WEIGHT_MAX)], tol=1e-8, method="TNC"
+        objective, 0.5, bounds=[(MODEL_WEIGHT_MIN, MODEL_WEIGHT_MAX)], tol=1e-8, method="TNC"
     )
     return res.x[0]
 
@@ -322,7 +319,7 @@ def fit_model_weight(
     """Optimize the single blend weight between model predictions and
     bookmaker lines by maximizing clamped log-likelihood on validation data.
 
-    Log-likelihood is clamped at -20 per observation to prevent outlier
+    Log-likelihood is clamped at ``_WEIGHT_LOGLIK_CLAMP`` per observation to prevent outlier
     domination while preserving per-observation conditional discrimination.
 
     Returns a single float w in [0.05, 0.9].
@@ -363,7 +360,9 @@ def fit_model_weight(
             bl_loc = bl_ev - bl_sigma * delta * np.sqrt(2 / np.pi)
 
             base_logpdf = np.clip(
-                skewnorm.logpdf(result, bl_alpha, loc=bl_loc, scale=bl_sigma), -20, 0
+                skewnorm.logpdf(result, bl_alpha, loc=bl_loc, scale=bl_sigma),
+                _WEIGHT_LOGLIK_CLAMP,
+                0,
             )
 
             if (has_gate or has_hurdle_gate) and g_blend is not None:
@@ -392,7 +391,9 @@ def fit_model_weight(
                 gate_model=gate_model,
                 gate_book=gate_book,
             )
-            base_logpmf = np.clip(nbinom.logpmf(result_int, r_blend, p_blend), -20, 0)
+            base_logpmf = np.clip(
+                nbinom.logpmf(result_int, r_blend, p_blend), _WEIGHT_LOGLIK_CLAMP, 0
+            )
             if has_gate:
                 loglik = np.where(
                     result_int == 0,
@@ -416,7 +417,9 @@ def fit_model_weight(
             gate_model=gate_model,
             gate_book=gate_book,
         )
-        base_logpdf = np.clip(gamma.logpdf(result, alpha_bl, scale=1 / beta_bl), -20, 0)
+        base_logpdf = np.clip(
+            gamma.logpdf(result, alpha_bl, scale=1 / beta_bl), _WEIGHT_LOGLIK_CLAMP, 0
+        )
         if has_gate:
             loglik = np.where(
                 result == 0,
@@ -553,8 +556,8 @@ def _one_se_weight(losses: np.ndarray, clusters) -> float:
     ``losses`` is the n×G per-observation loss matrix over ``_ONE_SE_GRID``. For each grid
     weight below the argmin, the SE is the player-clustered paired bootstrap of the per-row
     loss difference against the argmin column — whole clusters resampled with replacement,
-    ``scorecard._bootstrap_mean_ci_clustered``'s idiom. The rule only restricts: with no
-    usable clusters (``None`` or fewer than ``_ONE_SE_MIN_CLUSTERS`` distinct), a non-finite
+    ``helpers.bootstrap.bootstrap_mean_ci_clustered``'s idiom. The rule only restricts: with no
+    usable clusters (``None`` or fewer than ``ONE_SE_MIN_CLUSTERS`` distinct), a non-finite
     SE, or no smaller weight inside the band, it returns the plain argmin.
     """
     mean_loss = losses.mean(axis=0)
@@ -563,7 +566,7 @@ def _one_se_weight(losses: np.ndarray, clusters) -> float:
         return float(_ONE_SE_GRID[star])
     _, codes = np.unique(np.asarray(clusters), return_inverse=True)
     n_clusters = int(codes.max()) + 1
-    if n_clusters < _ONE_SE_MIN_CLUSTERS:
+    if n_clusters < ONE_SE_MIN_CLUSTERS:
         return float(_ONE_SE_GRID[star])
 
     rng = np.random.default_rng(_ONE_SE_BOOTSTRAP_SEED)
@@ -641,7 +644,7 @@ def fit_dpo_weight(model_ev, book_ev, result, model_phi, cv, blending, clusters=
 
     def _blended(w):
         mean_bl, phi_bl, _ = fused_loc(w, model_ev, book_ev, cv, "DPO", phi=model_phi)
-        return _dp_mu_from_mean(mean_bl, phi_bl), phi_bl
+        return dp_mu_from_mean(mean_bl, phi_bl), phi_bl
 
     if blending == "crps_1se":
         losses = np.column_stack([dp_crps(result, *_blended(w)) for w in _ONE_SE_GRID])
@@ -657,10 +660,10 @@ def fit_dpo_weight(model_ev, book_ev, result, model_phi, cv, blending, clusters=
 
         def objective(w):
             mu_bl, phi_bl = _blended(w)
-            _, pmf = _dp_cdf_pmf(result, mu_bl, phi_bl)
+            _, pmf = dp_cdf_pmf(result, mu_bl, phi_bl)
             with np.errstate(divide="ignore"):
                 logpmf = np.log(pmf)
-            return float(-np.mean(np.clip(logpmf, _DPO_WEIGHT_LOGLIK_CLAMP, 0.0)))
+            return float(-np.mean(np.clip(logpmf, _WEIGHT_LOGLIK_CLAMP, 0.0)))
 
     return _minimize_weight(objective)
 

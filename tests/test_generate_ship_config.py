@@ -136,6 +136,14 @@ def test_load_ship_config_rejects_count_with_real_strategy(tmp_path):
         load_ship_config(branch="devel", path=meta_path)
 
 
+def test_cli_rejects_a_meta_path_that_names_no_file(tmp_path):
+    """Once reported as zero cells, 'stat_meta.json validated'."""
+    result = _invoke(["--branch", "devel", "--meta", str(tmp_path / "stat_meta.jsn")])
+
+    assert result.exit_code == 2, result.output
+    assert "does not exist" in result.output
+
+
 def test_cli_devel_validates_and_summarizes(tmp_path):
     meta_path = tmp_path / "stat_meta.json"
     _write(
@@ -395,3 +403,26 @@ def test_cli_prune_dry_run_lists_but_keeps_the_withheld_pickles(tmp_path, monkey
     assert (models / "NBA_REB.mdl").exists()
     assert (models / "NBA_PTS.mdl").exists()
     assert (models / "NBA_MIN.mdl").exists()
+
+
+def test_cli_prune_dry_run_names_the_pickle_of_a_cell_it_would_demote(tmp_path, monkeypatch):
+    """Under --branch main a demoted cell stops serving, so the real run prunes its pickle."""
+    import sportstradamus.helpers.io as io_mod
+
+    models = tmp_path / "models"
+    models.mkdir()
+    monkeypatch.setattr(io_mod, "MODELS_DIR", models)
+    (models / "NBA_PTS.mdl").write_text("x")
+    meta_path = tmp_path / "stat_meta.json"
+    _write(meta_path, {"NBA": {"PTS": _meta_cell("SkewNormal", "main", "ratio_meanyr")}})
+    # No model stats: nothing has graduated, so the main cell is demoted.
+    args = ["--branch", "main", "--meta", str(meta_path), "--prune"]
+    args += ["--model-stats", str(tmp_path / "ms.parquet")]
+
+    dry = _invoke([*args, "--dry-run"])
+
+    assert dry.exit_code == 0, dry.output
+    assert "would prune NBA/PTS" in dry.output
+    assert (models / "NBA_PTS.mdl").exists()
+    assert "pruned 1 withheld pickles" in _invoke(args).output
+    assert not (models / "NBA_PTS.mdl").exists()

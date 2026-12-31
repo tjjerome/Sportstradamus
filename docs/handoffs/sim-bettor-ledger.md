@@ -1,6 +1,6 @@
 # Simulated-Bettor Ledger
 
-> Status: ACTIVE (stages 1–2 live from cron on `devel` — stage 3 next)
+> Current policy is [v6](#policy-v6). Earlier designs and decisions below describe historical ledgers.
 
 ## 1. Mission & money logic
 
@@ -27,17 +27,18 @@ replacement: `profit_sim.py` is load-bearing for the S3 supersede gate
 
 ## 2. Read first (in order)
 
-1. [`strategies/underdog_pickem.py`](../../src/sportstradamus/strategies/underdog_pickem.py)
-   — `construct_entries` + the recommendations YAML this policy consumes.
-2. [`strategies/kelly.py`](../../src/sportstradamus/strategies/kelly.py) —
-   sizing the policy reuses (`fractional_kelly_stake`, shrinkage blend).
+1. [`strategies/entry_boards.py`](../../src/sportstradamus/strategies/entry_boards.py)
+   and [`strategies/ledger.py`](../../src/sportstradamus/strategies/ledger.py) capture and commit.
+2. [`strategies/ledger_selection.py`](../../src/sportstradamus/strategies/ledger_selection.py)
+   and [`strategies/entry_replay.py`](../../src/sportstradamus/strategies/entry_replay.py)
+   select and compare entries.
 3. [`clv.py`](../../src/sportstradamus/clv.py) +
    [`nightly.py`](../../src/sportstradamus/nightly.py) `run` (the `reflect`
    command) — the settlement + CLV machinery stage 2 extended
-   (`_resolve_ledger`).
+   (`resolve_ledger`).
 4. [`strategies/profit_sim.py`](../../src/sportstradamus/strategies/profit_sim.py)
    — read-only; the retrospective sibling whose presets inform the policy.
-5. CLAUDE.md §Production deployment — `run_job.sh` semantics (flock,
+5. [`docs/OPERATIONS.md`](../OPERATIONS.md) — `run_job.sh` semantics (flock,
    healthchecks) before any cron wiring.
 6. `data/config/underdog_payouts.json` — payout/push rules settlement applies.
 
@@ -50,14 +51,12 @@ If command output contradicts brief prose, the output wins — fix in place
 git fetch origin && git log --oneline origin/devel -3
 ls data/recommendations/ 2>/dev/null | tail -3   # `bet pickem` output present?
 ls data/ledger/ 2>/dev/null                       # prior-stage artifacts
-grep -n "ledger-commit" scripts/run_job.sh        # cron wiring state
+grep -n "due_slot" src/sportstradamus/moneylines.py  # confer's ledger stage
 sportstradamus bet pickem --help                    # CLI alive
 ```
 
-The decision-time job is `ledger-commit` (`sportstradamus bet ledger-commit
---run-slot {morning,afternoon}`), twice daily on the canonical schedule in
-[OPERATIONS.md](../OPERATIONS.md); `sportstradamus bet pickem` is not on that
-schedule. Cron edits are owner-approved.
+See [OPERATIONS.md](../OPERATIONS.md) for refresh timing and retry instructions.
+Cron edits are owner-approved.
 
 ### Volatile product assumptions
 
@@ -80,7 +79,7 @@ schedule. Cron edits are owner-approved.
 - 2026-06-10 — Policy is versioned (`policy_v1`, `policy_v2`, …); any change
   to its parameters is a new version logged alongside, never an in-place edit
   — mid-stream changes break comparability.
-- 2026-06-10 — Money is `Decimal`, never float (CLAUDE.md §General Rules).
+- 2026-06-10 — Money is `Decimal`, never float (AGENTS.md "Hard rules").
 - 2026-06-10 — `strategies/profit_sim.py` untouched by this lane (§1).
 
 ## 5. Module footprint & canonical paths
@@ -89,8 +88,8 @@ New `sportstradamus.strategies` module (e.g. `strategies/ledger.py`) +
 `sportstradamus.nightly` (settlement extension) + one new dashboard surface
 (`dashboard/surfaces/`) + `scripts/run_job.sh` job entry (owner-approved) +
 `tests/golden/`. Reads `sportstradamus.strategies.kelly` and `clv`; the
-dashboard surface reads parquet snapshots only — never DuckDB (CLAUDE.md
-§Hard rules; `tests/golden/test_dashboard_no_archive_lock.py`).
+dashboard surface reads parquet snapshots only — never DuckDB (AGENTS.md
+"Hard rules"; `tests/golden/test_dashboard_no_archive_lock.py`).
 
 ## 6. Stage plan
 
@@ -103,8 +102,8 @@ dashboard surface reads parquet snapshots only — never DuckDB (CLAUDE.md
 1. **Commit path.** `policy_v1` selects from the day's recommendations and
    appends to `data/ledger/entries/{date}.jsonl`: legs, lines, model probs,
    book devig, stake, policy version, git SHA, `committed_at`. Idempotent
-   (re-runs don't duplicate); wired as the twice-daily `ledger-commit` job
-   through `run_job.sh` (owner approves crontab lines). Acceptance: two
+   (re-runs don't duplicate); committed twice a day by `confer`'s
+   `ledger <slot>` stage (§10). Acceptance: two
    consecutive live days produce entries; re-run produces no dupes. 2 sessions.
    *If recommendations are empty on quiet days:* that's data, not failure —
    log the empty decision.
@@ -119,7 +118,7 @@ dashboard surface reads parquet snapshots only — never DuckDB (CLAUDE.md
    for ≥ 90% of settled legs. 2 sessions.
 3. **Analytics + dashboard.** New dashboard surface (parquet only): bankroll
    curve, ROI, CLV per segment, drawdown; circuit-breaker state written to a
-   small file the `ledger-commit` job reads — drawdown > 20% from peak ⇒
+   small file the ledger commit reads — drawdown > 20% from peak ⇒
    policy halves stakes, > 30% ⇒ halt new entries until owner reset (reads
    **replicate 0's** lived drawdown, never the ensemble mean — §10 Ensemble
    sizing). Reports each persona's ensemble-mean ROI/CLV/bankroll plus an
@@ -141,7 +140,7 @@ loosen only via `policy_v2` with owner sign-off, never silently.
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md > this brief >
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md > this brief >
   roadmap v3.
 - Owner is open to improvements on the Monte Carlo methodology — propose in a
   ledger note or dispatch `research-analyst` (Opus) for breaker-threshold /
@@ -160,19 +159,15 @@ thresholds (owner parameters); gates red at session start; grind detector
 **Park and pivot:** blocked externally ⇒ ledger line + `BLOCKED (on: …)` +
 flip roadmap v3 §4 row, pick another lane.
 
-**Dispatch:** `research-analyst` (Opus) optional for policy/breaker design;
-`devel-ship-curator` for every devel-bound PR; `refactoring-specialist` per
-the five CLAUDE.md triggers.
+**Dispatch:** `research-analyst` (Opus) optional for policy/breaker design.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session.
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended below; status line updated on stage boundaries.
-- Never push `devel` directly — the curator carves ship PRs.
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
 - Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Policy
@@ -224,8 +219,8 @@ lane doesn't have. Instead, a new module in the stage-1
 `strategies/ledger.py` footprint (import-only against
 `prediction.scoring.process_offers`) builds cross-game/cross-league
 candidates directly from the day's already-scored single-leg offers — the
-same input `_parlays_per_variant` starts from, upstream of the per-game
-split — and treats every cross-game leg pair as independent (ρ = 0). This
+same input `pool_load`'s per-variant entry searches start from, upstream of
+the per-game split — and treats every cross-game leg pair as independent (ρ = 0). This
 is the same fallback the current code already applies to any leg pair with
 no correlation-matrix entry, so it's a conservative extension of existing
 behavior, not a new modeling claim (same-game correlation is the entire
@@ -467,7 +462,7 @@ multiplier scaled by the per-pick baseline). Every settled row carries its
 the $5,000 seed instead of continuing a v1 balance. Stage-3 analytics
 report the versions apart, never pooled (§4).
 
-**Store scar (v1 to v3).** `_ledger_store.append_entries` refuses a
+**Store scar (v1 to v3).** `ledger_store.append_entries` refuses a
 record whose `id` is already in the day's file, whichever bettor wrote
 it. Replicate 0's morning draw is therefore whole, and every later draw
 (replicates 1–39, the afternoon run) keeps only the entries no bettor
@@ -561,7 +556,7 @@ chain repaired; whatever v1 to v3 state and this section does not replace
 still holds. The commit path stamps every new record `policy_v4`.
 
 **Forty copies.** Within a slate date an entry is its candidate `id`
-plus the copy holding it (`_ledger_store.entry_key`: `id`, `persona`,
+plus the copy holding it (`ledger_store.entry_key`: `id`, `persona`,
 `replicate_id`). The store refuses a record only when that copy already
 holds that candidate that day, on disk or earlier in the same batch. A
 candidate's `id` is the same whoever draws it, so two copies that draw
@@ -569,14 +564,14 @@ one candidate each hold an entry of their own. This closes the store scar
 of v1 to v3.
 
 **Retry.** A commit run leaves alone a replicate that already holds a
-record from the slot (`_ledger_store.committed_replicates`). Drawn again,
+record from the slot (`ledger_store.committed_replicates`). Drawn again,
 it would count its first draw against the daily budget and add other
 entries. On the same board a re-run adds nothing; after a crash it
 completes the replicates that had not written.
 
 **Settlement match.** A v4 record is matched to its settled row on the
 same key. Records of v1 to v3 keep the match on `id` alone
-(`_ledger_settlement._ID_KEYED_POLICIES`): production's `policy_v1` files
+(`ledger_settlement._ID_KEYED_POLICIES`): production's `policy_v1` files
 of August 2026 carry empty leg labels, so every entry of one size shares
 an `id`, and 80 committed v1 records have no settled row because that id
 held them back. Matched by copy, 42 of them would settle now, two months
@@ -628,8 +623,270 @@ lookup now uses the league's own market key (honest-receipts decision
 23), so their pool gains NBA Underdog fantasy-points legs when the NBA
 opens.
 
+### Policy v5
+
+Policy v4 with every pool read off the fitted number; whatever v1 to v4
+state and this section does not replace still holds. The commit path stamps
+every new record `policy_v5`, and a v5 copy starts its own trajectory from
+the $5,000 seed (Policy v2, Versions stay apart). What changed from v4, and
+why: the fitted number replaces the served read, as the owner decided
+([`profit-engine.md`](profit-engine.md) §4, decision 3), and on it no leg of
+the live board is worth its stake (fitted EV 0.76 to 0.97), so v4's 5 %
+floor and Kelly stakes would record nothing; v5 ranks instead and stakes
+flat.
+
+**Legs.** Every pool prices a leg at its fitted chance, `Fit Prob`: the
+chance its side wins, fitted on settled posted picks
+([`profit-engine.md`](profit-engine.md) §5.1). The served read and the
+trust figure price nothing. A side posted alone has no fitted chance and is
+never a leg. A cross-game record's `model_probs` keeps its name, since
+records are append-only, and holds the fitted chances its legs were priced
+at; a same-game record leaves it empty, as before, and each of its
+`canonical_legs` carries the leg's `fit_prob`.
+
+**Pools.** No pool drops an entry for its value: the personas' ranks choose
+among what it holds, and its size is bounded by the search's 100 entries a
+platform and the beam's or the deal's 200 a size.
+
+- *Shared universe* (Safe, High-EV, Kelly-growth), per platform: the
+  same-game search's entries over every scored offer, each valued at its
+  fitted `EV` (`construct_entries`, as `bet pickem` builds its own), plus
+  the beam's cross-game combinations of that platform's picks (`Pick`, the
+  board's picks by fitted EV, [`profit-engine.md`](profit-engine.md) §5.3)
+  for games on the slate date.
+- *Even-picks* keeps the Policy v3 pool, the paper record of the old rule:
+  entries dealt evenly over Underdog's even picks that
+  `realized.recommended` recommends on the slate date.
+- *EV-picks* (`ev_picks`), the paper record of the board's picks inside
+  entries: entries dealt evenly, a game per leg, over each platform's picks
+  for games on the slate date, a platform's picks in entries of their own.
+  It draws last on each replicate's shared stream, so the other four
+  personas draw exactly what they would without it.
+
+**Ranks.** Safe ranks by `joint_prob`, every other persona by `ev`, the
+entry's fitted value less 1, as `bet pickem` ranks its entries. EV per
+dollar staked times `joint_prob`, v1's key, ranks a likely entry below a
+long shot worth less once every entry is worth less than its stake. An
+entry's `joint_prob` is its fitted value over what it pays when every pick
+hits.
+
+**Stakes.** Safe, High-EV, Even-picks and EV-picks stake a flat $25 an
+entry (`ledger_selection.FLAT_STAKE`: the copy's $5,000 times the 0.5 %
+cap v4's Kelly stakes were clipped at). Kelly-growth keeps its joint Kelly
+portfolio, now over the drawn entries' fitted chances: it commits nothing
+until a drawn entry's fitted value clears 1, and that silence is its
+reading. A run in which it commits nothing, or a pool is empty, is no
+error. A same-game entry is staked flat too, though `bet pickem` gives it
+no stake (`recommended_stake` 0: no entry is staked until the entries'
+money record supports one, [`profit-engine.md`](profit-engine.md) §5.3)
+and `construct_entries` takes no bankroll.
+
+**Scar.** The draw weights a pool's lowest-ranked entry at 0, so it never
+draws, and a pool of one entry draws nothing.
+
+### Policy v6
+
+Each published board freezes the offered player prices, fitted probabilities, opposing
+multipliers, pair correlations, modifiers, kickoff, timestamps and code revision.
+New captures retain the run's weighted player and game distributions in
+`sim_legs.parquet` and `sim_games.parquet`, plus the fitted team and game lines in
+`game_forecasts.parquet`. These are marginal distributions from one simulation.
+They cannot recover joint paths. For player curves use all posted rungs of the
+player and stat with their matching simulation row. Older captures without these
+files support replay at their recorded prices only. A board
+belongs to its Central publication date. Only that day's fixtures with known kickoffs
+at least five minutes away qualify. A successful paper pass marks the snapshot even if
+it found no bets. Receipts separates replay of captured boards, partial history and
+actually committed v6 paper entries. It never displays the selected slips.
+
+Receipts counts a captured date when either app posted a same-day pregame player
+offer, including days without fitted probabilities or retained history. A missing
+grade leaves the stake pending. The audit reports paper passes against those
+eligible publications. A date enters the forward sample only with a pass on an
+eligible publication. A pass on a future-only or game-only Board cannot stand
+in for one. Partial history still requires at least one fitted record.
+
+- All strategies use one unit per entry and stop at three per day. Within a path, a
+  league, player and normalized stat cannot recur at a new line, side or app. Other
+  stats are available on later entries. Each slip still has to satisfy app rules.
+- Each leg must clear its contextual break-even price and the full entry must clear
+  one unit of expected return. Power covers two through four, Flex five and six.
+  Sleeper four-pick Max requires an app quote, so the paper search skips it. Only
+  player picks enter the pool. Same-game pairs require recorded correlations and
+  allowed, positive modifiers. The paper ledger locks each tier and records estimates.
+- Per platform and size the search keeps the best line for each of the first 16
+  distinct player stats by contribution and evaluates up to 80 correlated combinations.
+  Strongest maximizes total expected profit in that pool with the remaining budget at
+  each refresh. No strategy sees later boards. Each of the other three runs 40 copies,
+  drawing an available app and size uniformly, then choosing uniformly, by all-hit
+  probability or by expected profit. The draw seed includes the board timestamp.
+- Compare graded stakes, averaging copies within a day before bootstrapping whole
+  dates. A pending entry still consumes a slot. Days without a bet count toward
+  coverage. Missing outcomes and unpriceable reductions stay ungraded.
+
+#### Daily user benchmark
+
+In the entry audit, each of the three sampled approaches contributes 40 equally
+weighted paths per active date. Average net settled units over those 120 paths
+first, then average the dates, including zero-entry days. Count paths reaching
+two or three entries before averaging. The graded counts show how often the
+same paths reached each threshold with resolved payouts alone. Pending slots
+stay locked in both measures. Resample whole dates for 95% intervals on
+selection rates, settled net, net minus forecast and the stress test. Compare
+net and forecast on the same graded entries. A difference interval spanning
+zero gives no clear direction for recalibration. The stress test subtracts one
+unit per unresolved stake on its original date. Report pending and estimated
+counts separately. The strongest strategy is a separate comparator. A partial
+history, a material capture gap, an unresolved stake or an unverified payout
+leaves the result provisional.
+
+The targets are at least +0.06 net units per active date, two or more qualifying
+entries on 80% of user-days and three on 60%. Fix the eligible sports and apps
+before measuring activity. Every date with an actionable board counts, even
+if all displayed EVs fall short. Freeze each candidate before its untouched
+validation period, compare it with the incumbent on the same dates and require
+separate forward evidence before claiming profitability. The model gates in
+[the model lane](profit-engine.md#7-the-model-lane) still apply.
+
+#### Repeated Board prices
+
+Run `poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --since START --until END`
+on captured Boards. Dates are inclusive. Use `--boards-dir` for a local copy of
+`entry_boards`. This read-only diagnostic covers NBA, NFL and NHL players on both
+apps. It keeps every supported date seen in history or on a pregame Board. Review
+the daily counts for missing captures and zero rechecks. Dates missing from both
+sources cannot be counted. Partial history alone cannot reconstruct a recheck.
+
+Start with the first eligible Board in each Central window beginning at 9 a.m.,
+1 p.m. and 5 p.m., or use `--every` for all publications. Check the next Board
+that day. Its scoring must have started after the previous publication. Both
+observations must leave five minutes until kickoff at the later publication.
+Require the same displayed side, line and both prices. Freeze the earlier
+forecasts. Either reject changed entries after selection or remove changed
+offers before selecting. Only surviving entries use a slot and lock their stats.
+Restrict both arms to cross-game entries without estimated payouts. A repeated
+price establishes neither app acceptance nor a forward result.
+
+#### Forward paper recheck
+
+The same publication and retry stages run a second paper policy, `recheck_v1`.
+It uses the check-first rule above on every refresh. The ordinary v6 paper
+policy and Receipts keep their existing population. Both policies share the
+append-only entries and nightly settlement jobs. Each has its own entry IDs,
+daily limits, player-stat locks and bankroll. A recheck entry records the
+earlier forecast Board, the later confirmation Board, both decision and
+publication times, the locked payout tiers and the code revision. Selection
+uses the earlier Board timestamp for the same random draws as the replay.
+The five-minute rule applies to both fixtures' start-time observations
+at the actual time of the check.
+
+Nightly settlement matches Board team codes to league game logs. An absent
+player in a completed game voids the leg. If the stat column is missing or
+a participant's value is blank, the entry stays pending with its slots
+locked. Nightly retries it without regrading previously settled entries.
+
+Each processed publication's `committed` file records the policy, UTC check
+time, recheck count and revision, even on the first Board or a zero-entry pass.
+An older empty marker only establishes a v6 pass. A missing marker or a count
+mismatch leaves the publication unverified.
+
+Run the read-only forward audit on a matching Board and ledger snapshot.
+
+```bash
+poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --since START --until END --boards-dir BOARDS --ledger-dir data/ledger
+```
+
+The audit replays each decision from the earlier Board with its original
+cutoff and previously committed locks. It checks both prices, player-stat
+identity, policy, probabilities, payout, budget and commitment time. It
+reports any missing or invalid decision and never fills one from replay.
+Recorded locks still consume slots. Only matching settled paper entries
+supply returns. The history file identifies supported dates and cannot supply
+a missing forward settlement. A date with history but no capture stays in
+the denominator. Counts in the audit table include all paths and the
+optimizer. The daily user statistics exclude the optimizer.
+
+Treat a period with any incomplete day or multiple code revisions as
+provisional. Reconciliation alone establishes neither a frozen model nor a
+profitable strategy. Check the model artifacts, data coverage and separate
+validation requirements in the [daily benchmark](#daily-user-benchmark).
+
+#### Daily top five on captured Boards
+
+The entry audit reports two rankings over eligible captured dates. Both require
+a positive gap to the fair app price and positive reference EV. Players use
+the two-pick Power hurdle. Game contracts require a quote still fresh at
+publication and use the recorded cost, proceeds and tie rule. A later preview
+in history cannot supply a missing price. Each league's player or game takes
+at most one slot per date across apps. Game contracts stay out of player entries.
+
+The chronological ranking locks the best available gaps at each publication
+until the five slots fill. The retrospective ranking takes the five largest
+gaps over the whole day. Both keep unresolved slots. The per-slot forecast
+and return use identical graded selections. Daily forecasts and net returns divide
+graded contributions by all eligible captured dates, including idle dates.
+These contributions have no shared entry payout. Keep them separate from the
+paper ledger and from the last-retained-price report.
+
+#### Reproduce the partial-history audit
+
+```bash
+poetry run python -m sportstradamus.scripts.entry_audit src/sportstradamus/data/runtime/history.parquet --since 2026-11-30 --until 2026-12-15 --ledger-dir data/ledger --parlay-dir src/sportstradamus/data/runtime/parlay_hist
+```
+
+History retains last scores and misses earlier boards. The top five pool counts one
+slot per player or quoted game. The extra two-pick row ranks positive EVs by
+the positive difference between fitted probability and the app’s fair price.
+It removes the player app margin per scoring run and uses the recorded fair
+probability for a game contract. Other rows keep the original EV ordering.
+The size rows measure individual contributions with
+reference partners. The two-pick pair diagnostic counts all matching same-time,
+same-app, distinct-game pairs among those five, including overlaps. The strategies
+below it independently select without reuse from the wider board. Old boards lack
+pair prices so only simultaneous cross-game entries qualify. Over those 16 dates
+the 21 diagnostic pairs returned −18.7% against +6.7% expected. Strongest entered
+33, graded 31 and returned +24.1% against +4.5% expected (95% interval −34.3%
+to +80.4%). It reached two entries on 12 dates and three on nine. No Flex entries
+qualified and only one strongest entry was on Sleeper. These data do not establish
+positive returns or consistent daily availability.
+
+Including the five earlier partial dates (use `--since 2026-11-25`) tests sensitivity to
+the start date. Of 92 top-five legs in the two-pick context, 88 graded at +2.85%
+expected and −3.87% observed reference return. Their 26 overlapping same-time pairs
+returned −34.31% against +6.72% expected. Across all 21 available dates the broader
+search gave the following flat-unit returns. Counts for the sampled strategies average
+40 paths. Two strongest entries remained ungraded.
+
+| Approach | Entries | Graded | Expected ROI | Graded ROI | 95% interval | Days with 2+ | Days with 3 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Exploratory | 34.73 | 32.75 | +3.86% | +15.63% | −37.08% to +61.23% | 55.8% | 42.9% |
+| Probability | 34.80 | 32.80 | +3.72% | +12.51% | −38.73% to +57.96% | 56.2% | 42.9% |
+| EV | 34.85 | 32.85 | +4.14% | +16.99% | −37.75% to +65.72% | 56.4% | 42.9% |
+| Strongest available | 36 | 34 | +4.55% | +13.13% | −48.16% to +66.26% | 61.9% | 42.9% |
+
+The saved search also contained 15,875 same-game player pairs with two resolved legs.
+Independence, current correlation and 1.5 times current correlation scored 0.216453,
+0.216235 and 0.216201 on conditional Brier. The stronger setting's change had a 95%
+interval from −0.000315 to +0.000218. This selected sample cannot verify live availability
+or a return from changing the correlation. Keep the existing strength.
+
+Policy v5 used incomplete Sleeper tiers. All 346 no-push, one-miss Sleeper Flex
+records in that period settled at zero. The optional ledger audit estimates replacement
+multipliers only where every leg has the same score time and matching two-sided prices
+and fitted probabilities before commitment. None of those 346 matched. Preserve the
+ledger and keep these estimates separate from v6 results.
+
 ## 11. Ledger (append-only, newest first, cap ~15)
 
+- 2026-12-16 · v6 shares entry selection with Receipts and commits each refreshed board.
+- 2026-12-10 · slots move into `confer` (morning: first run after the day's first board,
+  14:05 weekdays / 11:05 weekends; afternoon: first at or after 17:00) · candidates read
+  from the board's ledger pool, not rescored · policy unchanged · detail OPERATIONS.md
+- 2026-11-26 · policy_v5 · legs at `Fit Prob`, no trust cut · shared
+  cross-game = board's picks · no EV floor, rank decides · flat $25 but
+  kelly_growth · rank by fitted `ev` (safe: `joint_prob`) · + `ev_picks` ·
+  why: live fitted EV < 1, v4 floor + Kelly recorded nothing · detail §10
+  Policy v5 · next: first production run
 - 2026-10-08 · policy_v4 (`0c464fae`) · entry = id + copy, so each of the
   forty copies keeps what it drew · per-replicate retry guard ·
   settlement match by copy from v4, v1 to v3 on id · bankroll chains
@@ -658,7 +915,7 @@ opens.
   `feature/sleeper-parity`, not yet merged `devel`) · Sleeper candidates now
   flow through this ledger: `build_candidate_universe`/`run_commit` draw both
   platforms from one shared pool/budget per persona — no bankroll-schema
-  change needed (`_ledger_bankroll.py`'s `(persona, replicate_id)` grouping
+  change needed (`ledger_bankroll.py`'s `(persona, replicate_id)` grouping
   was already platform-agnostic), but the committed-record schema gained an
   additive `platform` field (pre-existing records on disk have none;
   `settle_entry` reads it via `.get("platform", "Underdog")`, never
@@ -679,9 +936,9 @@ opens.
   latent bug where `_ledger_cross_game.py` left `stat` as the raw platform
   market name instead of the canonical key. Free to amend — zero live
   entries existed anywhere on disk. Settlement itself: 2 new modules
-  (`_ledger_settlement.py` — dedup/resolve/CLV-join/payout,
-  `_ledger_bankroll.py` — parquet persistence + compounding bankroll), a
-  thin `nightly.py:reflect` hook (`_resolve_ledger`), `_gameday_rows_for`
+  (`ledger_settlement.py` — dedup/resolve/CLV-join/payout,
+  `ledger_bankroll.py` — parquet persistence + compounding bankroll), a
+  thin `nightly.py:reflect` hook (`resolve_ledger`), `gameday_rows_for`
   relocated `nightly.py` → `analysis.py` (removes a backwards
   `strategies/ → nightly` import). Resolves the day's distinct legs once
   and broadcasts outcomes across every citing entry, not per-entry, per
@@ -694,7 +951,7 @@ opens.
   stage-1 entry below], 24/24 integration) · next: owner review + push,
   then stage 3 (analytics + dashboard, circuit breaker)
 - 2026-07-12 · stage 1 commit path built (local, unpushed): 4 new modules
-  (`_ledger_store.py` JSONL append+idempotency, `_ledger_selection.py`
+  (`ledger_store.py` JSONL append+idempotency, `ledger_selection.py`
   `LedgerCandidate`+RNG+Jaccard-draw+personas, `_ledger_cross_game.py`
   independence-assumed cross-game builder pricing via
   `prediction.payouts.expected_payout_with_pushes` not a hand-rolled

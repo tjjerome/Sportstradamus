@@ -11,7 +11,7 @@ Training Pipeline; the offline ship-gate detail is in
 ```mermaid
 flowchart TD
     A["Stats.get_training_matrix(market)<br/>game logs + rolling / comp (KNN) features"] --> B["data.trim_matrix<br/>Feature matrix X, target y"]
-    B --> C["pipeline._step_select_distribution<br/>--dist, else the cell's stat_meta dist; unset → global_mean ≥ 2 → SkewNormal<br/>else ZINB / NegBin by zero rate (DPO, Mixture: pinned only)"]
+    B --> C["distribution_selection.step_select_distribution<br/>--dist, else the cell's stat_meta dist; unset → global_mean ≥ 2 → SkewNormal<br/>else ZINB / NegBin by zero rate (DPO, Mixture: pinned only)"]
     C --> D["SkewNormal: the cell's target_normalization<br/>(ratio or centered baseline, or none)<br/>count families train on raw counts"]
     D --> E["hyperparams.run_hyper_opt<br/>Optuna search, seeded from prior best"]
     E --> F["LightGBMLSS.fit<br/>per-row distribution parameters"]
@@ -19,7 +19,7 @@ flowchart TD
     G --> H["temperature scaling<br/>fit T on validation Brier"]
     H --> I["diagnostics baked into the model pickle"]
     I --> J["save pickle<br/>data/models/{LEAGUE}_{market-slug}.mdl"]
-    J --> K["report.report → data/training/model_stats.parquet<br/>scorecard.compute_gates → 6 offline ship gates g1–g6"]
+    J --> K["report.report → data/training/model_stats.parquet<br/>gate_rows.compute_gates → 6 offline ship gates g1–g6"]
 
     style G fill:#f9d77e,stroke:#d4a017
     style H fill:#f9d77e,stroke:#d4a017
@@ -37,7 +37,7 @@ flowchart TD
     AR["Archive book consensus<br/>get_line / get_ev / get_total"] --> E
     D --> E["distributions.fused_loc<br/>blend model + sharp book line"]
     E --> F["distributions.get_odds<br/>CDF at line → P(over), P(under)"]
-    F --> G["temperature scaling + dispersion_cal<br/>calibrated P(over), P(under)"]
+    F --> G["temperature scaling + dispersion_cal<br/>temperature + post-hoc priced at the sportsbook quote line;<br/>other lines anchored to that price<br/>calibrated P(over), P(under)"]
     G --> H["EV per offer →<br/>correlation.find_correlation →<br/>parlay.beam_search_parlays"]
     H --> I["persist.write_current_offers → current_* snapshots<br/>io.write_history / io.upsert_parlay_hist → history.parquet / parlay_hist/"]
     I --> J["Streamlit dashboard<br/>reads the parquet snapshots"]

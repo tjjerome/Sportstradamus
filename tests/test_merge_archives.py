@@ -11,7 +11,9 @@ import datetime
 
 import duckdb
 import pytest
+from click.testing import CliRunner
 
+from sportstradamus.scripts import merge_archives as merge_archives_cli
 from sportstradamus.scripts.merge_archives import merge_archives
 
 _LINES_DDL = """
@@ -195,6 +197,20 @@ def test_missing_source_fails_loud(tmp_path):
     _build(target, [A_ODDS], [])
     with pytest.raises(FileNotFoundError, match="source archive not found"):
         merge_archives(tmp_path / "nope.duckdb", target)
+
+
+def test_cli_rejects_a_missing_archive_before_it_waits_on_the_archive_lock(tmp_path, monkeypatch):
+    present, missing = tmp_path / "dev.duckdb", tmp_path / "nope.duckdb"
+    _build(present, [A_ODDS], [])
+    monkeypatch.setattr(merge_archives_cli, "file_lock", pytest.fail)
+
+    for source, target in ((missing, present), (present, missing)):
+        result = CliRunner().invoke(
+            merge_archives_cli.main, ["--source", str(source), "--target", str(target)]
+        )
+
+        assert result.exit_code == 2, result.output
+        assert "does not exist" in result.output
 
 
 def test_merge_keeps_shapefree_quotes_over_unmigrated_source(tmp_path):

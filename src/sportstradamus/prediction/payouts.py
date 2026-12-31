@@ -9,32 +9,35 @@ from scipy.stats import norm
 
 from sportstradamus.helpers import sleeper_payouts, underdog_payouts
 
+# Shared lower gate for forbidden pairs and upper limits on promo stacking.
+MIN_PRODUCT_BOOST = 0.7
+MAX_PRODUCT_BOOST = {"Underdog": 2.5, "Sleeper": 60.0}
+
 # Payout multiplier clip. Caps runaway boost products; matches legacy.
-PAYOUT_CLIP_LO: float = 1.0
 PAYOUT_CLIP_HI: float = 100.0
 
 # Monte-Carlo sample count for the push-aware copula (audit follow-up).
 _PUSH_MC_SAMPLES: int = 50_000
 
+# The seed of a slip's two random draws, the push-aware copula's samples and ``mvn.cdf``'s
+# quasi-random points (``joint.parlay_payout_prob``), so a slip prices the same on every run:
+# unseeded, a board's parlay EVs moved about .003 between two runs on the same inputs.
+PRICING_SEED: int = 0
+
 # Pooled-variant split: slips of this size or smaller pay on the all-or-nothing
 # ``power`` schedule; larger slips, up to UNDERDOG_FLEX_CAP, pay on the
 # partial-hit ``flex`` schedule.
-POWER_MAX_SIZE: int = 3
+POWER_MAX_SIZE: int = 4
 
 # Largest Underdog entry the engine builds, and the last size the pooled variant
 # prices on ``flex``. OUR construction convention, like SLEEPER_FLEX_CAP: the app
 # takes 8 picks and the payout table runs that far.
 UNDERDOG_FLEX_CAP: int = 6
 
-# Sleeper Max/Flex split: OUR recommendation-construction convention (not a
-# platform rule -- the real app allows toggling either mode up to 8 legs).
-# Mirrors POWER_MAX_SIZE's Underdog split. See docs/handoffs/sleeper-parity.md.
+# Sleeper Max is the default through four, but only two and three have confirmed bonuses.
 SLEEPER_MAX_SIZE: int = 3
 SLEEPER_FLEX_CAP: int = 6
 SLEEPER_FLEX_MIN_SIZE: int = SLEEPER_MAX_SIZE + 1
-
-# Sleeper's own documented minimum Flex payout (support.sleeper.com/en/articles/9261402).
-SLEEPER_FLEX_MIN_MULTIPLIER: float = 1.25
 
 # Sleeper's 2-pick divergence: ANY push refunds the entry in full, rather than
 # the generic drop-and-reprice rule every larger size uses. See
@@ -46,16 +49,7 @@ LEG_LOSS, LEG_PUSH, LEG_WIN = 0, 1, 2
 
 
 def _pooled_underdog_curve() -> dict[int, list[float]]:
-    """Build the single combined Underdog payout pool keyed by entry size.
-
-    Every size in the table, 2 to 8 picks, gets one schedule: the one an entry
-    of even-money picks breaks even on at the lower per-pick hit rate. That is
-    ``flex`` from ``POWER_MAX_SIZE + 1`` to ``UNDERDOG_FLEX_CAP`` picks and the
-    all-or-nothing ``power`` multiplier at every other size. The split is fixed
-    here because the play-type labels and the ledger share it;
-    ``tests/golden/test_parlay_search.py`` re-derives it from the table, so a
-    payout change that moves it fails there.
-    """
+    """Board, Games and the pooled search use Power through four and Flex at five and six."""
     curve = {sz: [float(mult), 0.0] for sz, mult in underdog_payouts["power"].items()}
     for sz in range(POWER_MAX_SIZE + 1, UNDERDOG_FLEX_CAP + 1):
         curve[sz] = [float(v) for v in underdog_payouts["flex"][sz]]
@@ -65,40 +59,7 @@ def _pooled_underdog_curve() -> dict[int, list[float]]:
 def _sleeper_curve(
     contest_variant: Literal["pooled", "power", "flex"],
 ) -> dict[int, list[float]]:
-    """Sleeper payout curve keyed by bet size.
-
-    Max (2..SLEEPER_MAX_SIZE): the real per-entry payout is dominated by the
-    live per-leg payout_multiplier product, threaded through as the `boost`
-    argument, not payout_base -- but it is NOT a bare product. Confirmed
-    from two independent in-app trials: size 3 carries a
-    real ~1.0797x bonus on top of the raw product; size 2 does not (1.0x).
-    `sleeper_payouts["power"]` holds this confirmed, fully-populated
-    two-entry table (mirrors underdog_payouts["power"]'s scalar-per-size
-    shape). payout_base is this bonus, not a placeholder -- ranking still
-    multiplies the boost product in, it's just no longer assumed neutral.
-
-    Flex (SLEEPER_MAX_SIZE+1..SLEEPER_FLEX_CAP): pulls from
-    sleeper_payouts["flex"] -- NOT the priced value (see sleeper_flex_payout_curve),
-    just a coarse composition-independent stand-in (sum of the real K(n,k)
-    constants) used by beam search's pre-filter ranking before the exact
-    per-candidate price is computed. Unpopulated sizes pad to [0.0] so beam
-    search's EV floors reject them instead of mispricing on invented
-    numbers -- not exercised today since sizes 4-6 are populated, but kept
-    as the safety behavior if a future size is ever added unpopulated.
-
-    Like ``_pooled_underdog_curve``, ``"pooled"`` builds the full combined
-    curve (power range + flex range). A single-variant call restricts the
-    curve to only its own range: ``"power"`` returns keys
-    2..SLEEPER_MAX_SIZE and no keys above it at all, so
-    ``payout_curve_for``'s ``max(full_curve.keys())`` shrinks and
-    ``beam_search_parlays``'s ``max_bet_size`` stops at SLEEPER_MAX_SIZE
-    instead of exploring up through SLEEPER_FLEX_CAP on every variant call.
-    ``"flex"`` returns its own range plus zero-padded keys below
-    SLEEPER_MAX_SIZE+1 -- ``payout_curve_for``'s search list always indexes
-    from size 2, so those keys must exist, just priced at 0.0 so the EV
-    floor rejects them (mirrors the "unpopulated sizes pad to 0.0" behavior
-    above, applied below the variant's range instead of within it).
-    """
+    """Return search weights. Flex pricing needs the selected legs and both sides' prices."""
     curve: dict[int, list[float]] = {}
     if contest_variant in ("pooled", "power"):
         power = sleeper_payouts.get("power", {})
@@ -109,6 +70,10 @@ def _sleeper_curve(
         for sz in range(SLEEPER_MAX_SIZE + 1, SLEEPER_FLEX_CAP + 1):
             row = flex.get(sz)
             curve[sz] = [float(v) for v in row] if row else [0.0]
+        if contest_variant == "pooled":
+            # The default four-pick Max needs an actual quote. Explicit Flex remains
+            # available to grade historical four-pick records.
+            curve[POWER_MAX_SIZE] = [0.0]
         if contest_variant == "flex":
             for sz in range(2, SLEEPER_MAX_SIZE + 1):
                 curve.setdefault(sz, [0.0])
@@ -121,34 +86,24 @@ def payout_curve_for(
 ) -> tuple[list[float], dict[int, list[float]]]:
     """Build the (per-size search list, per-(size,misses) payout table) for a platform.
 
-    The first return drives beam-search ranking (single multiplier per size,
-    indexed ``[bet_size - 2]``), and its length sets the largest entry the
-    search builds. The second drives push-aware EV, settlement and the display
-    ``Boost`` column (full payout curve indexed by miss count).
+    The first return is the base multiplier each entry size is priced at (single
+    multiplier per size, indexed ``[bet_size - 2]``; 0.0 at a size the variant does
+    not offer, where the search builds no entry), and its length sets the largest
+    entry the search builds. Sleeper Flex rows are search weights only. Every
+    priced entry needs its own tier calculation or an actual platform quote.
 
     Underdog pulls from ``data/config/underdog_payouts.json``. The default
     ``"pooled"`` variant builds one combined pool
     (:func:`_pooled_underdog_curve`); the single-variant names serve the
     ``bet pickem`` path and settlement. An Underdog payout table carries
     every size the app takes, while the search list stops at
-    ``UNDERDOG_FLEX_CAP``. PrizePicks, ParlayPlay and Chalkboard keep the
-    legacy single-payout table.
+    ``UNDERDOG_FLEX_CAP``.
     """
     if platform == "Sleeper":
         full_curve = _sleeper_curve(contest_variant)
         max_size = max(full_curve.keys())
         search = [full_curve[sz][0] for sz in range(2, max_size + 1)]
         return search, full_curve
-
-    legacy_tables: dict[str, list[float]] = {
-        "PrizePicks": [3.0, 5.3, 10.0, 20.8, 38.8],
-        "ParlayPlay": [1.0, 1.0, 1.0, 1.0, 1.0],
-        "Chalkboard": [1.0, 1.0, 1.0, 1.0, 1.0],
-    }
-    if platform != "Underdog":
-        lst = legacy_tables[platform]
-        full = {i + 2: [mult, 0.0] for i, mult in enumerate(lst)}
-        return lst, full
 
     if contest_variant == "pooled":
         full_curve = _pooled_underdog_curve()
@@ -160,7 +115,7 @@ def payout_curve_for(
         }
 
     # Flex starts at 3 picks: zero-pad below a variant's minimum so the search
-    # list indexes by ``size - 2`` and the EV pre-checks reject the padded size.
+    # list indexes by ``size - 2`` and beam search builds no entry at the padded size.
     for sz in range(2, UNDERDOG_FLEX_CAP + 1):
         full_curve.setdefault(sz, [0.0])
     search = [full_curve[sz][0] for sz in range(2, UNDERDOG_FLEX_CAP + 1)]
@@ -247,7 +202,6 @@ def expected_payout_with_pushes(
     p_win: np.ndarray,
     p_push: np.ndarray,
     sigma: np.ndarray,
-    bet_size: int,
     boost: float | np.ndarray,
     payout_curve: dict[int, list[float]],
     rng: np.random.Generator | None = None,
@@ -265,31 +219,17 @@ def expected_payout_with_pushes(
         p_win: Per-leg chosen-side probability (already direction-adjusted).
         p_push: Per-leg push probability. Zeros where push is impossible.
         sigma: PSD-repaired correlation matrix for the parlay's legs.
-        bet_size: Number of legs (``len(p_win)``).
         boost: The picks' own payout multipliers, per leg or one fused scalar.
         payout_curve: ``{size: [mult_at_0_misses, mult_at_1_miss, ...]}``.
-        rng: Optional ``np.random.Generator`` for deterministic tests.
+        rng: Optional ``np.random.Generator``; one seeded with ``PRICING_SEED`` by default.
         full_refund_below_size: Entry size at or below which any push refunds
             the entry in full.
         pair_modifier: Product of the slip's same-game pair modifiers.
 
     Returns:
-        float: Expected payout, ready to be compared against the EV floor.
+        float: Expected payout per unit staked.
     """
-    rng = rng if rng is not None else np.random.default_rng()
-    samples = rng.multivariate_normal(np.zeros(bet_size), sigma, size=_PUSH_MC_SAMPLES)
-
-    # Per leg: cuts split the standard normal into LOSS / PUSH / WIN bands so
-    # the marginal probabilities match (p_lose, p_push, p_win) exactly.
-    p_lose = np.clip(1.0 - p_win - p_push, 0.0, 1.0)
-    cut_lose = norm.ppf(np.clip(p_lose, 1e-9, 1 - 1e-9))
-    cut_push_top = norm.ppf(np.clip(p_lose + p_push, 1e-9, 1 - 1e-9))
-
-    outcomes = np.where(
-        samples < cut_lose,
-        LEG_LOSS,
-        np.where(samples < cut_push_top, LEG_PUSH, LEG_WIN),
-    )
+    outcomes = sample_leg_outcomes(p_win, p_push, sigma, rng)
     payouts = outcome_payouts(
         outcomes,
         boost,
@@ -298,6 +238,30 @@ def expected_payout_with_pushes(
         pair_modifier=pair_modifier,
     )
     return float(np.mean(payouts))
+
+
+def sample_leg_outcomes(
+    p_win: np.ndarray,
+    p_push: np.ndarray,
+    sigma: np.ndarray,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Classify correlated draws using unconditional win and push probabilities."""
+    bet_size = len(p_win)
+    rng = rng if rng is not None else np.random.default_rng(PRICING_SEED)
+    samples = rng.multivariate_normal(np.zeros(bet_size), sigma, size=_PUSH_MC_SAMPLES)
+
+    # Per leg: cuts split the standard normal into LOSS / PUSH / WIN bands so
+    # the marginal probabilities match (p_lose, p_push, p_win) exactly.
+    p_lose = np.clip(1.0 - p_win - p_push, 0.0, 1.0)
+    cut_lose = norm.ppf(np.clip(p_lose, 1e-9, 1 - 1e-9))
+    cut_push_top = norm.ppf(np.clip(p_lose + p_push, 1e-9, 1 - 1e-9))
+
+    return np.where(
+        samples < cut_lose,
+        LEG_LOSS,
+        np.where(samples < cut_push_top, LEG_PUSH, LEG_WIN),
+    )
 
 
 def poisson_binomial_pmf(probs: np.ndarray) -> np.ndarray:
@@ -343,8 +307,10 @@ def sleeper_flex_payout_curve(
         # raw_payout cancels out algebraically (1 - p_exact*(k_val/p_exact)
         # == 1-k_val always) and can never actually bound a thin-tier blowup.
         # PAYOUT_CLIP_HI is the same runaway-payout guard used everywhere
-        # else in this pipeline (expected_payout_with_pushes, _evaluate_parlay).
+        # else in this pipeline (expected_payout_with_pushes).
         raw_payout = min(float(k_val) / float(p_exact), PAYOUT_CLIP_HI)
-        row.append(max(raw_payout, SLEEPER_FLEX_MIN_MULTIPLIER))
+        # Sleeper's minimum is an eligibility condition, not a guaranteed tier
+        # payout. Clamping would make five fair picks look profitable.
+        row.append(raw_payout)
     row += [0.0] * (n + 1 - len(row))
     return {n: row}

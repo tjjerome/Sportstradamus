@@ -22,7 +22,8 @@ Public surface:
 Input DataFrame contract (from
 :func:`sportstradamus.dashboard.data.get_filtered_history`):
 the exploded per-offer frame, indexed by row, with columns
-``Player, Market, Platform, Boost, Win Prob, Market EV, Hit`` plus the
+``Player, Market, Platform, Boost, Win Prob, Market EV, Hit`` (and ``Game Market`` where the
+frame holds game lines) plus the
 ``ranking`` column (``Kelly`` / ``Win Prob`` / ``Model EV``) and the caller's
 ``prob_col`` (defaults to ``Win Prob`` in the dashboard). A ``_date``
 column is materialized inside the simulator from ``Date`` if absent.
@@ -39,9 +40,8 @@ from sportstradamus.helpers import platform_payout
 # without making the Streamlit page sluggish. Gate callers override to 1.
 N_MONTE_CARLO_DEFAULT: int = 100
 
-# Quarter-Kelly hedge against win-prob estimation noise (matches the live
-# pickem sizer in ``strategies/kelly.py``); the dashboard uses straight Kelly
-# capped at 5% per leg, so we preserve that cap here.
+# The most of the bankroll one Kelly-sized bet may take. The dashboard's panel sized
+# straight Kelly capped at 5% per leg, and the simulator keeps that cap.
 _KELLY_CAP_FRACTION: float = 0.05
 
 # Default Monte-Carlo seed; the page used 42, so we keep it for parity.
@@ -51,11 +51,12 @@ _DEFAULT_RNG_SEED: int = 42
 # branch never fires for the gate, so the run is fully deterministic.
 _KELLY_ALL_MAX_BETS_DAY: int = 10_000_000
 
-# Translates the user-facing ranking label into the exploded-frame column name.
+# Translates a ranking label into the exploded-frame column name. Every ranking here
+# reads the model's claim; the fitted ``EV`` is not a ranking the simulator offers.
 RANKING_MAP: dict[str, str] = {
     "Kelly": "Kelly",
     "Probability": "Win Prob",
-    "EV": "Model EV",
+    "Model EV": "Model EV",
 }
 
 
@@ -67,13 +68,16 @@ def compute_payout(row: pd.Series) -> float:
     platform's real payout (:func:`sportstradamus.helpers.platform_payout`): Underdog's
     raw ``Boost`` scales its per-pick baseline, so an unboosted pick nets under 1; Sleeper's
     ``Boost`` is the posted decimal payout, so its net is ``boost - 1``. Only
-    ``"Underdog"`` scales, so any other or missing platform nets as posted too. A
+    ``"Underdog"`` scales, so any other or missing platform nets as posted too. A game line
+    (``Game Market`` set) posts its full payout on either app and nets ``boost - 1``. A
     non-finite boost is unpriceable; return 0.0 (no edge) so the eligibility filter and
     the Kelly guard drop it.
     """
     boost = float(row.get("Boost", 1))
     if not np.isfinite(boost):
         return 0.0
+    if pd.notna(row.get("Game Market")):
+        return boost - 1.0
     return platform_payout(boost, row.get("Platform", "")) - 1.0
 
 
@@ -115,7 +119,7 @@ def simulate_strategy(
     if df.empty:
         return pd.DataFrame()
 
-    rank_col = RANKING_MAP.get(ranking, "Kelly")
+    rank_col = RANKING_MAP[ranking]
 
     eligible = df.loc[
         (df[prob_col] >= min_model_p)
@@ -177,7 +181,7 @@ def simulate_kelly_all(
     """Deterministic single-run Kelly-all backtest used by the ship gate.
 
     Equivalent to :func:`simulate_strategy` with no thresholds, no
-    Monte-Carlo sampling, Kelly sizing, and ``ranking="EV"``. Two models
+    Monte-Carlo sampling, Kelly sizing, and ``ranking="Model EV"``. Two models
     invoked against the same input frame bet on the same universe of
     events, which is what makes the paired Sharpe (S3) comparison
     well-defined.
@@ -185,7 +189,7 @@ def simulate_kelly_all(
     return simulate_strategy(
         df,
         prob_col=prob_col,
-        ranking="EV",
+        ranking="Model EV",
         min_model_p=0.0,
         min_books_p=0.0,
         max_bets_day=_KELLY_ALL_MAX_BETS_DAY,
@@ -199,10 +203,9 @@ def simulate_kelly_all(
 def extract_sim_returns(sim_df: pd.DataFrame, initial_bankroll: float) -> np.ndarray:
     """Per-event return series ``daily_pnl / start-of-event bankroll``.
 
-    Mirrors :func:`summarize_runs`'s Sharpe computation so callers that
-    want the raw per-event return series (e.g. Memmel paired-Sharpe inference)
-    use the same denominator that ``summarize_runs`` uses. Returns an empty
-    array for an empty simulation result.
+    The series :func:`summarize_runs` takes its Sharpe from, so callers that
+    want the raw per-event returns (e.g. Memmel paired-Sharpe inference) share
+    its denominator. Returns an empty array for an empty simulation result.
 
     Args:
         sim_df: Result frame from :func:`simulate_kelly_all` or
@@ -261,13 +264,7 @@ def summarize_runs(result: pd.DataFrame, initial_bankroll: float) -> dict[str, f
         drawdowns.append(float(dd.max()))
     max_drawdown = float(np.mean(drawdowns)) if drawdowns else 0.0
 
-    daily_returns = result.groupby("run", group_keys=False)[["daily_pnl", "bankroll"]].apply(
-        lambda x: (
-            x["daily_pnl"].values
-            / np.maximum(x["bankroll"].shift(1).fillna(initial_bankroll).values, 1)
-        )
-    )
-    all_returns = np.concatenate(daily_returns.values)
+    all_returns = extract_sim_returns(result, initial_bankroll)
     sharpe = float(np.mean(all_returns) / np.std(all_returns)) if np.std(all_returns) > 0 else 0.0
 
     daily_outcomes = result.groupby(["run", "date"])["daily_pnl"].sum().reset_index()
@@ -280,10 +277,6 @@ def summarize_runs(result: pd.DataFrame, initial_bankroll: float) -> dict[str, f
         "sharpe": sharpe,
         "win_rate": win_rate,
     }
-
-
-# --------------------------------------------------------------------------- #
-# Internal helpers
 
 
 def _pick_day_bets(

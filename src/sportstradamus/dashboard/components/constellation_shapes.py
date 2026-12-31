@@ -11,7 +11,7 @@ coordinates and thresholds by hand and sees them on the next browser rerun.
 That is why the catalog is cached on ``(path, mtime_ns)`` instead of a TTL, and
 why every accessor here stays pure stdlib — no Streamlit import, so the bank is
 testable without AppTest (the same contract ``prediction/stories/bank.py`` keeps
-for ``voice_bank.json``).
+for the story word tables).
 
 Authoring rules. JSON carries no comments, so this docstring is the schema
 reference; ``tests/golden/test_constellation_shapes.py`` enforces the
@@ -31,9 +31,10 @@ mechanical half.
 * **S3** Sides must let a typical 3+3 two-team split read: mirrored objects get
   mirrored L/R; asymmetric objects (bat, bolt) still tag both halves along their
   long axis; ``C`` for spine/center vertices only.
-* **S4** ``outline`` is the minimal line-work that names the object. Every pair
-  references real ids; interior vertices (a mound, a bullseye) may be
-  outline-free.
+* **S4** ``outline`` is the minimal line-work that names the object, and it follows the
+  drawing's own lines: its silhouette, or the strokes inside it that carry the name (yard
+  lines, crossed sticks). Never a spoke or a diagonal the drawing does not have. Every
+  pair references real ids; interior vertices (a mound, a bullseye) may be outline-free.
 * **S5** ``image`` is the drawing: a processed art layer under
   ``data/assets/constellations/`` (``scripts/constellation_art.py`` makes it; the
   ``manifest.json`` beside it holds its source, artist and licence), or ``null``
@@ -46,8 +47,8 @@ mechanical half.
   (2–5).
 * **S7** ``label`` names the object ("The Bolt") for the tuning cockpit — the map
   itself is unlabelled, so the drawing has to carry the name on its own.
-  ``topology.primary`` is the class the vertex graph *is*; at most two
-  secondaries, never repeating the primary.
+  ``topology.primary`` is the class of game the object suits, by its form rather than its
+  outline's graph; at most two secondaries, never repeating the primary.
 * **S8** ``leagues`` is a hard gate: a template tagged with a league's own
   equipment (a mitt, a backboard) is dealt to that league and no other — an NFL
   night must never wear the bat. ``"all"`` is the general library every league
@@ -67,6 +68,7 @@ import json
 import math
 import random
 from collections import Counter
+from collections.abc import Hashable
 from pathlib import Path
 
 from sportstradamus import data
@@ -211,9 +213,9 @@ def _score(tpl: dict, topology: str, dealt: Counter, cfg: dict) -> float:
 
 def assign_templates(
     date: str,
-    games: list[tuple[str, str, str, int]],
+    games: list[tuple[Hashable, str, str, int]],
     cfg: dict,
-) -> dict[str, str | None]:
+) -> dict[Hashable, str | None]:
     """Deal each ``(game_key, league, topology_class, n_supernodes)`` a distinct template.
 
     Returns ``game_key -> slug``, or ``None`` for a game too thin to carry a shape
@@ -235,10 +237,10 @@ def assign_templates(
     templates = catalog["templates"]
     deck = list(templates)
     seed = f"{date}|{catalog['version']}".encode()
-    random.Random(int(hashlib.md5(seed).hexdigest(), 16)).shuffle(deck)
+    random.Random(int(hashlib.md5(seed, usedforsecurity=False).hexdigest(), 16)).shuffle(deck)
 
     dealt: Counter = Counter()
-    assignment: dict[str, str | None] = {}
+    assignment: dict[Hashable, str | None] = {}
     for game_key, league, topology, n_supernodes in sorted(games):
         allowed = set(eligible_templates(league))
         free = [

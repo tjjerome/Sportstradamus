@@ -8,7 +8,6 @@ the strategies subpackage.
 from __future__ import annotations
 
 import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,18 +23,13 @@ if TYPE_CHECKING:
 def rank_and_dedupe(
     entries: list[RecommendedEntry], config: PickemConfig
 ) -> list[RecommendedEntry]:
-    """Sort by EV-per-dollar, drop near-duplicate entries by leg overlap."""
-    ranked = sorted(
-        entries,
-        key=lambda e: (e.ev * e.joint_prob) / float(max(e.recommended_stake, Decimal("0.01"))),
-        reverse=True,
-    )
+    """Rank by ``ev`` (the fitted value), highest first; drop near-duplicates by leg overlap."""
     kept: list[RecommendedEntry] = []
-    for e in ranked:
-        legs_set = set(e.legs)
-        if any(len(legs_set & set(k.legs)) > config.max_overlap for k in kept):
+    for entry in sorted(entries, key=lambda e: e.ev, reverse=True):
+        legs = set(entry.legs)
+        if any(len(legs & set(other.legs)) > config.max_overlap for other in kept):
             continue
-        kept.append(e)
+        kept.append(entry)
         if len(kept) >= config.top_k:
             break
     return kept
@@ -44,27 +38,19 @@ def rank_and_dedupe(
 def emit_yaml(
     entries: list[RecommendedEntry],
     date: datetime.date,
-    bankroll: Decimal,
     config: PickemConfig,
     out_path: Path,
 ) -> Path:
-    """Serialize ``entries`` to ``out_path`` and return the path."""
+    """Write the recommendations YAML that ``bet kelly`` re-sizes, and return its path."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "generated_at": datetime.datetime.now().isoformat(),
         "date": date.isoformat(),
-        "bankroll": str(bankroll),
         "config": {
-            "min_model_edge": config.min_model_edge,
-            "min_sharp_edge": config.min_sharp_edge,
-            "disagreement_threshold": config.disagreement_threshold,
-            "min_ev": config.min_ev,
             "entry_sizes": list(config.entry_sizes),
             "contest_variants": list(config.contest_variants),
             "top_k": config.top_k,
             "max_overlap": config.max_overlap,
-            "kelly_fraction": config.kelly_fraction,
-            "max_stake_pct_bankroll": config.max_stake_pct_bankroll,
         },
         "entries": [
             {
@@ -76,8 +62,6 @@ def emit_yaml(
                 "payout_multiplier": float(e.payout_multiplier),
                 "ev": float(e.ev),
                 "recommended_stake": str(e.recommended_stake),
-                "shrinkage": float(e.shrinkage),
-                "shrinkage_source": e.shrinkage_source,
                 "extras": e.extras,
                 "platform": e.platform,
             }

@@ -39,7 +39,6 @@ sportstradamus ship sweep --resume                    # continue a crashed multi
 sportstradamus ship sweep --dry-run --resume          # what it would do, without training
 sportstradamus ship sweep --league WNBA -v            # one line per recipe (-q for less)
 sportstradamus ship sweep --jobs 4                    # 4 cells at once (default: cores/2, max 8)
-sportstradamus ship sweep --confirm --min-model-weight 0.3   # ship only recipes whose fitted blend weight lands >= 0.3
 ```
 
 Naming a single `--league` **and** `--market` sweeps just that cell. Omit `--market` and it sweeps
@@ -98,8 +97,9 @@ supersession test: it snapshots the incumbent, retrains the candidate in place, 
 (candidate clears the six gates standalone, is paired-Brier sharper, and paired-Sharpe sharper). It
 prints the comparison and swaps the live cell only when all three pass **and** you confirm the
 promotion; a loss (or a declined prompt) restores the incumbent byte-identical and it keeps serving.
-`--min-model-weight T` makes the fitted blend weight a ship criterion in both lanes; the three
-clauses (nomination, ship-time revert, S1-only waiver) live in [ship_gate.md](ship_gate.md). The
+A cell with 20 game dates of priced validation rows is searched, ranked and confirmed on its error
+there instead (rule PR-1, `model_strategy/priced_select.py`): a pick must beat the incumbent (the
+book, on a withheld cell) by a margin, and its refit is kept on S1 and a harm guard. The
 board's `model_weight` and `n_authentic_validation` columns show each corner's fitted weight and
 the sportsbook-priced (`authentic`) validation rows behind it; `pickem` rows (DFS-only cohorts)
 count for neither.
@@ -179,7 +179,8 @@ The weekly `meditate` retrains each served cell once with its persisted `stat_me
 A retrain that fails the fresh gates only **warns** (a SHIP-GATE WARNINGS table at the end of the
 run, echoed by `ship config --branch devel`) — the cell keeps serving until you demote it: flip
 `shipped` to `"withheld"` (the next meditate prunes the pickle) or run
-`sportstradamus ship config --branch devel --prune` to prune the pickle now.
+`sportstradamus ship config --branch devel --prune` to prune the pickle now. Meditate's table also
+lists a cell whose temperature sits at its cap, gates or not ([ship_gate.md](ship_gate.md) says why).
 
 ## 5. Graduate to main
 
@@ -215,15 +216,17 @@ selected cell; the `auto` default honors what the cell has persisted:
 - `--blending-loss-fn` — loss minimized when fitting the model↔book blend weight.
 - `--stabilization` — per-parameter gradient damping (`MAD`/`L2`) on the scale head.
 - `--hpo-selection` — Optuna trial-selection rule: lowest CV loss vs PIT-KS-aware `calibrated`.
-  The confirm walk retries a nominee failing ship on Gate 4 alone once under `calibrated` and
-  persists the winning knob per-cell; the weekly `meditate` just trains with the persisted value.
+  The confirm walk reruns a nominee whose blind run misses on Gate 4 alone once under
+  `calibrated`, still blind, and persists the knob only if that retry is the cell's pick; the
+  weekly `meditate` just trains with the persisted value.
 - `--count-dispersion-objective` — objective for the count-branch dispersion fit (`crps` vs `pit_ks`).
 - `--sn-param` — SkewNormal parametrization: `direct` vs `centered` boosting heads.
 
 **Debug / eval:**
 
 - `--deterministic` — pinned RNGs and fixed fast hyperparameters for bit-identical eval runs; never publish a model trained with it.
-- `--holdout-blind` — drop the ship-gate rows and score on player-disjoint cross-fit folds (requires `--deterministic`).
+- `--holdout-blind` — drop the ship-gate rows and score on player-disjoint cross-fit folds (requires `--deterministic`, or `--artifact-output` for a full-HPO sandbox run).
+- `--params-from` — refit one cell (`--league` plus one `--market`, not `--deterministic`) with a model pickle's LightGBM params, round count, `cv` and shape ceiling instead of searching, so a canonical run ships the booster a blind sandbox run ranked; a pickle of another distribution family is refused.
 
 **Sandbox matrix and artifact plumbing:**
 

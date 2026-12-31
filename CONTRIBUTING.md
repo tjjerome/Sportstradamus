@@ -23,7 +23,7 @@ Participation in this project is governed by the
 git clone https://github.com/tjjerome/Sportstradamus.git
 cd Sportstradamus
 poetry install
-poetry run pre-commit install   # required once — wires ruff + the smoke test into commits
+poetry run pre-commit install --hook-type pre-commit --hook-type pre-push   # required once
 
 # Puts `sportstradamus` on PATH, which is how the docs spell every CLI example.
 ln -sf "$(poetry env info --path)/bin/sportstradamus" ~/.local/bin/sportstradamus
@@ -60,28 +60,60 @@ The creds stub is just empty strings:
 
 ## Quality gates
 
-All three must pass before a PR is ready:
-
 ```bash
-poetry run ruff check src/sportstradamus/   # lint
-poetry run pytest tests/golden/             # snapshot + regression suite (parallel)
-poetry run pytest -m integration -n0        # end-to-end smoke, fake mode, no network
+scripts/check.sh          # fast: ruff check + format, the default pytest run
+scripts/check.sh --full   # + mypy, vulture, slow tests, integration (fake mode, no network), duplicate-code
 ```
 
-The integration suite runs `confer → meditate → prophecize` and the model
-live-path checks against cached fixtures with all external APIs stubbed. It is
-not xdist-safe, hence `-n0`.
+Run the fast gate as you work; `--full` must pass before a PR is ready (the
+pre-push hook and CI run it). The rules for agents and humans alike, test policy
+included, are in [AGENTS.md](AGENTS.md).
 
 The test tree, for orientation:
 
-- `tests/` root — behavioral unit tests for model and pipeline code
-  (distributions, calibration, feature engineering, schema round-trips, …)
-- `tests/golden/` — CLI `--help` snapshots plus regression pins on config,
-  imports, and dashboard invariants
-- `tests/integration/` — the end-to-end smoke test, plus live-path and
-  determinism checks that train on cached fixtures
-- `tests/diagnostics/` — dev-only tooling tests, outside the default loop
+- `tests/` root and `tests/golden/` — the default run: behaviour at the seams a
+  production job uses, CLI `--help` snapshots and repo-wide invariants
+  (design tokens, imports, the dashboard's archive lock)
+- `tests/integration/` — `confer → meditate → prophecize` and the model
+  live-path checks on cached fixtures with every external API stubbed; serial
+  (`-n0`), since it rewrites shared config files
+- `tests/diagnostics/` — dev-only research and sweep tooling; CI runs it
   (`poetry run pytest -m diagnostics`)
+
+Tests over about a second carry `@pytest.mark.slow` and run only in `--full`.
+
+When you name test files by hand, give them in sorted order. pytest drops
+`tests/golden/conftest.py`'s fixtures ("fixture not found") when the list goes
+from `tests/golden/` to another folder and back; a directory or the default run
+never hits this.
+
+A `DeprecationWarning` or `FutureWarning` raised from a `sportstradamus` module
+fails the test that reaches it (`filterwarnings` in `pyproject.toml`). Fix the
+call; the listed exceptions each wait on a named upgrade.
+
+CI holds none of the gitignored data, so some tests skip there and run on a box
+that has it. `tests/ci_skips.txt` lists them. A CI run fails on a skip that is
+not listed and on a listed test that ran: change the list in the commit that
+changes what skips.
+
+### Mutation runs
+
+`mutmut` changes the code one operator at a time and reruns the tests that
+cover it; a change no test notices is a gap. It is a tool for a session on one
+module's tests, not a gate. `[tool.mutmut]` in `pyproject.toml` points it at the
+payout and entry-pricing arithmetic:
+
+```bash
+poetry run mutmut run --max-children 4   # about six minutes on this target
+poetry run mutmut results                # the survivors
+poetry run mutmut show <name>            # one survivor's diff
+```
+
+Read the survivors by function. A cluster in one function means a rule nothing
+checks: write the test with an expected value worked out apart from the code.
+Lone survivors on clip bounds or `<` against `<=` on a continuous draw change
+no output and are left. To test another module's tests, change `source_paths`
+and the test selection for the session.
 
 If you intentionally change a CLI flag or add a command, regenerate the
 affected snapshot and commit the new fixture with your change:

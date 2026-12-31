@@ -33,20 +33,17 @@ import pytest
 from sportstradamus import data
 from sportstradamus.double_poisson import DoublePoisson, DoublePoissonTorch
 from sportstradamus.helpers.distributions import (
-    _DP_PHI_CEILING,
-    _DP_PHI_FLOOR,
+    DP_PHI_CEILING,
+    DP_PHI_FLOOR,
     decode_predictive_mean,
     fused_loc,
     get_odds,
     get_push_prob,
 )
 from sportstradamus.stats import StatsNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    fit_lss_model,
-    predict_lss_params,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.lss_fit import fit_lss_model, predict_lss_params
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
 
 # Same subsample size as test_zinb_hurdle_live_path so the fixture
 # wall-time stays under ~30s.
@@ -71,7 +68,7 @@ def _load_pf_splits():
     M = M.sort_values(["Date"]).head(_GATE_N_ROWS).reset_index(drop=True)
 
     cols = StatsNBA().get_stat_columns("PF")
-    # reindex (not M[cols]) matches production _step_build_splits: a feature_filter
+    # reindex (not M[cols]) matches production step_build_splits: a feature_filter
     # addition not yet regenerated into the cached parquet fills NaN, not KeyError.
     X = M.reindex(columns=cols).copy()
     for c in ("Home", "Player position"):
@@ -108,7 +105,7 @@ def test_dpo_live_path_decodes_finite_and_recovers_exact_mean():
 
     # Contract: the LightGBMLSS param frame carries exactly the two columns
     # every downstream consumer (decode_predictive_mean, scorecard
-    # _infer_dist_from_columns via DP_MU/DP_PHI, model_prob) keys on.
+    # infer_dist_from_columns via DP_MU/DP_PHI, model_prob) keys on.
     assert list(pp.columns) == ["mu", "phi"]
     assert len(pp) == len(X_test)
     assert pp.index.equals(X_test.index)
@@ -117,7 +114,7 @@ def test_dpo_live_path_decodes_finite_and_recovers_exact_mean():
     phi = pp["phi"].to_numpy()
     assert np.isfinite(mu).all() and (mu > 0).all()
     assert np.isfinite(phi).all()
-    assert ((phi >= _DP_PHI_FLOOR) & (phi <= _DP_PHI_CEILING)).all()
+    assert ((phi >= DP_PHI_FLOOR) & (phi <= DP_PHI_CEILING)).all()
 
     decoded = decode_predictive_mean(pp, "DPO")
     ev = np.asarray(decoded.ev)

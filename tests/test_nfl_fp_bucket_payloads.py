@@ -1,4 +1,4 @@
-"""Characterization tests for `_iter_bucket_payloads`.
+"""Characterization tests for `iter_bucket_payloads`.
 
 The four nfl_fp separation/coverage aggregators shared an identical JSON
 ``bucket`` parsing preamble that was extracted into one generator. These tests
@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.stats.nfl_fp_aggregation import PLAYER_GROUP_COL
-from sportstradamus.stats.nfl_fp_weekly_aggregate import _iter_bucket_payloads
+from sportstradamus.stats.nfl_fp_weekly_aggregate import iter_bucket_payloads
 
 
 def _old_inline(df):
@@ -49,7 +49,7 @@ def test_yields_only_valid_dict_payloads():
             ("p8", json.dumps({"zone": {"v": 2}})),
         ]
     )
-    assert list(_iter_bucket_payloads(df)) == [
+    assert list(iter_bucket_payloads(df)) == [
         ("p1", {"man": {"v": 1}}),
         ("p8", {"zone": {"v": 2}}),
     ]
@@ -66,8 +66,8 @@ def test_matches_pre_consolidation_scaffolding():
             ("f", 3.14),
         ]
     )
-    assert list(_iter_bucket_payloads(df)) == _old_inline(df)
+    assert list(iter_bucket_payloads(df)) == _old_inline(df)
 
 
 def test_empty_frame_yields_nothing():
-    assert list(_iter_bucket_payloads(_frame([]))) == []
+    assert list(iter_bucket_payloads(_frame([]))) == []

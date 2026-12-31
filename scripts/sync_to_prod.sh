@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Push this dev machine's locally-produced data UP to the production server. Run
-# from the dev box after a local `meditate` and/or a collector run (`ctg-fetch`,
-# `savant-fetch`):
+# from the dev box after a local `meditate` (`meditate --sync` runs it at the end), whose
+# first stage is the Savant fetch, or a collector run by hand:
 #
 #   scripts/sync_to_prod.sh             # sync models + serving artifacts + collector snapshots
 #   scripts/sync_to_prod.sh --dry-run   # show what would change, touch nothing
@@ -22,7 +22,7 @@
 #     never did) — a --delete there would wipe those. Hard rule:
 #     NEVER --delete on a player_data/ or team_data/ path. A collector dir absent
 #     on dev (catalog not yet populated) is skipped.
-#     NFL rides here even though prod runs its own weekly fp-fetch: when that job
+#     NFL rides here even though prod's reflect runs its own weekly fp fetch: when that stage
 #     returns empty (the 2026-09 API change did, for every endpoint), prod's
 #     snapshots silently go blank while dev's stay good, and the NFL models trained
 #     on dev then meet a feature schema prod cannot produce — which took the whole
@@ -30,8 +30,12 @@
 #   * SERVING ARTIFACTS (single files, additive): gitignored training outputs the
 #     prod serving pipeline reads — book_weights.json and stat_calibration.json
 #     (consensus weights + per-cell cv/zi read at serve), model_stats.{parquet,csv}
-#     (kelly shrinkage), each league's corr_* correlation trio (parlay scoring) and
-#     corr_market_summary.parquet (combo-market pricing, the dashboard's heatmap),
+#     (kelly shrinkage), feature_importances.csv (the board's detail reads each cell's
+#     top features off it), tail_scorecard.parquet (the `tail-scorecard` diagnostic,
+#     run by hand on the test sets a retrain writes, which graduation shows beside the
+#     gates), each league's corr_market_summary.parquet (combo-market
+#     pricing, the dashboard's heatmap) with its corr_metadata.json sidecar and,
+#     the weekly corr_pairs.json and sim_tables.json for leagues with those fits,
 #     and MLB's two Savant comp tables (player_data/MLB/affinity_*.csv, which only
 #     `meditate` refreshes: a model learns its comp features from the copy on the
 #     box that trained it). With prod's `meditate` cron disabled, this script is
@@ -52,16 +56,20 @@
 #     hold every league, so prod's own copies are fetched and only this league's
 #     entries replaced (build_league_only_serving.py prints the proof). Nothing is
 #     sent unless that proof passes and prod's copies still have the checksums
-#     they had when fetched;
+#     they had when fetched. feature_importances.csv and tail_scorecard.parquet
+#     also hold every league but are read only for display, so they wait for the
+#     next full sync;
 #   * every file a send replaces is kept on prod, under
 #     league-send-backup/<LEAGUE>-<UTC stamp>/ beside the project root and in the
 #     data folder's layout, so the last line printed is one `cp -a` that puts
 #     them all back.
 # --dry-run still fetches prod's three files (a read) and writes nothing there.
 #
-# Environment (optional overrides):
-#   PROD_SSH             ssh target for prod  (default: sportstradamus@192.168.1.84)
-#   PROD_DIR             prod project root    (default: /home/sportstradamus/Sportstradamus)
+# Environment. The repo is public, so where prod is lives in the gitignored .prod.env at the
+# project root (docs/OPERATIONS.md), which the script reads:
+#   PROD_SSH             ssh target for prod, user@host  (required)
+#   PROD_DIR             prod project root               (required)
+# Optional overrides:
 #   SSH_CONNECT_TIMEOUT  seconds before giving up if prod is off (default: 15)
 #   RSYNC_TIMEOUT        per-transfer I/O timeout in seconds      (default: 120)
 #   LEAGUE_SEND_REHEARSAL_DIR  --league only: a local stand-in for prod's project
@@ -70,13 +78,16 @@
 #                        prod is not contacted.
 set -euo pipefail
 
-PROD_SSH="${PROD_SSH:-sportstradamus@192.168.1.84}"
-PROD_DIR="${PROD_DIR:-/home/sportstradamus/Sportstradamus}"
 SSH_CONNECT_TIMEOUT="${SSH_CONNECT_TIMEOUT:-15}"
 RSYNC_TIMEOUT="${RSYNC_TIMEOUT:-120}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 LOCAL_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+# shellcheck source=/dev/null
+[[ -r "$LOCAL_DIR/.prod.env" ]] && source "$LOCAL_DIR/.prod.env"
+: "${PROD_SSH:?not set: put PROD_SSH and PROD_DIR in $LOCAL_DIR/.prod.env}"
+: "${PROD_DIR:?not set: put PROD_SSH and PROD_DIR in $LOCAL_DIR/.prod.env}"
 
 usage() {
     echo "usage: $(basename "$0") [--league LEAGUE] [-n|--dry-run]" >&2
@@ -120,9 +131,9 @@ MLB_COMP_RELS=(
     "src/sportstradamus/data/player_data/MLB/affinity_hittersByHittingProfile_matchScores.csv"
     "src/sportstradamus/data/player_data/MLB/affinity_pitchersBySHV_matchScores.csv"
 )
-CORR_FILES=(
-    corr_same_team.parquet corr_opposing.parquet corr_metadata.json corr_market_summary.parquet
-)
+CORR_FILES=(corr_metadata.json corr_market_summary.parquet)
+# The score models, calibration histories and game simulation fits already ride in models/.
+WEEKLY_TABLE_FILES=(corr_pairs.json sim_tables.json drive_efficiency.parquet)
 # The files that hold every league at once, relative to the data dir: --league
 # merges them where the full sync sends them whole (see header).
 SHARED_RELS=(config/book_weights.json config/stat_calibration.json training/model_stats.parquet)
@@ -133,11 +144,13 @@ SERVING_FILE_RELS=(
     "src/sportstradamus/data/config/stat_calibration.json"
     "src/sportstradamus/data/training/model_stats.parquet"
     "src/sportstradamus/data/training/model_stats.csv"
+    "src/sportstradamus/data/training/feature_importances.csv"
+    "src/sportstradamus/data/training/tail_scorecard.parquet"
     "${MLB_COMP_RELS[@]}"
 )
 for league_dir in "$LOCAL_DIR"/src/sportstradamus/data/leagues/*/; do
     [[ -d "$league_dir" ]] || continue
-    for name in "${CORR_FILES[@]}"; do
+    for name in "${CORR_FILES[@]}" "${WEEKLY_TABLE_FILES[@]}"; do
         [[ -f "$league_dir$name" ]] && SERVING_FILE_RELS+=("${league_dir#"$LOCAL_DIR/"}$name")
     done
 done
@@ -179,12 +192,16 @@ sync_pass() {
         preview="$(rsync -ain "${filter[@]}" "$src/" "$dest/")"
         deletions="$(printf '%s\n' "$preview" | sed -n 's/^\*deleting[[:space:]]*//p')"
         if [[ -n "$deletions" ]]; then
-            echo
-            echo "These prod files under $src_rel are NOT on dev and WILL BE DELETED:"
-            # shellcheck disable=SC2086  # intentional split: one filename per line
-            printf '   %s\n' $deletions
-            echo
-            read -r -p "Delete the above and mirror dev onto prod? [y/N] " reply < /dev/tty
+            # The question goes to the terminal, where the answer is read: under
+            # `meditate --sync` stdout is a log file nobody is watching.
+            {
+                echo
+                echo "These prod files under $src_rel are NOT on dev and WILL BE DELETED:"
+                # shellcheck disable=SC2086  # intentional split: one filename per line
+                printf '   %s\n' $deletions
+                echo
+            } | tee /dev/tty
+            read -r -p "Delete the above and mirror dev onto prod? [y/N] " reply < /dev/tty 2> /dev/tty
             if [[ ! "$reply" =~ ^[Yy]$ ]]; then
                 echo ">> aborted; prod unchanged."
                 exit 1
@@ -278,9 +295,12 @@ sync_league() {
     echo ">> shared files, $LEAGUE's entries replaced"
     send_keeping_replaced config "$merged/book_weights.json" "$merged/stat_calibration.json"
     send_keeping_replaced training "$merged/model_stats.parquet" "$merged/model_stats.csv"
-    echo ">> $LEAGUE correlation files"
-    (cd "$LOCAL_DIR/$DATA_REL/leagues/$lg" \
-        && send_keeping_replaced "leagues/$lg" "${CORR_FILES[@]}")
+    echo ">> $LEAGUE correlation and weekly simulation files"
+    local corr=("${CORR_FILES[@]}") name
+    for name in "${WEEKLY_TABLE_FILES[@]}"; do
+        [[ -f "$LOCAL_DIR/$DATA_REL/leagues/$lg/$name" ]] && corr+=("$name")
+    done
+    (cd "$LOCAL_DIR/$DATA_REL/leagues/$lg" && send_keeping_replaced "leagues/$lg" "${corr[@]}")
     if [[ "$LEAGUE" == MLB ]]; then
         echo ">> MLB comp tables"
         (cd "$LOCAL_DIR" && send_keeping_replaced player_data/MLB "${MLB_COMP_RELS[@]}")

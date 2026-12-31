@@ -4,9 +4,8 @@ Two render entry points share the ``slip_state`` API (session-state contract,
 seed/add/lock primitives) and one live scorer (``slip_engine.score_slip``):
 
 * :func:`render_constellation_builder` — same-game, correlation-aware, with a
-  live deterministic thesis headline. Hosted on the Games surface; seeded from a
-  story (Bankroll Builder / Shoot the Moon), a game-seed selection, or a sidebar
-  edit. Carries the focus game's Total / Spread / Shape context banner.
+  live deterministic thesis headline. Hosted on the Games surface, with the
+  focus game's Total / Spread / Shape context banner.
 * :func:`render_simple_builder` — any-game, grade-only (no thesis); hosted on the
   Board over a cross-game selection.
 
@@ -28,25 +27,39 @@ import streamlit as st
 from sportstradamus.dashboard.assets import headshot_uris
 from sportstradamus.dashboard.components.astrolabe_component import render_astrolabe
 from sportstradamus.dashboard.components.constellation import constellation_figure
+from sportstradamus.dashboard.components.constellation_alts import (
+    ladder_mains,
+    star_bans,
+    star_key,
+)
 from sportstradamus.dashboard.components.constellation_component import render_constellation
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.form_spark import form_sparks, move_sparks
+from sportstradamus.dashboard.components.mixed_quote import (
+    active_mixed_quote,
+    active_payout_tiers,
+    render_entry_quote,
+)
 from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.satellite_picker import (
     render_added_legs,
     satellite_groups,
 )
+from sportstradamus.dashboard.components.scars import coming_scar
+from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import (
-    _BANKROLL,
-    _BUILDER,
-    _LEGS,
-    _PLATFORM,
+    BANKROLL,
+    LEGS,
+    PLATFORM,
+    add_leg,
     clear_slip,
     lock_in,
+    notify,
     remove_leg,
 )
 from sportstradamus.dashboard.data import load_model_stats
-from sportstradamus.dashboard.legs import corr_key, find_offer_idx, leg_cell_market
+from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
+from sportstradamus.dashboard.narrative import game_mask
 from sportstradamus.dashboard.slip_engine import (
     SlipScore,
     astrolabe_payload,
@@ -55,8 +68,9 @@ from sportstradamus.dashboard.slip_engine import (
     slip_headline,
 )
 from sportstradamus.dashboard.viewport import is_mobile
-from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.leg_schema import GameKey, game_key, leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
+from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
 # The selected-legs list rides in a fixed-height scroll region so adding or removing a leg never
@@ -84,14 +98,14 @@ def _active_lenses(
     legs: list[dict],
     pool: pd.DataFrame,
     *,
-    focus_game: str,
+    focus: GameKey,
     platform: str,
 ) -> tuple[pd.DataFrame | None, list[tuple[str, list[dict]]] | None]:
     """The two lens overlays for ``constellation_figure``, read off ``games.py``'s toggles.
 
     "Look deeper" hands back the same unfiltered ``pool`` frame the map already
     has — the figure keeps whatever rows it doesn't already know, and its tier is
-    those plus the model-liked legs its own star cut left behind — so no separate
+    those plus the priced legs its own star cut left behind — so no separate
     query. "Look wider" reruns the existing ``satellite_groups`` query. Either
     lens off resolves ``None``.
     """
@@ -99,32 +113,30 @@ def _active_lenses(
     if not st.session_state.get("lens_wider", False):
         return deep_pool, None
     exclude = {corr_key(leg) for leg in legs}
-    wider_groups = satellite_groups(
-        offers, focus_game=focus_game, platform=platform, exclude_keys=exclude
-    )
+    wider_groups = satellite_groups(offers, focus=focus, platform=platform, exclude_keys=exclude)
     return deep_pool, wider_groups
 
 
 def render_constellation_builder(
     offers: pd.DataFrame,
-    ctxs: Mapping,
+    pair_rho: Mapping,
     mods: Mapping,
     *,
-    focus_game: str,
+    focus: GameKey | None,
     key_prefix: str = "cb",
     shape: dict | None = None,
 ) -> None:
     """Same-game correlation-aware editor with a live deterministic thesis headline.
 
-    Draws ``focus_game``'s star map whether or not a slip is seeded: the game's
+    Draws the ``focus`` game's star map whether or not a slip is seeded: the game's
     strongest candidates are clickable stars and the rest of its legs wait behind
-    the *deeper* lens, so a slip can be built from scratch by clicking or pre-seeded
-    from a story; a star's hover card opens the full offer detail without disturbing
+    the *deeper* lens. A star's hover card opens the full offer detail without disturbing
     the slip. Other-game slip legs show as satellites. Two lens toggles
     (``games.py``'s ``lens_deep`` / ``lens_wider`` session-state bools) turn on the
     map's "look deeper" / "look wider" overlays. ``mods`` is the pair-modifier map:
     stars the platform won't pair with the slip wear an orange ×, the note under the
     readout names the refused and repriced pairs, and a refused slip can't be locked.
+    Draws nothing without a focus: the caller has already marked that there is no game.
     The caller draws the game's context banner above this, and deals ``shape`` —
     this game's constellation template for the night — from the whole league
     slate, so it can't depend on which platform is showing.
@@ -132,55 +144,47 @@ def render_constellation_builder(
     Below the map the elements keep one order at every leg count — leg panel, notes,
     astrolabe, then the detail dialog, which inserts a block while open — so Streamlit
     never moves the astrolabe's iframe and remounts it. Below two legs the notes hold
-    the prompt caption and the astrolabe rests.
+    the prompt caption and the astrolabe rests. While the game holds no team, matchup or
+    game line, the "Team stars" scar sits under the leg panel, inside its block.
     """
-    if not focus_game:
-        st.info("Pick a game above to see its constellation.")
+    if focus is None:
         return
-    legs = st.session_state[_LEGS]
-    platform = st.session_state[_PLATFORM]
-    pool = offers.loc[(offers["Game"] == focus_game) & (offers["Platform"] == platform)]
+    legs = st.session_state[LEGS]
+    platform = st.session_state[PLATFORM]
+    league, date, game = focus
+    pool = offers.loc[game_mask(offers, league, game, date) & (offers["Platform"] == platform)]
     # Every focus-game leg goes to the map: the figure promotes anything outside its
-    # default star cut — a model-passed leg included — so a slip leg is always lit
+    # default star cut — a leg the fit did not price included — so a slip leg is always lit
     # somewhere on the map rather than vanishing from it on add.
-    focus_legs = [leg for leg in legs if leg["game"] == focus_game]
-    deep_pool, wider_groups = _active_lenses(
-        offers, legs, pool, focus_game=focus_game, platform=platform
-    )
+    focus_legs = [leg for leg in legs if game_key(leg) == focus]
+    deep_pool, wider_groups = _active_lenses(offers, legs, pool, focus=focus, platform=platform)
     _render_constellation(
         offers,
         focus_legs,
-        rho=ctxs[focus_game].rho if focus_game in ctxs else {},
+        rho=pair_rho.get(focus, {}),
         pool=pool,
         key_prefix=key_prefix,
         deep_pool=deep_pool,
         wider_groups=wider_groups,
         shape=shape,
-        bans=banned_partners(legs, mods, platform=platform),
+        bans=star_bans(banned_partners(legs, mods, platform=platform), pool, ladder_mains(pool)),
     )
-    with st.container():
-        if legs:
-            with st.container(height=_LEG_PANEL_HEIGHT, border=False, key="constellation_legpanel"):
-                _render_leg_list(key_prefix, focus_game=focus_game, removable=False, columns=2)
-                _render_non_star_legs(legs, focus_game=focus_game, key_prefix=key_prefix)
-    valid, reason = validate_parlay_legs(legs)
+    _render_leg_panel(legs, pool, focus=focus, key_prefix=key_prefix)
+    valid, reason = validate_parlay_legs(legs, platform=platform)
     notes = st.container()
     if len(legs) < 2:
-        notes.caption(
-            (reason or "Tap a star to add another leg.")
-            if legs
-            else "Tap a star to start a slip from this game."
-        )
+        if reason:
+            notes.caption(reason)
         render_astrolabe({"legs": len(legs)}, key=f"{key_prefix}_astrolabe")
     else:
         if not valid:
             notes.warning(reason)
-        headline = slip_headline(focus_legs, offers, ctxs)
+        headline = slip_headline(focus_legs, offers)
         if headline:
             notes.markdown(f"#### {headline}")
         _render_price(
             legs,
-            ctxs,
+            pair_rho,
             mods,
             platform=platform,
             valid=valid,
@@ -190,29 +194,44 @@ def render_constellation_builder(
     _draw_detail_dialog(offers)
 
 
-def render_simple_builder(
-    offers: pd.DataFrame, ctxs: Mapping, mods: Mapping, *, key_prefix: str = "sb"
+def _render_leg_panel(
+    legs: list[dict], pool: pd.DataFrame, *, focus: GameKey, key_prefix: str
 ) -> None:
+    """The block under the map: the slip's legs, then the "Team stars" scar while the
+    game's ``pool`` holds no team, matchup or game line.
+
+    One block at every leg count, so the notes and the astrolabe below it never move.
+    """
+    with st.container():
+        if legs:
+            with st.container(height=_LEG_PANEL_HEIGHT, border=False, key="constellation_legpanel"):
+                _render_leg_list(key_prefix, focus=focus, removable=False, columns=2)
+                _render_non_star_legs(legs, focus=focus, key_prefix=key_prefix)
+        if (pool["Market Level"] == "player").all():
+            coming_scar(
+                "Team stars",
+                "Team, matchup and game stars join the constellation with the three-pillars lane.",
+            )
+
+
+def render_simple_builder(pair_rho: Mapping, mods: Mapping, *, key_prefix: str = "sb") -> None:
     """Any-game grade-only editor (no thesis); legs come from a Board selection."""
-    legs = st.session_state[_LEGS]
-    if not legs or st.session_state[_BUILDER] != "simple":
+    legs = st.session_state[LEGS]
+    if not legs:
         return
     _render_leg_list(key_prefix)
     if len(legs) < 2:
-        st.caption("Select at least two legs to price the slip.")
         return
-    platform = st.session_state[_PLATFORM]
-    # A Board slip spans games, so the both-teams rule doesn't apply; a repeated player
-    # still blocks the lock, and the pair note leaves saying so to this warning.
-    valid, reason = validate_parlay_legs(legs, require_both_teams=False)
+    platform = st.session_state[PLATFORM]
+    valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
-    _render_price(legs, ctxs, mods, platform=platform, valid=valid, key_prefix=key_prefix)
+    _render_price(legs, pair_rho, mods, platform=platform, valid=valid, key_prefix=key_prefix)
 
 
 def _render_price(
     legs: list[dict],
-    ctxs: Mapping,
+    pair_rho: Mapping,
     mods: Mapping,
     *,
     platform: str,
@@ -227,33 +246,37 @@ def _render_price(
     no pair on the slip.
     """
     shrink = slip_shrinkage(legs)
+    if valid:
+        render_entry_quote(legs, platform, key=key_prefix)
     score = score_slip(
         legs,
-        ctxs,
+        pair_rho,
         mods,
         platform=platform,
-        bankroll=Decimal(str(st.session_state[_BANKROLL])),
+        bankroll=Decimal(str(st.session_state[BANKROLL])),
         shrinkage=shrink,
+        mixed_quote=active_mixed_quote(legs, platform),
+        payout_tiers=active_payout_tiers(legs, platform),
     )
-    _render_metrics(score, key_prefix=key_prefix)
+    _render_metrics(score, legs, key_prefix=key_prefix)
     render_pair_note(score, legs, platform)
-    _render_lock_in(score, headline, shrink, key_prefix, can_lock=valid and not score.banned)
+    render_lock_in(score, headline, shrink, key_prefix, can_lock=valid and score.lockable)
 
 
 def _render_leg_list(
-    key_prefix: str, *, focus_game: str | None = None, removable: bool = True, columns: int = 1
+    key_prefix: str, *, focus: GameKey | None = None, removable: bool = True, columns: int = 1
 ) -> None:
-    """List slip legs. ``focus_game`` shows only that game's legs — every one of them is
+    """List slip legs. ``focus`` shows only that game's legs — every one of them is
     a star on the map, so the satellite picker lists only the other games' legs.
     ``removable=False`` drops the button column because a star leg is removed by clicking
     it on the map, and ``columns`` then flows that read-only list across that many
     side-by-side columns.
     """
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     cols = st.columns(columns) if not removable and columns > 1 else None
     shown = 0
     for i, leg in enumerate(legs):
-        if focus_game is not None and leg["game"] != focus_game:
+        if focus is not None and game_key(leg) != focus:
             continue
         line = f"{leg_label(leg)}  ·  {leg['league']}"
         if not removable:
@@ -267,7 +290,7 @@ def _render_leg_list(
             st.rerun()
 
 
-def _render_non_star_legs(legs: list[dict], *, focus_game: str, key_prefix: str) -> None:
+def _render_non_star_legs(legs: list[dict], *, focus: GameKey, key_prefix: str) -> None:
     """List every slip leg that isn't a star on the map — the other games' legs — with a
     remove control.
 
@@ -275,7 +298,7 @@ def _render_non_star_legs(legs: list[dict], *, focus_game: str, key_prefix: str)
     removal path; it's also the only place it stays visible once the *wider* lens that
     revealed it toggles back off and its trace leaves the figure.
     """
-    non_star = [(i, leg) for i, leg in enumerate(legs) if leg["game"] != focus_game]
+    non_star = [(i, leg) for i, leg in enumerate(legs) if game_key(leg) != focus]
     action = render_added_legs(non_star, key_prefix, caption="Other slip legs", infix="added")
     if action and "remove" in action:
         remove_leg(action["remove"])
@@ -313,6 +336,7 @@ def _render_constellation(
     wider_rows = [row for _, rows in wider_groups or [] for row in rows]
     sparked = pd.concat([pool, pd.DataFrame(wider_rows)]) if wider_rows else pool
     key = f"{key_prefix}_constellation"
+    star = partial(star_key, mains=ladder_mains(pool))
     render_constellation(
         constellation_figure(
             legs,
@@ -326,8 +350,8 @@ def _render_constellation(
         ),
         key=key,
         ack=st.session_state.get(f"{key}_seq", 0),
-        sparks=form_sparks(sparked),
-        moves=move_sparks(sparked),
+        sparks=form_sparks(sparked, star),
+        moves=move_sparks(sparked, star),
         shots=headshot_uris(sparked),
         bans=bans,
         on_change=partial(_apply_constellation_action, key, offers, pool, wider_groups),
@@ -351,7 +375,8 @@ def _draw_detail_dialog(offers: pd.DataFrame) -> None:
         return
     row = offers.loc[stack[-1]]
     game_pool = offers[
-        (offers["Game"] == row["Game"]) & (offers["Platform"] == st.session_state[_PLATFORM])
+        game_mask(offers, row["League"], row["Game"], row["Date"])
+        & (offers["Platform"] == st.session_state[PLATFORM])
     ]
     show_detail(row, game_pool)
 
@@ -368,7 +393,7 @@ def _apply_constellation_action(
     only moves the slip toward its state and a repeat is a no-op: a lit star missing from
     the slip is added from its ``pool`` row (an ordinary or deep star), else its
     ``wider_groups`` row (a sky star from another game); an unlit star in the slip is
-    removed. Matches run against the canonical slip (``st.session_state[_LEGS]``) — the
+    removed. Matches run against the canonical slip (``st.session_state[LEGS]``) — the
     map is drawn over the focus game's *filtered* leg view, so matching that throwaway
     copy would drop an add and mis-index a remove once a slip has cross-game legs.
     ``detail`` seeds the offer dialog without touching the slip. The applied ``seq`` is
@@ -379,9 +404,10 @@ def _apply_constellation_action(
     if value is None or value["seq"] <= st.session_state.get(applied_key, 0):
         return False
     st.session_state[applied_key] = value["seq"]
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
+    mains = ladder_mains(pool)
     for star, lit in value["lit"].items():
-        keys = [corr_key(leg) for leg in legs]
+        keys = [star_key(leg, mains) for leg in legs]
         if (star in keys) == lit:
             continue
         if not lit:
@@ -390,7 +416,7 @@ def _apply_constellation_action(
         match = _pool_match_for_key(pool, star)
         row = match[1] if match else _wider_row_for_key(wider_groups, star)
         if row is not None:
-            legs.append(build_leg(row))
+            add_leg(row)
     if value["detail"]:
         _open_offer_detail(value["detail"], offers, pool, wider_groups)
     return True
@@ -406,7 +432,7 @@ def _open_offer_detail(
     slip lives in session state, so opening detail never clears the parlay. A wider
     dot's row came from ``satellite_groups``'s own ``to_dict("records")`` (no frame
     index attached), so it's re-resolved against the full ``offers`` frame by its
-    fields, the same way the old satellite popover's "Full detail" button did.
+    fields.
     """
     match = _pool_match_for_key(pool, key)
     if match is not None:
@@ -433,26 +459,29 @@ def _wider_row_for_key(wider_groups: list[tuple[str, list[dict]]] | None, key: s
 
 
 def _pool_match_for_key(pool: pd.DataFrame, key: str) -> tuple | None:
+    """The ``pool`` row drawn under star ``key``: the exact rung, alternate or main."""
+    mains = ladder_mains(pool)
     for idx, row in zip(pool.index, pool.to_dict("records"), strict=True):
-        if corr_key(row) == key:
+        if star_key(row, mains) == key:
             return idx, row
     return None
 
 
-def _render_metrics(score: SlipScore, *, key_prefix: str) -> None:
-    """Draw the astrolabe readout and the Kelly stake under it.
+def _render_metrics(score: SlipScore, legs: Sequence[Mapping], *, key_prefix: str) -> None:
+    """Draw the astrolabe readout and the slip's numbers under it (``rail_lines``).
 
     The astrolabe tweens from its current pose on every render and snaps only on first
     mount, so an unrelated rerun that recomputes the identical ``SlipScore`` is a no-op.
     """
     render_astrolabe(astrolabe_payload(score), key=f"{key_prefix}_astrolabe")
-    bankroll = float(st.session_state[_BANKROLL])
-    st.caption(f"Kelly stake ${score.stake} of ${bankroll:,.0f}")
+    for line in rail_lines(score, legs):
+        st.caption(line)
 
 
-def _render_lock_in(
+def render_lock_in(
     score: SlipScore, headline: str, shrink: float, key_prefix: str, *, can_lock: bool
 ) -> None:
+    """Render the same lock and clear controls on both desktop and mobile."""
     lock_col, clear_col = st.columns(2)
     if lock_col.button(
         "Lock it in!", key=f"{key_prefix}_lock", type="primary", disabled=not can_lock
@@ -460,4 +489,5 @@ def _render_lock_in(
         lock_in(score, headline, shrink)
     if clear_col.button("Clear", key=f"{key_prefix}_clear"):
         clear_slip()
+        notify("Slip cleared")
         st.rerun()

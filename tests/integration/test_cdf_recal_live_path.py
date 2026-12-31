@@ -24,22 +24,18 @@ import pandas as pd
 import pytest
 
 from sportstradamus import data
+from sportstradamus.helpers.distributions import apply_cdf_recal
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
-
-# ``sportstradamus.prediction`` re-exports the ``model_prob`` function, shadowing the
-# submodule under attribute access — fetch the module so monkeypatch hits its globals.
-from sportstradamus.prediction import book_quotes, offer_records
+from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training import posthoc
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    _step_build_splits,
-    fit_predict_params,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.lss_fit import fit_predict_params
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
+from sportstradamus.training.splits import step_build_splits
 
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _LEAGUE, _MARKET, _PLATFORM = "NBA", "DREB", "Underdog"
 _N_TRAIN_ROWS = 4000
@@ -52,7 +48,7 @@ _BOOK_EV = 6.0
 class _StubArchive:
     default_totals = {_LEAGUE: 220.0}
 
-    def get_training_quote_inputs(self, league, market, date, entities, at=None):
+    def get_training_quote_inputs(self, league, market, date, entities, at=None, levelled=False):
         row = ArchivedBookQuote(
             book="fanduel", ev=_BOOK_EV, under_probability=0.55, line=5.5, observed_at=None
         )
@@ -71,7 +67,7 @@ def _fit_real_skewnormal_params():
     if not parquet.is_file():
         pytest.skip(f"cached {_LEAGUE}_{_MARKET}.parquet not present")
     m = pd.read_parquet(parquet).sort_values(["Date"]).head(_N_TRAIN_ROWS).reset_index(drop=True)
-    splits = _step_build_splits(m, StatsNBA(), _MARKET, "ratio_meanyr")
+    splits = step_build_splits(m, StatsNBA(), _MARKET, "ratio_meanyr")
     params = {
         **DETERMINISTIC_FIXED_PARAMS,
         "feature_fraction": 0.8,
@@ -94,7 +90,7 @@ def _fit_real_skewnormal_params():
 
 
 def _filedict(pit_recal_blob):
-    # Only the keys model_prob reads — _build_prob_params is monkeypatched, so no model
+    # Only the keys model_prob reads — build_prob_params is monkeypatched, so no model
     # object or expected_columns are needed. temperature=1.0 makes the warp the only
     # transform between the raw over-prob and Model Over, so the parity check is exact.
     return {
@@ -128,7 +124,7 @@ def _score(monkeypatch, tmp_path, prob_params, player_stats, offers, pit_recal_b
     monkeypatch.setattr(mp, "stat_cv", {_LEAGUE: {_MARKET: 1.0}})
     monkeypatch.setattr(mp, "stat_dist", {_LEAGUE: {_MARKET: "SkewNormal"}})
     monkeypatch.setattr(mp, "stat_zi", {})
-    monkeypatch.setattr(mp, "_build_prob_params", lambda *a, **k: prob_params.copy())
+    monkeypatch.setattr(mp, "build_prob_params", lambda *a, **k: prob_params.copy())
     return pd.DataFrame(
         mp.model_prob(offers, _LEAGUE, _MARKET, _PLATFORM, _StubStats(), player_stats)
     )
@@ -150,6 +146,7 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
             "Opponent": "BOS",
             "Date": "2026-06-03",
             "Market": _MARKET,
+            "Market Level": "player",
             "Line": 5.5,
             "Boost": 1.0,
             "Boost_Over": 1.0,
@@ -176,7 +173,7 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
 
     base_over, warp_over = _over("base"), _over("warp")
 
-    # _finalize_records caps confidence at _MAX_CONFIDENCE (0.9) on both runs, which masks
+    # _finalize_records caps confidence at MAX_CONFIDENCE (0.9) on both runs, which masks
     # the exact warp on rows it pushes past the cap; verify parity on the interior rows the
     # shared clamp leaves untouched (base == raw over there).
     interior = (base_over > 0.101) & (base_over < 0.899) & (warp_over > 0.101) & (warp_over < 0.899)
@@ -185,15 +182,14 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
     # End-to-end: the served over equals the un-recalibrated over warped through
     # 1 − g(1 − over). temperature=1.0 and no posthoc make this the only transform, so the
     # warp the offline Gate-4 scored is exactly what reaches every parlay leg's Win Prob.
-    np.testing.assert_allclose(
-        warp_over[interior], mp._apply_cdf_recal_over(base_over, blob)[interior], atol=1e-9
-    )
+    expected_over = 1.0 - apply_cdf_recal(blob, 1.0 - base_over)
+    np.testing.assert_allclose(warp_over[interior], expected_over[interior], atol=1e-9)
     # Non-trivial on this slate (guards against a silently-skipped warp).
     assert not np.allclose(warp_over[interior], base_over[interior], atol=1e-3)
 
     # The map itself is persisted on every offer so the dashboard can redraw the served
-    # g∘F (deep_dive_charts renders the recalibrated distribution, not the raw parametric
-    # one). A no-blob cell carries null — the raw curve is exact there.
+    # g∘F (fit_curve bins the model's leg through it, not the raw parametric CDF). A no-blob
+    # cell carries null — the raw curve is exact there.
     assert warped["Model PIT Recal"].notna().all()
     assert json.loads(warped["Model PIT Recal"].iloc[0]) == blob
     assert base["Model PIT Recal"].isna().all()

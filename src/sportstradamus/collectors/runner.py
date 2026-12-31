@@ -41,6 +41,7 @@ from sportstradamus.collectors.transport import CollectorAuthRecoveryError
 PathFor = Callable[[EndpointSpec], Path]
 FetchOne = Callable[[EndpointSpec], "tuple[Any | None, dict[str, Any] | None]"]
 Transform = Callable[..., pd.DataFrame]
+AfterWrite = Callable[[EndpointSpec, pd.DataFrame, int], None]
 
 
 def fetch_and_write_one(
@@ -53,8 +54,8 @@ def fetch_and_write_one(
     season: int,
     week: int,
     period: str | None = None,
-    request_body: dict | list | None = None,
     refetch: bool = False,
+    after_write: AfterWrite | None = None,
 ) -> RunResult:
     """Route, fetch, parse to DataFrame, write parquet, return the outcome.
 
@@ -67,6 +68,10 @@ def fetch_and_write_one(
     as already-fetched and the result is recorded as ``RESULT_SKIPPED``.
     Zero-row parquets are treated as failed downloads and re-fetched anyway.
     Pass ``refetch=True`` to force a re-download.
+
+    ``after_write(spec, df, season)`` runs once the parquet of a non-empty table
+    has landed, never on a skip. An error in it, like one in ``transform``, is
+    not captured: it ends the run.
     """
     # style: allow-complexity — per-endpoint orchestrator: route -> fetch ->
     # parse -> write, capturing every failure (routing, fetch, decode) into the
@@ -80,7 +85,6 @@ def fetch_and_write_one(
         week=week,
         period=period,
         status=RESULT_FETCH_FAILED,
-        request_body=request_body,
     )
     try:
         target = path_for(spec)
@@ -133,6 +137,8 @@ def fetch_and_write_one(
         "wrote parquet",
         extra={"endpoint": spec.name, "path": str(target), "rows": len(df)},
     )
+    if after_write is not None and not df.empty:
+        after_write(spec, df, season)
     return base_result
 
 
@@ -177,7 +183,6 @@ def run_specs(
     specs: list[EndpointSpec],
     *,
     fetch_one: FetchOne,
-    request_body_for: Callable[[EndpointSpec], dict | list | None],
     path_for: PathFor,
     transform: Transform,
     report_prefix: str,
@@ -188,6 +193,7 @@ def run_specs(
     season: int,
     week: int,
     refetch: bool,
+    after_write: AfterWrite | None = None,
 ) -> None:
     """Walk ``specs`` once, writing each parquet, then dump the report.
 
@@ -203,8 +209,8 @@ def run_specs(
             log=log,
             season=season,
             week=week,
-            request_body=request_body_for(spec),
             refetch=refetch,
+            after_write=after_write,
         )
         for spec in tqdm(specs, desc=desc, unit="endpoint")
     )
@@ -225,7 +231,6 @@ def backfill_specs(
     seasons: list[int],
     weeks: list[int],
     make_fetch_one: Callable[..., tuple[Any | None, dict[str, Any] | None]],
-    request_body_for: Callable[..., dict | list | None],
     path_for_cell: Callable[[EndpointSpec, int, int], Path],
     would_skip: Callable[[EndpointSpec, int, int], bool],
     transform: Transform,
@@ -239,8 +244,7 @@ def backfill_specs(
 ) -> None:
     """Iterate (season x week x spec), pacing between calls, then dump the report.
 
-    ``make_fetch_one`` and ``request_body_for`` are called per (spec, season,
-    week) cell. Pacing is conservative: a short pause between endpoints in the
+    ``make_fetch_one`` is called per (spec, season, week) cell. Pacing is conservative: a short pause between endpoints in the
     same week, a longer one on a week transition; cached cells skip the pause
     so resuming a half-finished backfill is near-instant.
     """
@@ -252,7 +256,6 @@ def backfill_specs(
         total=total,
         desc=desc,
         make_fetch_one=make_fetch_one,
-        request_body_for=request_body_for,
         path_for_cell=path_for_cell,
         would_skip=would_skip,
         transform=transform,
@@ -280,7 +283,6 @@ def _backfill_walk(
     total,
     desc,
     make_fetch_one,
-    request_body_for,
     path_for_cell,
     would_skip,
     transform,
@@ -314,7 +316,6 @@ def _backfill_walk(
                 log=log,
                 season=season,
                 week=week,
-                request_body=request_body_for(spec, season, week),
                 refetch=refetch,
             )
             bar.update(1)

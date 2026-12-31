@@ -23,7 +23,6 @@ from sportstradamus.training.model_strategy.specs import (
 from sportstradamus.training.role_specs import role_spec_for
 
 BASE_STRUCTURAL_STRATEGY = "none"
-BASE_ARTIFACT_SCHEMA_VERSION = 1
 
 CAP_DETERMINISTIC_TRAIN = "deterministic_train"
 CAP_FULL_HPO = "full_hpo"
@@ -309,7 +308,12 @@ def distribution_class(distribution: str) -> str:
 
 
 def meditate_command(league: str, market: str, *args: str) -> list[str]:
-    """Build the canonical cell-bound ``meditate`` subprocess command."""
+    """Build the canonical cell-bound ``meditate`` subprocess command.
+
+    Every sweep trial and confirm run is knob-off (``--refit none``): a holdout-blind trial refuses
+    the refit, and the confirm's harm guard reads its canonical refit's test half, which a refit
+    would have trained on.
+    """
     return [
         "poetry",
         "run",
@@ -321,6 +325,8 @@ def meditate_command(league: str, market: str, *args: str) -> list[str]:
         league,
         "--market",
         market,
+        "--refit",
+        "none",
         *args,
     ]
 

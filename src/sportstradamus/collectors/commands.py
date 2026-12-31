@@ -19,13 +19,13 @@ from sportstradamus.collectors._options import (
     BACKFILL_REQUEST_PAUSE_S,
     BACKFILL_WEEK_PAUSE_S,
     CATALOG_OPTION,
-    LOG_LEVEL_OPTION,
     TOKEN_PREVIEW_CHARS,
     load_or_empty,
     mode_option,
 )
 from sportstradamus.collectors.auth import extract_auth_updates, update_keys
 from sportstradamus.collectors.catalog import load_catalog
+from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.logging import get_logger
 
 if TYPE_CHECKING:
@@ -35,18 +35,12 @@ if TYPE_CHECKING:
 def build_run(source: Source):
     @click.command("run")
     @click.option("--season", type=int, default=None, help="Season (year). Defaults to current.")
-    @click.option("--week", type=int, default=None, help="Week. Defaults to inferred.")
+    @click.option(
+        "--week", type=int, default=None, help="Week. Defaults to the last completed one."
+    )
     @click.option("--only", multiple=True, help="Only fetch these endpoint names (repeatable).")
     @mode_option(source.modes, source.default_mode)
     @click.option("--dry-run", is_flag=True, help="Print resolved URLs and parquet paths only.")
-    @click.option(
-        "--no-cache",
-        "no_cache",
-        is_flag=True,
-        help="Flip ``useCache`` to ``False`` on every v2 body — bypasses the "
-        "server-side result cache. Use when a previous broken-body run may "
-        "have cached an empty result under the same query hash.",
-    )
     @click.option(
         "--refetch",
         is_flag=True,
@@ -56,11 +50,12 @@ def build_run(source: Source):
     )
     @CATALOG_OPTION
     @LOG_LEVEL_OPTION
-    def run(season, week, only, dry_run, no_cache, refetch, catalog_path, log_level, **kw) -> None:
+    def run(season, week, only, dry_run, refetch, catalog_path, log_level, **kw) -> None:
         """Walk the catalog, fetch every endpoint, write one parquet per tool.
 
-        Defaults to the most recently completed period. On a 401 mid-batch in
-        an interactive terminal, prompts for a fresh curl and resumes.
+        Defaults to the most recently completed period. On a 401 mid-batch it
+        renews the session from the stored login and resumes; failing that, an
+        interactive terminal is asked for a fresh curl.
         """
         log = get_logger(source.name)
         log.setLevel(log_level)
@@ -80,35 +75,18 @@ def build_run(source: Source):
                 specs, source, season=season, week=week, mode=mode, refetch=refetch
             )
             return
-        use_cache = not no_cache
         client = source.client()
         runner.run_specs(
             specs,
             fetch_one=lambda spec: dispatch.dispatch_capturing_errors(
-                source,
-                client,
-                spec,
-                season=season,
-                week=week,
-                mode=mode,
-                use_cache=use_cache,
-                log=log,
-            ),
-            request_body_for=lambda spec: source.render_request_body(
-                spec, season=season, week=week, mode=mode, use_cache=use_cache
+                source, client, spec, season=season, week=week, mode=mode, log=log
             ),
             path_for=lambda spec: source.path_for(spec, season=season, week=week, mode=mode),
             transform=source.transform,
             report_prefix=source.report_prefix,
             desc=source.name,
             command="run",
-            extra={
-                "season": season,
-                "week": week,
-                "mode": mode,
-                "use_cache": use_cache,
-                "refetch": refetch,
-            },
+            extra={"season": season, "week": week, "mode": mode, "refetch": refetch},
             log=log,
             season=season,
             week=week,
@@ -168,12 +146,6 @@ def build_backfill(source: Source):
     )
     @mode_option(source.modes, source.default_mode)
     @click.option(
-        "--no-cache",
-        "no_cache",
-        is_flag=True,
-        help="Same as ``run --no-cache`` — bypass the server-side cache.",
-    )
-    @click.option(
         "--refetch",
         is_flag=True,
         help="Re-download even if a non-empty parquet already exists for a given "
@@ -193,7 +165,6 @@ def build_backfill(source: Source):
         request_pause_max,
         week_pause_min,
         week_pause_max,
-        no_cache,
         refetch,
         catalog_path,
         log_level,
@@ -203,7 +174,7 @@ def build_backfill(source: Source):
 
         Designed for an overnight one-time grab. Pacing is conservative by
         default (short pause between endpoints, longer on a week transition);
-        override via the ``--request-pause-*`` / ``--week-pause-*`` flags.
+        override via the --request-pause-* / --week-pause-* flags.
         """
         log = get_logger(source.name)
         log.setLevel(log_level)
@@ -221,7 +192,6 @@ def build_backfill(source: Source):
                 f"({len(specs)} tools x {len(weeks)} weeks x {len(seasons)} seasons)."
             )
             return
-        use_cache = not no_cache
         # Drive pacing from this loop, not the client, so the week-transition
         # pause is visible alongside the per-spec pause.
         client = source.client(inter_request_sleep_s=0)
@@ -230,10 +200,7 @@ def build_backfill(source: Source):
             seasons=seasons,
             weeks=weeks,
             make_fetch_one=lambda spec, s, w: dispatch.dispatch_capturing_errors(
-                source, client, spec, season=s, week=w, mode=mode, use_cache=use_cache, log=log
-            ),
-            request_body_for=lambda spec, s, w: source.render_request_body(
-                spec, season=s, week=w, mode=mode, use_cache=use_cache
+                source, client, spec, season=s, week=w, mode=mode, log=log
             ),
             path_for_cell=lambda spec, s, w: source.path_for(spec, season=s, week=w, mode=mode),
             would_skip=lambda spec, s, w: dispatch.would_skip(
@@ -242,13 +209,7 @@ def build_backfill(source: Source):
             transform=source.transform,
             report_prefix=source.report_prefix,
             desc=f"{source.name}-backfill",
-            extra={
-                "seasons": seasons,
-                "weeks": weeks,
-                "mode": mode,
-                "use_cache": use_cache,
-                "refetch": refetch,
-            },
+            extra={"seasons": seasons, "weeks": weeks, "mode": mode, "refetch": refetch},
             log=log,
             refetch=refetch,
             request_range=(request_pause_min, request_pause_max),
@@ -276,15 +237,17 @@ def build_list(source: Source):
 
 def build_verify(source: Source):
     @click.command("verify")
-    @click.option("--season", type=int, default=None, help="Season. Defaults to inferred current.")
-    @click.option("--week", type=int, default=None, help="Week. Defaults to inferred.")
+    @click.option("--season", type=int, default=None, help="Season (year). Defaults to current.")
+    @click.option(
+        "--week", type=int, default=None, help="Week. Defaults to the last completed one."
+    )
     @mode_option(source.modes, source.default_mode)
     @click.option("--only", multiple=True, help="Only check these endpoint names (repeatable).")
     @CATALOG_OPTION
     def verify(season, week, only, catalog_path, **kw) -> None:
         """Spot-check downloaded parquets against the requested season / week / mode.
 
-        Loads the parquet that ``run`` should have written and confirms its
+        Loads the parquet that run should have written and confirms its
         rows carry the expected season/week values. Exits non-zero if any spec
         yielded an error-severity issue so cron / scripts can detect a botched
         download without parsing stdout.

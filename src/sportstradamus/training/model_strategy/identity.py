@@ -1,6 +1,6 @@
 """Canonical strategy artifact identity: build, validate, and resolve.
 
-One module owns the whole identity contract that used to be split across four files:
+One module owns the whole identity contract:
 
 * the immutable :class:`ArtifactIdentity` schema and its spec-/corner-/input-/cell-bound
   construction (:func:`build_artifact_identity`);
@@ -343,21 +343,6 @@ def _resolve_and_validate_identity(
     return identity, spec, controls
 
 
-_CSV_FIELDS = {
-    "strategy_slug": MODEL_STRATEGY_CSV_COLUMN,
-    "structural_strategy": STRUCTURAL_STRATEGY_CSV_COLUMN,
-    "signature": STRATEGY_SIGNATURE_CSV_COLUMN,
-    "implementation_version": STRATEGY_IMPLEMENTATION_CSV_COLUMN,
-    "artifact_schema_version": ARTIFACT_SCHEMA_CSV_COLUMN,
-    "league": STRATEGY_LEAGUE_CSV_COLUMN,
-    "market": STRATEGY_MARKET_CSV_COLUMN,
-    "status": STRATEGY_STATUS_CSV_COLUMN,
-    "controls_json": STRATEGY_CONTROLS_CSV_COLUMN,
-    "corner_fingerprint": CORNER_FINGERPRINT_CSV_COLUMN,
-    "matrix_hash": MATRIX_HASH_CSV_COLUMN,
-}
-
-
 def _adapter_columns() -> set[str]:
     """Structural-adapter-only CSV columns that may never appear without a generic identity."""
     columns: set[str] = set()
@@ -383,13 +368,16 @@ def _coerce_int_field(value: object, key: str) -> int:
 def _csv_identity_payload(frame: pd.DataFrame) -> dict[str, object] | None:
     """Constant CSV identity fields as a blob, or ``None`` for an identity-absent legacy frame."""
     if MODEL_STRATEGY_CSV_COLUMN not in frame:
-        generic_columns = {*_CSV_FIELDS.values(), SPLIT_FINGERPRINT_CSV_COLUMN}
-        if any(column in frame for column in generic_columns):
+        if any(column in frame for column in STRATEGY_IDENTITY_CSV_COLUMNS):
             raise ValueError("partial generic model-strategy identity")
         if any(column in frame for column in _adapter_columns()):
             raise ValueError("adapter strategy columns require generic model-strategy identity")
         return None
-    payload = {key: _constant(frame, column) for key, column in _CSV_FIELDS.items()}
+    payload = {
+        key: _constant(frame, column)
+        for column, key in _STRATEGY_IDENTITY_CSV_FIELDS
+        if column != SPLIT_FINGERPRINT_CSV_COLUMN
+    }
     for key in ("implementation_version", "artifact_schema_version"):
         payload[key] = _coerce_int_field(payload[key], key)
     payload["split_fingerprint"] = (

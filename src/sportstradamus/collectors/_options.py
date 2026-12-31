@@ -12,7 +12,6 @@ from pathlib import Path
 import click
 
 from sportstradamus.collectors.catalog import EndpointSpec, load_catalog
-from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION  # noqa: F401 — re-exported
 
 # Number of leading characters to echo when previewing a token value —
 # enough to confirm it changed without leaking the full secret.
@@ -27,7 +26,7 @@ BACKFILL_WEEK_PAUSE_S: tuple[float, float] = (8.0, 28.0)
 CATALOG_OPTION = click.option(
     "--catalog",
     "catalog_path",
-    type=click.Path(path_type=Path, dir_okay=False),
+    type=click.Path(exists=True, path_type=Path, dir_okay=False),
     default=None,
     help="Override catalog path (default: bundled config).",
 )

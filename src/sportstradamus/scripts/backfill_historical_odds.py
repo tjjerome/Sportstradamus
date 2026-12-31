@@ -31,7 +31,9 @@ A pull paid from the key live polling runs on takes ``--surplus-only``: it buys
 only the dates the credit cycle's leftover covers
 (:func:`sportstradamus.helpers.odds_budget.backfill_allowance`), and with
 ``--newest-first`` the history it holds is always one unbroken block ending at
-``--end``. The ``odds-backfill`` cron in docs/OPERATIONS.md runs it that way.
+``--end``. Reflect's ``odds backfill`` stage (``sportstradamus/upkeep.py``) runs it that way.
+Its ``early window backfill`` stage runs :func:`backfill_early_windows`, which buys past
+games' first-half and first-period markets with what the day's polling left unspent.
 """
 
 import bisect
@@ -39,25 +41,30 @@ import datetime
 import importlib.resources as pkg_resources
 import itertools
 import json
+from operator import itemgetter
 from pathlib import Path
 
 import click
 import duckdb
 import numpy as np
-import pytz
 
 from sportstradamus import data
+from sportstradamus.books.odds_game import event_game_markets
 from sportstradamus.helpers import Archive, odds_budget
+from sportstradamus.helpers.config import read_keys
 from sportstradamus.moneylines import (
     ODDS_API_SPORTS_URL,
     OddsAPIAuthError,
-    _get_with_retry,
-    _region_markets,
+    get_game_markets,
     get_moneylines,
     get_props,
+    get_with_retry,
+    region_market_calls,
 )
 
-# Matches Archive's default DB location (resolved relative to the repo cwd).
+# Matches Archive's default DB location (resolved relative to the repo cwd). Opened read-write,
+# Archive's own configuration: DuckDB refuses a read-only connection beside the Archive() a host
+# process such as reflect already holds, and shares a same-configuration one.
 ARCHIVE_DB = Path("archive/archive.duckdb")
 # Per-date resume log: maps a job signature to its completed game-dates so a
 # credit-exhausted run can be re-launched and skip what already landed.
@@ -125,11 +132,13 @@ ALT_MARKET_KEYS = {
     },
 }
 
-# Close-layer rows stamp game-day 23:00 UTC — after every pre-game training
-# read, so the layer is evaluation-only (CLV / movement) by construction.
+# Close-layer rows stamp game-day 23:00 UTC: after the training read (start minus
+# TRAINING_LOOKBACK) of every game starting before midnight UTC, which never reads
+# them; a game starting later reads them as its last board.
 CLOSE_LAYER_HOUR = 23
-# Feature-layer content must predate the 12:00 UTC training read or backfilled
-# lines would leak information the live pipeline never had.
+# Feature-layer content (stamped 01:00) must predate the training read or backfilled
+# lines would leak information the live pipeline never had; 12:00 UTC precedes the
+# read of every game starting from 13:00 UTC, which holds every regular US start.
 FEATURE_SNAPSHOT_MAX_HOUR = 12
 
 ODDS_API_SPORT_KEYS = {
@@ -139,6 +148,13 @@ ODDS_API_SPORT_KEYS = {
     "NHL": "icehockey_nhl",
     "MLB": "baseball_mlb",
 }
+
+
+# The Odds API's history of period markets starts here.
+EARLY_WINDOW_HISTORY_START = "2023-05-03"
+# 16:00 UTC is 10am Central, before every regular US start, so the snapshot holds each
+# game's pregame early-window board.
+EARLY_WINDOW_SNAPSHOT_HOUR = 16
 
 
 class _CaptureArchive:
@@ -165,8 +181,7 @@ class _CaptureArchive:
 
 def _load_keys_and_props(league, markets=None, alt_mode=None):
     """Return ``(apikey, props_subset)`` for the requested markets and alt mode."""
-    with open(pkg_resources.files("sportstradamus.creds") / "keys.json") as f:
-        apikey = json.load(f)
+    apikey = read_keys()
     with open(pkg_resources.files(data) / "config" / "stat_map.json") as f:
         full = json.load(f)["Odds API"][league]
     if markets is None:
@@ -189,26 +204,24 @@ def _load_keys_and_props(league, markets=None, alt_mode=None):
 
 def _game_dates(league, markets, start, end):
     """Distinct archived game-dates for ``markets`` in ``[start, end]``."""
-    con = duckdb.connect(str(ARCHIVE_DB), read_only=True)
-    rows = con.execute(
-        "SELECT DISTINCT game_date FROM odds "
-        "WHERE league=? AND market = ANY(?) AND game_date BETWEEN ? AND ? "
-        "ORDER BY game_date",
-        [league, list(markets), start, end],
-    ).fetchall()
-    con.close()
+    with duckdb.connect(str(ARCHIVE_DB)) as con:
+        rows = con.execute(
+            "SELECT DISTINCT game_date FROM odds "
+            "WHERE league=? AND market = ANY(?) AND game_date BETWEEN ? AND ? "
+            "ORDER BY game_date",
+            [league, list(markets), start, end],
+        ).fetchall()
     return [r[0] for r in rows]
 
 
 def _games_per_date(league, dates):
     """Games on each archived game-date, from its Moneyline rows: two team entities a game."""
-    con = duckdb.connect(str(ARCHIVE_DB), read_only=True)
-    rows = con.execute(
-        "SELECT game_date, COUNT(DISTINCT entity) FROM odds "
-        "WHERE league=? AND market='Moneyline' AND game_date = ANY(?) GROUP BY game_date",
-        [league, dates],
-    ).fetchall()
-    con.close()
+    with duckdb.connect(str(ARCHIVE_DB)) as con:
+        rows = con.execute(
+            "SELECT game_date, COUNT(DISTINCT entity) FROM odds "
+            "WHERE league=? AND market='Moneyline' AND game_date = ANY(?) GROUP BY game_date",
+            [league, dates],
+        ).fetchall()
     # A game with one side archived still costs a whole event call.
     return {game_date: (teams + 1) // 2 for game_date, teams in rows}
 
@@ -223,15 +236,13 @@ def _affordable_runs(dates, league, props, paying_key):
     leaves credits over. Each run is planned on the balance the one before it left, until
     the next date does not fit; a run ends there rather than buying a cheaper date behind it.
     """
-    per_game = HISTORICAL_MARKET_COST * sum(len(m) for _, m in _region_markets(league, props))
-    # One read, before the first yield: the first bought run's Archive() takes the read-write
-    # lock for the rest of the process, and DuckDB refuses a read-only connection beside it.
+    per_game = HISTORICAL_MARKET_COST * sum(len(m) for _, m in region_market_calls(league, props))
     games = _games_per_date(league, dates)
     while dates:
-        quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
+        quota = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
         remaining = int(quota.headers["X-Requests-Remaining"])
         allowance = odds_budget.backfill_allowance(
-            datetime.datetime.now(pytz.utc), remaining, odds_budget.BUDGET_CFG
+            datetime.datetime.now(datetime.UTC), remaining, odds_budget.BUDGET_CFG
         )
         spend = list(
             itertools.accumulate(
@@ -307,7 +318,7 @@ def _mark_done(job_sig, iso_date):
 
 
 def _as_of(d, snapshot_hour):
-    return pytz.utc.localize(datetime.datetime(d.year, d.month, d.day, snapshot_hour))
+    return datetime.datetime(d.year, d.month, d.day, snapshot_hour, tzinfo=datetime.UTC)
 
 
 def _probe(apikey, props, league, sport_key, dates, snapshot_hour, layer="feature"):
@@ -418,7 +429,8 @@ def _backfill(
     type=click.Choice(["feature", "close"]),
     default="feature",
     help="feature: pre-read snapshot (props observed_at 01:00; game lines at the snapshot hour). "
-    "close: evaluation-only closing snapshot (observed_at 23:00, props only).",
+    "close: closing snapshot (observed_at 23:00, props only; only games starting after "
+    "midnight UTC read it).",
 )
 @click.option(
     "--game-lines-only",
@@ -485,7 +497,8 @@ def main(
     if layer == "feature" and snapshot_hour > FEATURE_SNAPSHOT_MAX_HOUR:
         raise click.ClickException(
             f"feature-layer snapshots must be <= {FEATURE_SNAPSHOT_MAX_HOUR}:00 UTC "
-            "(the training read hour) — later content would leak post-read lines"
+            "(before the training read of every regular US start) — later content would "
+            "leak post-read lines"
         )
     if layer == "close" and snapshot_hour <= FEATURE_SNAPSHOT_MAX_HOUR:
         raise click.ClickException(
@@ -567,6 +580,70 @@ def main(
             surplus_only,
         )
     click.echo(f"credits spent this run: {odds_budget.run_summary()['cost']}")
+
+
+def backfill_early_windows(key_name: str, today: datetime.date) -> None:
+    """Buy past games' early-window markets, newest date first, with what polling left unspent.
+
+    Every simulated league's archived game-dates before ``today`` back to
+    ``EARLY_WINDOW_HISTORY_START`` are priced as :func:`_affordable_runs` prices a date and
+    bought while :func:`odds_budget.game_backfill_allowance` covers them, stopping at the
+    first that does not fit, so the history held stays one unbroken block ending
+    yesterday. Each date is written and logged done on its own; a date with a failed call
+    stops the pull unlogged.
+    """
+    paying_key = read_keys()[key_name]
+    yesterday = (today - datetime.timedelta(days=1)).isoformat()
+    candidates = []
+    for league, sport_key in ODDS_API_SPORT_KEYS.items():
+        early = event_game_markets(league)[0]
+        if not early:
+            continue
+        done = _load_done(f"{league}|early-windows")
+        dates = [
+            d
+            for d in _game_dates(league, ["Moneyline"], EARLY_WINDOW_HISTORY_START, yesterday)
+            if d.isoformat() not in done
+        ]
+        games = _games_per_date(league, dates)
+        per_game = HISTORICAL_MARKET_COST * len(early)
+        candidates += [
+            (
+                d,
+                league,
+                sport_key,
+                HISTORICAL_EVENTS_COST + per_game * (games.get(d, 0) + EXTRA_GAMES_PRICED),
+            )
+            for d in dates
+        ]
+    quota = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
+    allowance = odds_budget.game_backfill_allowance(
+        datetime.datetime.now(datetime.UTC),
+        int(quota.headers["X-Requests-Remaining"]),
+        odds_budget.BUDGET_CFG,
+    )
+    click.echo(f"early windows: {len(candidates)} date(s) to buy, {allowance:.0f} credits spare")
+    archive = Archive()
+    for d, league, sport_key, price in sorted(candidates, key=itemgetter(0), reverse=True):
+        if price > allowance:
+            break
+        failed_before = odds_budget.run_summary()["failed"]
+        get_game_markets(
+            archive,
+            paying_key,
+            0,
+            sport=league,
+            key=sport_key,
+            date=_as_of(d, EARLY_WINDOW_SNAPSHOT_HOUR),
+        )
+        if odds_budget.run_summary()["failed"] > failed_before:
+            raise click.ClickException(
+                f"{league} {d}: an Odds API call failed; date not marked done"
+            )
+        archive.write()
+        _mark_done(f"{league}|early-windows", d.isoformat())
+        allowance -= price
+        click.echo(f"  {league} {d}: bought, {allowance:.0f} credits left")
 
 
 if __name__ == "__main__":

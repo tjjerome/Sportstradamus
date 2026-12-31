@@ -1,8 +1,15 @@
-"""Golden live-parity pins for the surviving NFL yards candidates."""
+"""Golden live-parity pins for the surviving NFL yards candidates, and the posthoc pool's pilots.
+
+Every method graduated into the single-valued ``posthoc`` calibration pool
+(``training.posthoc.STRUCTURAL_STAGE``) pins its passing pilot cell as one row of
+``PILOT_PINS``, never a bespoke per-pilot test function or a market-specific production
+branch: the pilot drives through the same generic pool path every other cell uses.
+"""
 
 from __future__ import annotations
 
 import importlib
+from typing import TypedDict
 
 import numpy as np
 import pandas as pd
@@ -10,21 +17,29 @@ import pytest
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
-from sportstradamus.prediction.model_prob import (
-    _affine_candidate_calibration,
-    _apply_affine_candidate_distribution,
-    _apply_two_part_candidate_distribution,
-    _build_prob_params,
-    _two_part_candidate_state,
+from sportstradamus.model.model_prob import (
+    apply_affine_candidate_distribution,
+    apply_two_part_candidate_distribution,
+    build_prob_params,
+    validated_affine_calibration,
+    validated_two_part_state,
 )
 from sportstradamus.training.group_conditional_cdf import (
-    AFFINE_SCHEMA_VERSION,
     AffinePredictive,
     apply_affine_groupcdf,
     apply_two_part_line,
     deserialize_two_part_calibration,
     serialize_two_part_calibration,
 )
+from sportstradamus.training.model_strategy import (
+    SWEEP_CAPABILITIES,
+    CellContext,
+    distribution_class,
+    get_strategy,
+    strategies_for_cell,
+    strategy_controls,
+)
+from sportstradamus.training.posthoc import POSTHOC_SLUGS, STRUCTURAL_STAGE
 from sportstradamus.training.role_specs import (
     league_position_codes,
     position_label,
@@ -36,7 +51,7 @@ from sportstradamus.training.structural_strategies import (
     TWO_PART_STRATEGY,
 )
 
-model_prob_module = importlib.import_module("sportstradamus.prediction.model_prob")
+model_prob_module = importlib.import_module("sportstradamus.model.model_prob")
 
 # The pilot two-part cell; serving derives its role score from this spec.
 _TWO_PART_SPEC = role_spec_for("NFL", "receiving yards")
@@ -139,7 +154,7 @@ def _two_part_frame(book_over=(0.58, 0.44)) -> pd.DataFrame:
 
 
 def test_receiving_candidate_live_endpoint_operator_matches_shared_application():
-    calibration, routing = _two_part_candidate_state(_two_part_candidate_blob())
+    calibration, routing = validated_two_part_state(_two_part_candidate_blob())
     frame = _two_part_frame()
     mean = np.array([38.0, 27.0])
     line = frame["Line"].to_numpy()
@@ -166,7 +181,7 @@ def test_receiving_candidate_live_endpoint_operator_matches_shared_application()
         np.array([True, True]),
     )
 
-    served = _apply_two_part_candidate_distribution(
+    served = apply_two_part_candidate_distribution(
         frame, mean, calibration, routing, _TWO_PART_SPEC
     )
 
@@ -179,34 +194,16 @@ def test_receiving_candidate_live_endpoint_operator_matches_shared_application()
 def test_receiving_candidate_calibration_roundtrip_is_serve_exact():
     calibration = _two_part_calibration_blob()
     restored = deserialize_two_part_calibration(serialize_two_part_calibration(calibration))
-    original_state = _two_part_candidate_state(_two_part_candidate_blob(calibration))
-    restored_state = _two_part_candidate_state(_two_part_candidate_blob(restored))
+    original_state = validated_two_part_state(_two_part_candidate_blob(calibration))
+    restored_state = validated_two_part_state(_two_part_candidate_blob(restored))
     frame = _two_part_frame()
     mean = np.array([38.0, 27.0])
 
-    original = _apply_two_part_candidate_distribution(frame, mean, *original_state, _TWO_PART_SPEC)
-    reloaded = _apply_two_part_candidate_distribution(frame, mean, *restored_state, _TWO_PART_SPEC)
+    original = apply_two_part_candidate_distribution(frame, mean, *original_state, _TWO_PART_SPEC)
+    reloaded = apply_two_part_candidate_distribution(frame, mean, *restored_state, _TWO_PART_SPEC)
 
     for field in original.__dataclass_fields__:
         np.testing.assert_array_equal(getattr(original, field), getattr(reloaded, field))
-
-
-def test_receiving_candidate_pools_only_finite_current_book_probability():
-    calibration, routing = _two_part_candidate_state(_two_part_candidate_blob())
-    frame = _two_part_frame(book_over=(0.62, np.nan))
-
-    served = _apply_two_part_candidate_distribution(
-        frame,
-        np.array([38.0, 27.0]),
-        calibration,
-        routing,
-        _TWO_PART_SPEC,
-    )
-
-    assert served.pooled_over[0] == pytest.approx(
-        0.8 * frame.loc[0, "Market EV"] + 0.2 * served.candidate_over[0]
-    )
-    assert served.pooled_over[1] == served.candidate_over[1]
 
 
 @pytest.mark.parametrize(
@@ -232,27 +229,7 @@ def test_receiving_candidate_rejects_partial_artifact_state(mutate, message):
     mutate(experiment)
 
     with pytest.raises(ValueError, match=message):
-        _two_part_candidate_state(experiment)
-
-
-@pytest.mark.parametrize(
-    ("mutate", "message"),
-    [
-        (lambda frame: frame.drop(columns=[ROLE_COLUMNS[0]]), "role column"),
-        (lambda frame: frame.assign(**{"Player position": [2, 1]}), "position codes"),
-    ],
-)
-def test_receiving_candidate_fails_loud_for_invalid_eligible_route(mutate, message):
-    calibration, routing = _two_part_candidate_state(_two_part_candidate_blob())
-
-    with pytest.raises(ValueError, match=message):
-        _apply_two_part_candidate_distribution(
-            mutate(_two_part_frame()),
-            np.array([38.0, 27.0]),
-            calibration,
-            routing,
-            _TWO_PART_SPEC,
-        )
+        validated_two_part_state(experiment)
 
 
 def test_two_part_candidate_serves_on_non_nfl_cell_without_preauthoring():
@@ -316,7 +293,7 @@ def test_two_part_candidate_serves_on_non_nfl_cell_without_preauthoring():
         "calibration": calibration,
     }
 
-    calibration_state, routing = _two_part_candidate_state(blob)
+    calibration_state, routing = validated_two_part_state(blob)
 
     frame = pd.DataFrame(
         {
@@ -331,7 +308,7 @@ def test_two_part_candidate_serves_on_non_nfl_cell_without_preauthoring():
             spec.role_columns[2]: [0.58, 0.52],
         }
     )
-    served = _apply_two_part_candidate_distribution(
+    served = apply_two_part_candidate_distribution(
         frame, np.array([26.0, 17.0]), calibration_state, routing, spec
     )
 
@@ -376,7 +353,7 @@ def _affine_candidate_blob() -> dict:
 
 def test_rushing_candidate_live_distribution_matches_shared_application():
     experiment = _affine_candidate_blob()
-    calibration = _affine_candidate_calibration(experiment)
+    calibration = validated_affine_calibration(experiment)
     frame = pd.DataFrame(
         {
             "Player position": [1, 3],
@@ -402,7 +379,7 @@ def test_rushing_candidate_live_distribution_matches_shared_application():
         frame["Player position"].to_numpy(),
     )
 
-    served_mean, served_over = _apply_affine_candidate_distribution(
+    served_mean, served_over = apply_affine_candidate_distribution(
         frame,
         conditional_mean,
         calibration,
@@ -411,61 +388,6 @@ def test_rushing_candidate_live_distribution_matches_shared_application():
     np.testing.assert_allclose(served_mean, expected.conditional_mean)
     np.testing.assert_allclose(served_over, expected.pooled_over)
     np.testing.assert_allclose(frame["Projection"], expected.marginal_mean)
-
-
-def test_schema2_affine_serving_uses_explicit_authenticity_and_unseen_fallback():
-    calibration = _affine_candidate_blob()["calibration"]
-    calibration["schema_version"] = AFFINE_SCHEMA_VERSION
-    calibration["position_codes"] = [1, 3]
-    calibration["fallback"] = {
-        "kind": "model_only",
-        "unseen_position": "raw_cdf_unpooled",
-        "nonauthentic_quote": "candidate_unpooled",
-    }
-    calibration["affine_bounds"] = {
-        "kind": "train_scale_affine_bounds",
-        "train_abs_p95": 20.0,
-        "intercept": [-40.0, 40.0],
-        "slope": [0.5, 1.5],
-    }
-    calibration["fit_audit"] = {
-        "expected_position_codes": [1, 3],
-        "outer_folds": [{} for _ in range(5)],
-    }
-    frame = pd.DataFrame(
-        {
-            "Player position": [1, 99],
-            "Line": [20.5, 22.5],
-            "Market EV": [0.48, 0.50],
-            "QuoteAuthenticity": ["authentic", "synthetic"],
-            "Model Sigma": [12.0, 12.0],
-            "Model Skew": [0.5, 0.5],
-            "Model Gate": [0.08, 0.08],
-        }
-    )
-
-    _mean, served_over = _apply_affine_candidate_distribution(
-        frame,
-        np.array([25.0, 25.0]),
-        calibration,
-    )
-    predictive = AffinePredictive(
-        np.array([25.0, 25.0]) * 0.92,
-        np.array([12.0, 12.0]),
-        np.array([0.5, 0.5]),
-        np.array([0.08, 0.08]),
-    )
-    expected = apply_affine_groupcdf(
-        calibration,
-        predictive,
-        np.array([20.5, 22.5]),
-        np.array([0.48, 0.50]),
-        np.array([1, 99]),
-        np.array([True, False]),
-    )
-
-    np.testing.assert_array_equal(served_over, expected.pooled_over)
-    assert served_over[1] == expected.candidate_over[1]
 
 
 def test_rushing_candidate_live_prediction_routes_qb_rb_experts(monkeypatch):
@@ -502,7 +424,7 @@ def test_rushing_candidate_live_prediction_routes_qb_rb_experts(monkeypatch):
         "sn_param": "direct",
     }
 
-    params = _build_prob_params(
+    params = build_prob_params(
         filedict,
         "rushing yards",
         _Stats(),
@@ -517,7 +439,7 @@ def test_rushing_candidate_live_prediction_routes_qb_rb_experts(monkeypatch):
     assert params.loc["rb", "loc"] == 303.0
     assert params.loc["wr", "loc"] == 10.0
 
-    pooled = _build_prob_params(
+    pooled = build_prob_params(
         filedict,
         "rushing yards",
         _Stats(),
@@ -528,3 +450,72 @@ def test_rushing_candidate_live_prediction_routes_qb_rb_experts(monkeypatch):
         "none",
     )
     assert pooled["loc"].eq(10.0).all()
+
+
+class PilotPin(TypedDict, total=False):
+    """One graduated method's pilot cell and its expected pool-path behavior."""
+
+    league: str
+    market: str
+    method: str
+    distribution: str
+    # Filled by later stages: the pilot's known-good calibration blob hash / verdict.
+    expected: dict
+
+
+# One row per graduated method's passing pilot.
+PILOT_PINS: tuple[PilotPin, ...] = (
+    {
+        "league": "NFL",
+        "market": "receiving yards",
+        "method": "role-position-two-part-groupcdf-fixedlinear-v3",
+        "distribution": "SkewNormal",
+    },
+    {
+        "league": "NFL",
+        "market": "rushing yards",
+        "method": "affine-groupcdf-bookpool-v1",
+        "distribution": "SkewNormal",
+    },
+)
+
+
+def _pilot_cell(pin: PilotPin) -> CellContext:
+    """The pilot's registry context with the role columns its real matrix carries."""
+    spec = role_spec_for(pin["league"], pin["market"])
+    columns = frozenset(spec.all_columns) if spec is not None else frozenset({"Player position"})
+    return CellContext(
+        pin["league"],
+        pin["market"],
+        pin["distribution"],
+        distribution_class(pin["distribution"]),
+        columns,
+        "pilot-matrix-sha",
+    )
+
+
+def test_graduated_methods_are_pool_members():
+    """Both structural methods are single-valued, mutually-exclusive members of the posthoc pool."""
+    assert STRUCTURAL_STAGE <= POSTHOC_SLUGS
+    for slug in STRUCTURAL_STAGE:
+        spec = get_strategy(slug)
+        assert spec.is_structural
+        # The method's own slug is the value of the single ``posthoc`` field it rides.
+        assert spec.fixed_controls["posthoc"] == slug
+
+
+@pytest.mark.parametrize("pin", PILOT_PINS, ids=lambda pin: f"{pin['league']}-{pin['market']}")
+def test_pilot_reproduces_through_the_pool(pin: PilotPin):
+    """Selecting the pilot's method by slug in ``posthoc`` resolves its structural identity — no
+    market-specific branch. Later stages assert the pilot's known-good artifact against
+    ``pin['expected']``.
+    """
+    method = pin["method"]
+    assert method in STRUCTURAL_STAGE
+    spec = get_strategy(method)
+    cell = _pilot_cell(pin)
+    # The pool selects this method for the pilot cell through the generic applicability path.
+    assert spec in strategies_for_cell(cell, required_capabilities=SWEEP_CAPABILITIES)
+    # Its frozen recipe carries the method's slug in the single ``posthoc`` field.
+    assert strategy_controls(spec) == (dict(spec.fixed_controls),)
+    assert spec.fixed_controls["posthoc"] == method

@@ -1,6 +1,6 @@
 """Two-part logit-boundary and positive group-CDF kernels (two-part strategy).
 
-Moved verbatim from the two-part calibrator. The per-role boundary intercept,
+The per-role boundary intercept,
 the shared boundary residual over its persisted positions (heritage: the NFL RB
 code), role nonpositive maps, and role-by-position positive maps together define
 the conditional split whose endpoints the positive group-CDF consumes. Position

@@ -22,11 +22,11 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     ROLE_VALUES,
     TEMPERATURE_BOUNDS,
     TWO_PART_SCHEMA_VERSION,
-    TWO_PART_STRATEGY_NAME,
     CalibrationRows,
     TwoPartCalibrationBlob,
 )
 from sportstradamus.training.group_conditional_cdf.cdf_map_validation import cdf_map_blob_is_valid
+from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 
 
 def subset_rows(rows: CalibrationRows, indices: np.ndarray) -> CalibrationRows:
@@ -135,8 +135,8 @@ def two_part_fit_inputs(
     position,
     position_codes,
 ) -> CalibrationRows:
-    # style: allow-complexity — moved verbatim from the two-part strategy; the
-    # flat guard chain is the byte-for-byte input contract and must not split.
+    # style: allow-complexity — the flat guard chain is the byte-for-byte input
+    # contract and must not split.
     upper = probability_vector(result_upper, "result_cdf_upper")
     n_rows = len(upper)
     lower = probability_vector(result_lower, "result_cdf_lower", n_rows)
@@ -202,12 +202,12 @@ def validate_endpoint_map(blob: Mapping[str, object]) -> None:
 
 
 def validated_two_part_blob(blob: Mapping[str, object]) -> TwoPartCalibrationBlob:
-    # style: allow-complexity — moved verbatim from the two-part strategy; the
-    # flat guard chain is the byte-for-byte schema contract and must not split.
+    # style: allow-complexity — the flat guard chain is the byte-for-byte schema
+    # contract and must not split.
     from sportstradamus.training.group_conditional_cdf._pool import fixed_pool_blob
 
     if (
-        blob.get("kind") != TWO_PART_STRATEGY_NAME
+        blob.get("kind") != TWO_PART_STRATEGY
         or blob.get("schema_version") != TWO_PART_SCHEMA_VERSION
     ):
         raise ValueError("unknown two-part calibration blob kind or schema")

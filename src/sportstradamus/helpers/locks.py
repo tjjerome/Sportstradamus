@@ -9,17 +9,17 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-# scripts/run_job.sh wraps every cron but close-lines in this lock, and close-lines takes
+# scripts/run_job.sh wraps every cron but vigil in this lock, and vigil takes
 # it here around its archive write, so holding it serializes a one-off archive write
-# against a live confer / prophecize / close-lines.
-ARCHIVE_LOCK_FILE = "/tmp/sportstradamus-archive.lock"
+# against a live confer / prophecize / vigil.
+ARCHIVE_LOCK_FILE = "/tmp/sportstradamus-archive.lock"  # noqa: S108 - a lock every job on the box must find
 
 # Held for a whole confirm/supersede walk. The walk snapshots a cell's serve-read
 # artifacts, retrains, and restores them when the candidate loses — correct only
 # while nothing else writes that set. A hand-typed meditate takes this lock to
 # announce that it does, so the two can't interleave and tear a cell's pickle
 # away from its test-set CSV.
-TRAINING_ARTIFACTS_LOCK_FILE = "/tmp/sportstradamus-training-artifacts.lock"
+TRAINING_ARTIFACTS_LOCK_FILE = "/tmp/sportstradamus-training-artifacts.lock"  # noqa: S108 - a lock every job on the box must find
 
 # Set on every meditate subprocess a sweep or confirm walk launches. Those runs
 # are the lock holder's own work, so they must not contend with it.
@@ -28,7 +28,7 @@ ORCHESTRATED_ENV_VAR = "SPORTSTRADAMUS_ORCHESTRATED"
 # Relocates every lock file. Two checkouts on one box own separate data dirs and should not
 # block each other, and parallel test workers must not contend on the real paths — the same
 # escape hatch SPORTSTRADAMUS_ARCHIVE_DB gives the archive.
-_LOCK_DIR_ENV = "SPORTSTRADAMUS_LOCK_DIR"
+LOCK_DIR_ENV = "SPORTSTRADAMUS_LOCK_DIR"
 
 _POLL_S = 2
 
@@ -40,13 +40,13 @@ class LockTimeoutError(RuntimeError):
     """A lock still held when the wait for it ran out.
 
     A ``RuntimeError``, so callers that treat contention as fatal need not tell it
-    apart; a caller that can defer its work (close-lines spools its fetch) catches
+    apart; a caller that can defer its work (vigil spools its fetch) catches
     just this.
     """
 
 
 def _resolve(path: str) -> str:
-    override = os.environ.get(_LOCK_DIR_ENV)
+    override = os.environ.get(LOCK_DIR_ENV)
     return str(Path(override) / Path(path).name) if override else path
 
 

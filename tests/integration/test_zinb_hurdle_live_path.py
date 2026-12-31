@@ -34,10 +34,8 @@ import pytest
 from sportstradamus import data
 from sportstradamus.hurdle import HurdleZINB
 from sportstradamus.stats import StatsNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
 
 # Same subsample size as test_determinism_gate / test_centered_target_live_path
 # so the fixture wall-time stays under ~30s.
@@ -68,7 +66,7 @@ def test_hurdle_zinb_decodes_finite_and_reconstructs_zero_rate_identity():
     M = M.sort_values(["Date"]).head(_GATE_N_ROWS).reset_index(drop=True)
 
     cols = StatsNBA().get_stat_columns("FG3M")
-    # reindex (not M[cols]) matches production _step_build_splits: a feature_filter
+    # reindex (not M[cols]) matches production step_build_splits: a feature_filter
     # addition not yet regenerated into the cached parquet fills NaN, not KeyError.
     X = M.reindex(columns=cols).copy()
     for c in ("Home", "Player position"):
@@ -160,7 +158,7 @@ def test_hurdle_zinb_live_path_is_deterministic():
     M = pd.read_parquet(parquet)
     M = M.sort_values(["Date"]).head(_GATE_N_ROWS).reset_index(drop=True)
     cols = StatsNBA().get_stat_columns("FG3M")
-    # reindex (not M[cols]) matches production _step_build_splits: a feature_filter
+    # reindex (not M[cols]) matches production step_build_splits: a feature_filter
     # addition not yet regenerated into the cached parquet fills NaN, not KeyError.
     X = M.reindex(columns=cols).copy()
     for c in ("Home", "Player position"):

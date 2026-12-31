@@ -25,6 +25,15 @@ GRAY = "#8A91A0"
 # so the (primary, secondary) fallback pair still reads as two distinct tones.
 GRAY_SECONDARY = "#5A6070"
 
+# The page ground, the card surface and the button blue (DESIGN.md §2 backgroundColor,
+# secondaryBackgroundColor and primaryColor), for marks drawn outside Streamlit's own theming.
+BACKGROUND = "#0E1117"
+SURFACE = "#1A1D24"
+PRIMARY = "#2E6BE6"
+
+# Body text (DESIGN.md §2 textColor) — a neutral mark that must read at full contrast.
+TEXT = "#E6E9EF"
+
 # Hairline separator — chart gridlines, card edges, and the sparkline's reference rule.
 # Reads as structure against the dark ground without competing with a data mark.
 BORDER = "#2A2E37"
@@ -65,6 +74,16 @@ SEQUENTIAL_COLORS = [
     "#183A82",
     "#0E2350",
 ]
+
+# One hue per pricing pillar (blend.pillar_scores.PILLARS): the first four of config.toml
+# chartCategoricalColors once its green and red, which mean win and loss on this dashboard,
+# are skipped.
+PILLAR_COLORS = {
+    "Books": "#2E6BE6",
+    "Model": "#E69F00",
+    "Simulation": "#56B4E9",
+    "Fit": "#CC79A7",
+}
 
 
 @cache
@@ -110,7 +129,7 @@ def register_plotly_template() -> None:
         layout={
             "paper_bgcolor": "rgba(0,0,0,0)",
             "plot_bgcolor": "rgba(0,0,0,0)",
-            "font": {"family": "IBM Plex Mono", "color": "#E6E9EF", "size": 12},
+            "font": {"family": "IBM Plex Mono", "color": TEXT, "size": 12},
             "colorway": [
                 "#2E6BE6",
                 "#1F9D55",
@@ -180,13 +199,13 @@ def _starfield_background() -> str:
         "radial-gradient(ellipse at 86% 22%, rgba(201,162,39,.05), transparent 42%)",
         "radial-gradient(ellipse at 50% 96%, rgba(46,107,230,.06), transparent 55%)",
     ]
-    return ",\n    ".join([*dots, *washes]) + ",\n    #0E1117"
+    return ",\n    ".join([*dots, *washes]) + f",\n    {BACKGROUND}"
 
 
 # The one sanctioned CSS injection site for the whole dashboard (DESIGN.md §3):
 # display-only celestial fonts (.celestial-kicker / .celestial-headline), the
-# page-hero header block, the gold active-state accents (Games lens toggles + the
-# segmented controls), and the ambient starfield layer.
+# page-hero, section-kicker and stat-strip chrome, the gold selected-state accents, and the
+# ambient starfield layer.
 # app.py injects this once, right after st.set_page_config; the __STARFIELD_DUST__
 # sentinel below is filled by _starfield_background() when APP_CSS is built.
 _APP_CSS_TEMPLATE = """
@@ -194,40 +213,69 @@ _APP_CSS_TEMPLATE = """
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:ital,wght@1,600&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
 .celestial-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:10.5px;
   letter-spacing:.26em;text-transform:uppercase;color:#C9A227}
+.shot{flex:0 0 auto;width:44px;height:44px;border-radius:50%;object-fit:cover;background:#2A2E37;
+  color:#8A91A0;display:inline-flex;align-items:center;justify-content:center;font-weight:600;
+  font-size:14px;float:left;margin:2px 10px 2px 0}
+.game-hero-glyph{flex:0 0 auto;width:74px;height:74px;margin:-8px -4px 0 0;opacity:.9}
+.game-hero-glyph svg{width:100%;height:100%}
 .celestial-headline{font-family:'Cormorant Garamond',serif;font-style:italic;
   font-weight:600;color:#C9A227}
-/* Manuscript type (DESIGN §2): Spectral is the config.toml base for body + headings; these two
-   rules hold the line that a DATA numeral is never set in the serif body -- metric values/deltas
-   stay Plex Mono, metric labels take the Cinzel small-caps. !important because Streamlit's own theme
-   CSS mounts after this injected <style> and would otherwise win the source-order tie. Grid/table
-   numeric cells set their own inline mono, which already beats any class rule. */
-[data-testid="stMetricValue"],[data-testid="stMetricDelta"]{font-family:'IBM Plex Mono',monospace !important}
-[data-testid="stMetricLabel"]{font-family:'Cinzel',serif !important;letter-spacing:.06em}
-/* Page-hero header (mockup .head block): gold Cinzel kicker over a plain sans display
-   title and a quiet updated line, on a faint two-stop nebula wash (blue + gold <= 12%,
-   DESIGN §3). Replaces the retired render_banner() Sheets-era banners. */
-.page-hero{position:relative;overflow:hidden;border-radius:4px;padding:14px 16px 4px;
-  margin-bottom:6px;background:radial-gradient(ellipse at 12% -40%, rgba(46,107,230,.10), transparent 52%),
+/* Page-hero header: the page's gold Cinzel oracle name with its bare timestamp on the same
+   baseline, on a faint two-stop nebula wash (blue + gold <= 12%, DESIGN §3). The nav names the
+   page, so no plain title repeats it. */
+.page-hero{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;align-items:baseline;
+  justify-content:space-between;gap:2px 16px;border-radius:4px;padding:14px 16px 10px;margin-bottom:6px;
+  background:radial-gradient(ellipse at 12% -40%, rgba(46,107,230,.10), transparent 52%),
     radial-gradient(ellipse at 90% 0%, rgba(201,162,39,.05), transparent 44%)}
-.page-hero .hero-title{font-size:23px;margin:1px 0;font-weight:700;color:#E6E9EF}
-.hero-updated{color:#8A91A0;font-size:12px}
+.page-hero .hero-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:15px;
+  letter-spacing:.24em;text-transform:uppercase;color:#C9A227;margin:0;padding:0;line-height:1.3}
+.hero-updated{font-family:'IBM Plex Mono',monospace;color:#8A91A0;font-size:12px}
+/* Section heading: the Games page's gold kicker, trailed by a fading gold rule. Its hover title
+   carries the longer wording a caption used to spell out. */
+.section-kicker{display:flex;align-items:center;gap:10px;margin:22px 0 8px;font-family:'Cinzel',serif;
+  font-weight:600;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:#C9A227}
+.section-kicker[title]{cursor:help}
+.section-kicker::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(201,162,39,.45),transparent)}
+/* Stat strip: kicker-labelled mono numerals in one row, the stand-in for st.metric rows, set on a
+   small obsidian tablet (the grid skin's surface-to-background slab inside a gold hairline). */
+.stat-strip{display:flex;flex-wrap:wrap;gap:10px 34px;margin:4px 0 14px;padding:12px 16px;
+  border:1px solid rgba(201,162,39,.28);border-radius:4px;
+  background:linear-gradient(158deg,#1A1D24 0%,#0E1117 100%);
+  box-shadow:inset 0 0 14px rgba(201,162,39,.05), inset 0 1px 0 rgba(255,255,255,.03)}
+.stat-strip .stat[title]{cursor:help}
+.stat-strip .stat-label{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;
+  text-transform:uppercase;color:#8A91A0}
+.stat-strip .stat-value{font-family:'IBM Plex Mono',monospace;font-size:24px;font-weight:600;
+  line-height:1.15;color:#E6E9EF}
+.stat-strip .stat-note{font-family:'IBM Plex Mono',monospace;font-size:11.5px}
+.empty-mark{text-align:center;padding:16px 0;opacity:.8;cursor:help}
+.empty-mark svg{display:inline-block}
+/* Reading: a faint seal whose hover carries a chart's reading (what a caption used to spell
+   out), with any legend glyphs beside it, each naming itself on hover. */
+.reading{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:13px;color:#8A91A0;cursor:help}
+.reading .reading-seal{color:#C9A227;opacity:.65}
+.reading span[title]{cursor:help}
 /* Tonight prophecy cards (mockup p8-tonight.html .card): matchup-first in sober Plex,
    the oracle voice demoted to a gold Cormorant subline (DESIGN §1 broadcast-fact +
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through
    faintly — or, with art in the ambient_tonight slot, the image scaled to the column and
    tiled down it, each card offset to its own slice by tonight.py's script; the game-shape
-   glyph + Cinzel name ride the right rail. .muted is the no-edge state. #3a3450 is the
+   glyph rides the right rail, its name on hover. .muted is the no-edge state. #3a3450 is the
    mockup's celestial border (solid, not a gradient). */
 .tonight-card{position:relative;overflow:hidden;display:flex;gap:14px;border:1px solid #3a3450;
-  border-radius:4px;padding:15px 17px;margin:12px 0;text-decoration:none;color:inherit;
-  cursor:pointer;transition:border-color .15s ease;
-  background:__TONIGHT_CARD_BG__}
-/* The card shell is a <div> (a block tag st.markdown passes verbatim; an outer <a> is not a
-   CommonMark block tag, so the parser splits it into one box per child). A stretched, transparent
-   <a> overlay (.tc-cardlink) turns the whole card into the View-game link; gold border on hover
-   signals it clicks through. */
-.tonight-card:hover{border-color:#C9A227}
-.tc-cardlink{position:absolute;inset:0;z-index:1;border-radius:inherit}
+  border-radius:4px;padding:15px 17px;margin:12px 0;background:__TONIGHT_CARD_BG__}
+/* tonight.py puts each card in a keyed container with one real button stretched over it, so a
+   click opens Games in the running session (a markup link reloads the page and starts a new
+   one, losing the slip). The button is transparent, inset by the card's own margin less the
+   -1rem Streamlit hangs under a markdown block; the card under it shows the button's hover as
+   a gold border and its keyboard focus as a ring. */
+[class*="st-key-tonight_card_"]{position:relative}
+[class*="st-key-tonight_go_"]{position:absolute !important;inset:12px 0 calc(12px - 1rem);
+  width:auto !important;z-index:1}
+[class*="st-key-tonight_go_"] button{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+[class*="st-key-tonight_card_"]:has(button:hover) .tonight-card:not(.muted){border-color:#C9A227}
+[class*="st-key-tonight_card_"]:has(button:focus-visible) .tonight-card{
+  outline:2px solid __TEXT__;outline-offset:2px}
 .tonight-card.muted{border-color:#2A2E37;background:__TONIGHT_CARD_MUTED_BG__}
 .tonight-card .tc-main{flex:1;min-width:0}
 .tonight-card .tc-side{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;
@@ -240,21 +288,25 @@ _APP_CSS_TEMPLATE = """
 .tc-matchup .tc-vs{color:#8A91A0;font-weight:500}
 .tc-prophecy{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:600;
   font-size:16px;color:#C9A227;margin:2px 0 0}
-.tc-prophecy.tc-dim{color:#8A91A0}
 .tc-foot{display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap}
-.tc-badge{font-family:'IBM Plex Mono',monospace;padding:1px 8px;border-radius:3px;font-size:13px;
-  border:1px solid;white-space:nowrap}
-.tc-badge.tc-g{color:#1F9D55;border-color:#1F9D55}
-.tc-badge.tc-gray{color:#8A91A0;border-color:#2A2E37}
+.tc-ev{display:inline-flex;align-items:center;gap:6px;font-family:'IBM Plex Mono',monospace;
+  font-size:14px;font-weight:600;color:#E6E9EF}
+.tc-ev svg{display:block}
 .tc-meta{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
 .tc-meta b{color:#E6E9EF;font-weight:500}
-/* "View game" cue pushed to the right edge of the foot (the card itself is the link). */
-.tc-viewcue{margin-left:auto;color:#C9A227;font-size:12px;font-weight:500;white-space:nowrap}
-.tonight-card:hover .tc-viewcue{text-decoration:underline}
-.tc-shapename{font-family:'Cinzel',serif;font-size:8.5px;letter-spacing:.14em;
-  text-transform:uppercase;color:#8A91A0}
+/* The view-game arrow pushed to the right edge of the foot; it slides on hover. */
+.tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px}
+[class*="st-key-tonight_card_"]:has(button:hover) .tc-viewcue{transform:translateX(3px)}
+/* glyphs.countdown_mark: a game under way is a gold four-point star that breathes, its words on
+   hover; one still to start reads its countdown behind a drawn hourglass, the time in mono
+   inside the Cinzel kicker around it. */
+.live-star{display:inline-block;vertical-align:-1px;filter:drop-shadow(0 0 3px rgba(201,162,39,.6))}
+@media (prefers-reduced-motion: no-preference){.live-star{animation:live-star 2.4s ease-in-out infinite}}
+@keyframes live-star{50%{opacity:.4;transform:scale(.7)}}
+.hourglass{display:inline-block;vertical-align:-1px;margin-right:3px}
+.countdown{font-family:'IBM Plex Mono',monospace}
 /* A little transparency + a soft gold outer glow so the glyphs read as embedded in the
-   night sky rather than pasted on. Applied to every game-shape glyph (legend, cards, hero). */
+   night sky rather than pasted on. Applied to every game-shape glyph (cards, hero). */
 .glyph{opacity:.9;filter:drop-shadow(0 0 5px rgba(201,162,39,.35))}
 /* Games slip rail: the fixed-height selected-legs panel (slip_builder._LEG_PANEL_HEIGHT) framed as
    a gold celestial tablet -- a hairline gold border, a faint outer ring + inset glow, and a top-lit
@@ -263,6 +315,79 @@ _APP_CSS_TEMPLATE = """
 .st-key-constellation_legpanel{border:1px solid rgba(201,162,39,.42);border-radius:4px;padding:8px 14px;
   background:radial-gradient(ellipse at 50% -30%, rgba(201,162,39,.07), transparent 62%), rgba(26,29,36,.5);
   box-shadow:0 0 0 3px rgba(201,162,39,.05), inset 0 0 12px rgba(201,162,39,.05), 0 2px 14px rgba(0,0,0,.35)}
+/* Offer-detail dialog (DESIGN §3 named exception): the slip tablet's gold hairline and glow on
+   the dialog frame, with the nebula wash held to the header band (the gradients stop at 220px) so
+   its charts and tables sit on the plain surface. The title is the lone gold diamond. */
+[data-testid="stDialog"] [role="dialog"]{border:1px solid rgba(201,162,39,.42);border-radius:4px;
+  background:radial-gradient(ellipse at 14% 0%, rgba(46,107,230,.14), transparent 70%) top/100% 220px no-repeat,
+    radial-gradient(ellipse at 88% 0%, rgba(201,162,39,.08), transparent 66%) top/100% 220px no-repeat,
+    #0E1117;
+  box-shadow:0 0 0 3px rgba(201,162,39,.05), inset 0 0 18px rgba(201,162,39,.05), 0 18px 60px rgba(0,0,0,.5)}
+[data-testid="stDialog"] [role="dialog"] h2{font-family:'Cinzel',serif;color:#C9A227;font-size:16px}
+[data-testid="stDialog"] [data-testid="stTab"] span[role="img"]{font-size:21px}
+.detail-head{display:flex;align-items:center;gap:12px}
+.detail-rule{height:1px;margin:8px 0 4px;background:linear-gradient(90deg,#C9A227,transparent)}
+.detail-id{flex:1;min-width:0}
+.detail-title{font-size:20px;font-weight:700;line-height:1.15;margin:2px 0 1px;color:#E6E9EF}
+.detail-sub{display:flex;align-items:center;gap:8px;font-size:14px;color:#E6E9EF}
+.detail-matchup{display:flex;align-items:center;gap:6px;margin-top:3px;
+  font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
+.team-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;
+  box-shadow:0 0 0 1px rgba(230,233,239,.25)}
+.shot-ring .shot{box-shadow:0 0 0 2px var(--ring), 0 0 10px rgba(201,162,39,.25);margin-right:2px}
+.detail-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border:1px solid #2A2E37;
+  border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:13px;color:#E6E9EF;white-space:nowrap}
+.omen-seal{flex:0 0 auto;filter:drop-shadow(0 0 6px rgba(201,162,39,.25))}
+.omen-seal .seal-ev{font-family:'IBM Plex Mono',monospace;font-size:15px;font-weight:600;fill:#E6E9EF}
+.omen-seal .seal-win{font-family:'IBM Plex Mono',monospace;font-size:10.5px;fill:#8A91A0}
+/* The case: the oracle's prose on a gold rail, set apart from the broadcast numbers. */
+.oracle-scroll{display:flex;gap:10px;margin:10px 0 4px;padding:10px 12px;background:#0E1117;
+  border:1px solid #2A2E37;border-left:3px solid #C9A227;border-radius:4px}
+.oracle-scroll .oracle-mark{color:#C9A227;font-size:13px;line-height:1.6}
+.oracle-scroll p{margin:0;font-style:italic;font-size:14px;line-height:1.55;color:#E6E9EF}
+.detail-strip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:6px 0 8px;
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:#E6E9EF}
+.detail-strip > span{display:inline-flex;align-items:center;gap:5px;cursor:help}
+.detail-strip svg{display:block}
+/* The dialog's list rows (comps, supporting stats, correlated partners): a name, a graphic, a
+   numeral, on 1px rules (DESIGN §4). */
+.detail-rows{display:flex;flex-direction:column}
+.detail-row{display:grid;align-items:center;gap:10px;padding:6px 2px;border-bottom:1px solid #2A2E37;
+  font-size:13px}
+.detail-row .num{font-family:'IBM Plex Mono',monospace;text-align:right;white-space:nowrap}
+.detail-row .dim{color:#8A91A0}
+.detail-row .stat-name{font-family:'Cinzel',serif;font-size:10.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:#8A91A0}
+.detail-row svg{display:block}
+.stat-row{grid-template-columns:1fr 64px 110px 78px}
+.detail-readout{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;
+  font-family:'IBM Plex Mono',monospace;margin:2px 0 6px}
+.detail-readout > div{display:flex;align-items:center;gap:6px}
+.detail-readout .over{justify-content:flex-end}
+.detail-readout .mid{flex-direction:column;gap:0}
+.detail-readout .win{font-size:22px;font-weight:600}
+.detail-readout .lv{font-size:17px;font-weight:600}
+.detail-readout .dim{font-size:12px;color:#8A91A0}
+/* Board phone cards (offer_cards): face, name and the market's side-and-line chip over one
+   symbol strip; the EV ring's numeral bold, its Win % dim beside it. Each card wears the Tonight
+   card's celestial border and a faint top-lit wash. */
+[class*="st-key-offer_tile_"],[class*="st-key-offer_card_corr_"]{border-color:#3a3450!important;
+  background:radial-gradient(ellipse at 12% -30%, rgba(46,107,230,.10), transparent 60%)}
+.oc-head{display:flex;align-items:center;gap:10px}
+.oc-head .shot{margin:0}
+.oc-title{font-size:15px;font-weight:700;line-height:1.2;color:#E6E9EF}
+.oc-sub{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;color:#E6E9EF;margin-top:2px}
+.oc-alt{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;
+  color:#8A91A0;margin-left:6px}
+.oc-price{display:inline-flex;align-items:center;gap:6px;color:#8A91A0}
+.oc-price b{color:#E6E9EF;font-weight:600}
+.oc-price svg{display:block}
+.oc-corr{color:#C9A227}
+/* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
+   gold halo, gold marking correlation strength (DESIGN §2); the card's own "∿ +0.18" mark
+   carries the same cue for anyone who can't see the glow. */
+[class*="st-key-offer_card_corr_"]{border-color:rgba(201,162,39,.42)!important;
+  box-shadow:0 0 0 1px rgba(201,162,39,.12), 0 0 12px rgba(201,162,39,.16)}
 /* The Games map and astrolabe paint their own pending state -- a clicked star lights in the
    frame it was clicked, the dials sweep toward each new price -- so Streamlit's stale-element
    fade while a rerun is out would only dim a picture that is already current. The card-asset
@@ -272,13 +397,28 @@ _APP_CSS_TEMPLATE = """
 .st-key-cb_constellation[data-stale="true"],.st-key-cb_astrolabe[data-stale="true"]{
   opacity:1!important;transition:none!important}
 [data-testid="stLayoutWrapper"]:has(> .st-key-cb_constellation_cards){display:none}
-/* DESIGN §2: gold marks the selected segment of a segmented_control (the global sport
-   switch, Board lens/side, Receipts window, and the Games constellation lenses). Streamlit
-   has no token slot for the active segment, so reach the gold token on its kind-scoped
-   testid. The segmented_controlActive kind is Streamlit-1.58 internal -- reconfirm
-   in-browser after any Streamlit bump. */
-button[data-testid="stBaseButton-segmented_controlActive"]{
+/* DESIGN §2: gold marks every selected state -- the selected segment of a segmented_control,
+   a multiselect's chosen tags, the checked radio dot, a toggle or checkbox that is on, and the
+   active tab's underline. Streamlit has no token slot for any of them (primaryColor blue would
+   paint them), so reach the gold token on their react-aria attributes. These are Streamlit 1.66
+   internals (the 1.58 segmented_controlActive testid vanished silently): reconfirm in-browser
+   after any Streamlit bump; tests/golden/test_design_tokens.py pins the selectors. */
+button[data-variant="segmented_control"][aria-checked="true"]{
   color:#C9A227 !important;border-color:#C9A227 !important;background:rgba(201,162,39,.13) !important}
+[data-testid="stMultiSelectTagsContainer"] [data-tag]{background:rgba(201,162,39,.13) !important;
+  color:#C9A227 !important;box-shadow:inset 0 0 0 1px rgba(201,162,39,.55)}
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child,
+[data-testid="stCheckbox"] label[data-selected="true"] > div:first-of-type{
+  background-color:#C9A227 !important;border-color:#C9A227 !important}
+[data-testid="stTab"] .react-aria-SelectionIndicator{background-color:#C9A227 !important}
+[data-testid="stTab"][aria-selected="true"]{color:#C9A227 !important}
+/* A number typed into a field is a numeral like any other: config.toml's one body font would set
+   it in Spectral (DESIGN §2). The element name outranks Streamlit's own one-class rule. */
+input[data-testid="stNumberInputField"]{font-family:'IBM Plex Mono',monospace}
+/* A tertiary button is as narrow as its icon, 14px: an unseen margin on each side makes the
+   target 26px, past WCAG 2.5.8's 24, and stops short of a neighbour 14px away. */
+[data-testid="stBaseButton-tertiary"]{position:relative}
+[data-testid="stBaseButton-tertiary"]::after{content:"";position:absolute;inset:0 -6px}
 .starfield{position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:
     __STARFIELD_DUST__}
@@ -327,17 +467,29 @@ button[data-testid="stBaseButton-segmented_controlActive"]{
    disjoint properties so declaration order stops mattering. */
 @media (prefers-reduced-motion: no-preference){.tw{animation-name:tw;animation-timing-function:ease-in-out;animation-iteration-count:infinite}}
 @media (prefers-reduced-motion: reduce){.tw{animation:none;opacity:.15}}
+/* The Tonight card's border fade and its arrow's glide on hover are motion too: declared only
+   for a reader who has not asked for less of it. */
+@media (prefers-reduced-motion: no-preference){
+  .tonight-card{transition:border-color .15s ease}
+  .tc-viewcue{transition:transform .15s ease}
+}
 /* Phase M (spec §2.3): style-only phone reshaping. Render-level differences (nav,
    dock, Board cards, constellation touch) branch on viewport.is_mobile() instead. */
 @media (max-width: __MOBILE_MAX__px){
   .page-hero{padding:10px 12px 3px}
-  .page-hero .hero-title{font-size:19px}
+  .page-hero .hero-kicker{font-size:13px;letter-spacing:.2em}
   .celestial-kicker{font-size:9.5px;letter-spacing:.2em}
-  .tonight-card{flex-direction:column;gap:8px;padding:12px 14px}
-  .tonight-card .tc-side{flex-direction:row;flex:0 0 auto;justify-content:flex-start}
+  .game-hero-glyph{width:44px;height:44px;margin:0}
+  .tonight-card{gap:8px;padding:12px 14px}
+  .tonight-card .tc-side{flex:0 0 44px}
+  .tonight-card .tc-side svg{width:44px;height:44px}
   .tc-matchup{font-size:19px}
   .tc-foot{gap:10px;margin-top:8px}
   .st-key-constellation_legpanel{padding:6px 10px}
+  .detail-title{font-size:17px}
+  .omen-seal svg{width:64px;height:64px}
+  .stat-row{grid-template-columns:1fr 52px 72px}
+  .stat-row .trend{display:none}
 }
 </style>
 """
@@ -347,6 +499,7 @@ APP_CSS = (
     .replace("__MOBILE_MAX__", str(MOBILE_MAX_PX))
     .replace("__TONIGHT_CARD_BG__", _TONIGHT_CARD_BG)
     .replace("__TONIGHT_CARD_MUTED_BG__", _TONIGHT_CARD_MUTED_BG)
+    .replace("__TEXT__", TEXT)
 )
 
 # Dust + wash render via .starfield's own CSS background above; these 11 divs are

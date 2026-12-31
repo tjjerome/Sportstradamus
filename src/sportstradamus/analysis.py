@@ -3,7 +3,7 @@
 ``resolve_history`` fills each prediction's realized ``Actual``, and
 ``annotate_offer_outcomes`` grades each offer (``Result`` / ``Hit``) and prices it at the
 platform payout (``Model EV`` / ``Market EV`` / ``Kelly``); ``check_bet`` and
-``_resolve_leg`` grade parlay and slip legs. ``precompute_profit_sim_summary`` is the
+``resolve_leg`` grade parlay and slip legs. ``precompute_profit_sim_summary`` is the
 strategy x horizon grid nightly writes for Receipts. The rest are scoring rules: Brier
 skill against a base rate and against the book, the Murphy decomposition, and
 prediction-interval coverage. Realized performance itself is priced in ``realized``.
@@ -19,13 +19,19 @@ from scipy.stats import nbinom
 from sklearn.metrics import brier_score_loss
 from tqdm import tqdm
 
+from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
-from sportstradamus.helpers.distributions import _dp_mu_from_mean, _dp_ppf
+from sportstradamus.helpers.distributions import dp_mu_from_mean, dp_ppf
+from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
     simulate_strategy,
     summarize_runs,
 )
+
+# Rows per double-Poisson batch in interval coverage: its pmf grid holds (support x rows)
+# floats, and the support runs up to 1,025 points.
+_DP_COVERAGE_ROWS = 20_000
 
 TIMEFRAMES = [
     ("7d", 7),
@@ -36,48 +42,45 @@ TIMEFRAMES = [
 ]
 
 
-def _bet_gameday_rows(gamelog, ls, bet):
-    game_dates = pd.to_datetime(gamelog[ls["date"]]).dt.date
-    bet_date = pd.to_datetime(bet.Date).date()
-    return gamelog.loc[(game_dates == bet_date) & (gamelog[ls["team"]].isin(bet.Game.split("/")))]
+def gameday_rows_for(gamelog, ls, date, game, game_id=None):
+    """Gamelog rows for a game's teams (``game`` is ``"AWAY/HOME"``) on ``date``.
 
-
-def _gameday_rows_for(gamelog, ls, date, game):
-    """Gamelog rows for a leg's game on its date.
-
-    Same lookup as :func:`_bet_gameday_rows` for callers holding plain
-    ``date``/``game`` scalars (a dict-derived leg) rather than a row-like
-    ``bet`` object with ``.Date``/``.Game`` attributes.
+    Narrowed to the teams before their dates are parsed: reflect calls this once per
+    parlay, slip leg and ledger game, and parsing a whole league's dates takes ~30 ms on
+    MLB's log.
     """
-    game_dates = pd.to_datetime(gamelog[ls["date"]]).dt.date
-    leg_date = pd.to_datetime(date).date()
-    return gamelog.loc[(game_dates == leg_date) & (gamelog[ls["team"]].isin(str(game).split("/")))]
+    rows = gamelog.loc[gamelog[ls["team"]].isin(str(game).split("/"))]
+    rows = rows.loc[pd.to_datetime(rows[ls["date"]]).dt.date == pd.to_datetime(date).date()]
+    if game_id and ls.get("game") in rows.columns:
+        exact = rows[ls["game"]].astype(str).eq(game_id)
+        if exact.any() or rows[ls["game"]].nunique() > 1:
+            return rows.loc[exact]
+    return rows
 
 
 def _leg_result_value(game, ls, player, market):
     """Realized ``market`` value for a leg's player(s), or ``None`` if unavailable.
 
-    Combo (``" + "``) and matchup (``" vs. "``) legs sum the two players' values;
-    an absent player or market column yields ``None`` so the caller skips the leg.
+    A combo (``" + "``) leg sums the two players' values; an absent player or
+    market column yields ``None`` so the caller skips the leg.
     """
     try:
-        if " + " in player:
-            players = player.split(" + ")
-        elif " vs. " in player:
-            players = player.split(" vs. ")
-        else:
-            result = game.loc[game[ls["player"]] == player, market]
-            return None if result.empty else result.iat[0]
-        r1 = game.loc[game[ls["player"]] == players[0], market]
-        r2 = game.loc[game[ls["player"]] == players[1], market]
-        if r1.empty or r2.empty:
-            return None
-        return r1.iat[0] + r2.iat[0]
+        values = game[market]
     except KeyError:
         return None
+    names = game[ls["player"]]
+    if " + " not in player:
+        result = values[names == player]
+        return None if result.empty else result.iat[0]
+    players = player.split(" + ")
+    r1 = values[names == players[0]]
+    r2 = values[names == players[1]]
+    if r1.empty or r2.empty:
+        return None
+    return r1.iat[0] + r2.iat[0]
 
 
-def _resolve_leg(game, ls, leg: Mapping):
+def resolve_leg(game, ls, leg: Mapping):
     """Resolve one structured leg to 1 (miss), 0 (hit), or None (skip/push)."""
     stat = leg.get("stat") or leg.get("market")
     result_val = _leg_result_value(game, ls, leg["player"], stat)
@@ -88,7 +91,17 @@ def _resolve_leg(game, ls, leg: Mapping):
     return 1 if missed else 0
 
 
-def check_bet(bet, stats):
+def game_leg_result(leg: Mapping, settled: SettledGames) -> str | None:
+    """Resolve a persisted game selection using the same rules as the offer grade."""
+    home = leg["team"]
+    away = next(team for team in leg["game"].split("/") if team != home)
+    offer = {column: leg[field] for field, column in GAME_FIELDS.items()}
+    offer.update(League=leg["league"], Team=home, Opponent=away, Date=leg["date"], Line=leg["line"])
+    resolved = settled.resolve(offer)
+    return resolved[1] if resolved else None
+
+
+def check_bet(bet, stats, settled: SettledGames | None = None):
     """Resolve a single parlay bet against actual game logs.
 
     Returns (legs, misses) where legs is valid legs count
@@ -101,34 +114,27 @@ def check_bet(bet, stats):
     stat_obj = stats[bet.League]
     ls = stat_obj.log_strings
 
-    game = _bet_gameday_rows(stat_obj.gamelog, ls, bet)
+    game_id = next((leg["game_id"] for leg in bet.legs if leg.get("game_id")), None)
+    game = gameday_rows_for(stat_obj.gamelog, ls, bet.Date, bet.Game, game_id)
     if game.empty:
         return np.nan, np.nan
 
     legs = 0
     misses = 0
     for leg in bet.legs:
-        outcome = _resolve_leg(game, ls, leg)
+        if leg.get("game_market"):
+            result = game_leg_result(leg, settled or SettledGames(stats))
+            if result is None:
+                return np.nan, np.nan
+            outcome = {"win": 0, "loss": 1}.get(result)
+        else:
+            outcome = resolve_leg(game, ls, leg)
         if outcome is None:
             continue
         legs += 1
         misses += outcome
 
     return legs, misses
-
-
-def _offer_result(actual, line, player):
-    """Over / Under / Push for one offer, or NaN if actual or line is missing.
-
-    Matchup (``" vs. "``) players resolve on the sign of ``actual + line``;
-    everyone else on ``actual`` vs ``line``.
-    """
-    if not (pd.notna(actual) and pd.notna(line)):
-        return np.nan
-    if " vs. " in str(player):
-        diff = actual + line
-        return "Over" if diff > 0 else ("Under" if diff < 0 else "Push")
-    return "Over" if actual > line else ("Under" if actual < line else "Push")
 
 
 def _add_kelly_columns(exploded):
@@ -146,6 +152,8 @@ def _add_kelly_columns(exploded):
             )
     if "Win Prob" in exploded.columns and "Boost" in exploded.columns:
         payout = platform_payout(exploded["Boost"], exploded["Platform"])
+        if "Game Market" in exploded:
+            payout = np.where(exploded["Game Market"].notna(), exploded["Boost"], payout)
         exploded["Model EV"] = exploded["Win Prob"] * payout
         exploded["Market EV"] = exploded["Market Prob"].fillna(0.5) * payout
         exploded["Kelly"] = np.where(
@@ -154,6 +162,10 @@ def _add_kelly_columns(exploded):
             0.0,
         )
     return exploded
+
+
+# A game contract's settlement as the offer ``Result`` its Over side reads.
+GAME_RESULTS = {"win": "Over", "loss": "Under", "push": "Push", "half": "Push"}
 
 
 def annotate_offer_outcomes(history):
@@ -166,48 +178,48 @@ def annotate_offer_outcomes(history):
     if history.empty:
         return history
     out = history.copy()
-    out["Result"] = out.apply(
-        lambda r: _offer_result(r.get("Actual"), r.get("Line"), r.get("Player", "")), axis=1
-    )
+    # A board scored before reflect ever ran has no Actual column yet. Comparisons against
+    # NaN are all False, so an unresolved offer's Result stays NaN.
+    actual, line = out.get("Actual", np.nan), out["Line"]
+    result = pd.Series(np.nan, index=out.index, dtype=object)
+    result[actual > line] = "Over"
+    result[actual < line] = "Under"
+    result[actual == line] = "Push"
+    out["Result"] = result
+    if "Game Result" in out:
+        games = out["Game Market"].notna()
+        out.loc[games, "Result"] = out.loc[games, "Game Result"].map(GAME_RESULTS)
     return _add_kelly_columns(out)
 
 
-def _player_date_value(gamelog, ls, player, market, date):
+def _player_date_value(gamelog, positions, player, market, date):
     """Realized ``market`` value for one player on ``date``, or None.
 
-    None when the player has no game that date or the value is NaN. A missing
-    ``market`` column raises KeyError, which the caller turns into a skip.
+    ``positions`` maps ``(player, date)`` to his gamelog row positions that date. None
+    when he has no game that date or any of those rows holds NaN; else the first row's
+    value (a doubleheader's first game). A missing ``market`` column raises KeyError,
+    which the caller turns into a skip.
     """
-    g = gamelog.loc[
-        (gamelog[ls["player"]] == player) & (pd.to_datetime(gamelog[ls["date"]]).dt.date == date)
-    ]
-    if g.empty or g[market].isna().any():
+    rows = positions.get((player, date))
+    if rows is None:
         return None
-    return g.iloc[0][market]
+    values = gamelog[market].to_numpy()[rows]
+    return None if pd.isna(values).any() else values[0]
 
 
-def _resolved_actual(gamelog, ls, row):
+def _resolved_actual(gamelog, positions, player, market, date):
     """Actual value for one history row, or None if it cannot be resolved.
 
-    Combo (``" + "``) sums the two players' market values; matchup (``" vs. "``)
-    subtracts; a plain player uses its own. None on an unavailable player /
-    value or a missing market column (KeyError).
+    Combo (``" + "``) sums the two players' market values; a plain player uses its
+    own. None on an unavailable player / value or a missing market column (KeyError).
     """
-    player = row["Player"]
-    market = row["Market"]
-    date = pd.to_datetime(row["Date"]).date()
     try:
         if " + " in player:
             players = player.split(" + ")
-            v1 = _player_date_value(gamelog, ls, players[0], market, date)
-            v2 = _player_date_value(gamelog, ls, players[1], market, date)
+            v1 = _player_date_value(gamelog, positions, players[0], market, date)
+            v2 = _player_date_value(gamelog, positions, players[1], market, date)
             return None if v1 is None or v2 is None else v1 + v2
-        if " vs. " in player:
-            players = player.split(" vs. ")
-            v1 = _player_date_value(gamelog, ls, players[0], market, date)
-            v2 = _player_date_value(gamelog, ls, players[1], market, date)
-            return None if v1 is None or v2 is None else v1 - v2
-        return _player_date_value(gamelog, ls, player, market, date)
+        return _player_date_value(gamelog, positions, player, market, date)
     except KeyError:
         return None
 
@@ -221,18 +233,32 @@ def resolve_history(history, stats):
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
 
-    pending = history.loc[
-        history["Actual"].isna()
-        & (pd.to_datetime(history["Date"], errors="coerce").dt.date < datetime.today().date())
-    ]
+    dates = pd.to_datetime(history["Date"], errors="coerce").dt.date
+    pending = history["Actual"].isna() & (dates < datetime.today().date())
+    if "Game Market" in history:
+        game_pending = pending & history["Game Market"].notna()
+        settled = SettledGames(stats)
+        for i, row in history.loc[game_pending].iterrows():
+            if row["League"] in stats and (result := settled.resolve(row)) is not None:
+                history.loc[i, ["Actual", "Game Result"]] = result
+        pending &= ~game_pending
+    rows = history.loc[pending, ["League", "Player", "Market"]].assign(Date=dates[pending])
 
-    for i, row in tqdm(pending.iterrows(), desc="Checking history", total=len(pending)):
-        if row["League"] not in stats:
+    for league, league_rows in tqdm(rows.groupby("League"), desc="Checking history"):
+        if league not in stats:
             continue
-        stat_obj = stats[row["League"]]
-        actual = _resolved_actual(stat_obj.gamelog, stat_obj.log_strings, row)
-        if actual is not None:
-            history.at[i, "Actual"] = actual
+        gamelog, ls = stats[league].gamelog, stats[league].log_strings
+        # One date parse per league, not per row: ~50k rows wait each night, and a parse
+        # of MLB's whole log takes ~30 ms.
+        positions = gamelog.groupby(
+            [gamelog[ls["player"]], pd.to_datetime(gamelog[ls["date"]]).dt.date]
+        ).indices
+        for i, player, market, date in league_rows[["Player", "Market", "Date"]].itertuples(
+            name=None
+        ):
+            actual = _resolved_actual(gamelog, positions, player, market, date)
+            if actual is not None:
+                history.at[i, "Actual"] = actual
 
     return history
 
@@ -359,72 +385,6 @@ def precompute_profit_sim_summary(
     return pd.DataFrame(rows, columns=_PROFIT_SIM_SUMMARY_COLS)
 
 
-# ---------------------------------------------------------------------------
-# Professional forecasting metrics
-# ---------------------------------------------------------------------------
-
-
-def _dist_params(row):
-    """Extract (Dist, CV, Projection, Model Param, Gate) from a saved-prediction row.
-
-    Gate is normalized to None when absent (NaN): the quantile math reads None as
-    "no zero-inflation gate".
-    """
-    gate = row.get("Gate")
-    return (
-        row["Dist"],
-        row["CV"],
-        row["Projection"],
-        row.get("Model Param"),
-        None if pd.isna(gate) else gate,
-    )
-
-
-def reconstruct_quantile(row, q):
-    """Return the q-th quantile of the predicted distribution.
-
-    Uses the saved distribution parameters to compute quantiles via
-    the inverse CDF (PPF).
-    """
-    if pd.isna(row.get("Dist")):
-        return np.nan
-    dist, cv, ev, param, gate = _dist_params(row)
-    if dist == "DPO":
-        return _dp_quantile(q, ev, param, cv)
-    if dist in ("NegBin", "ZINB"):
-        return _negbin_quantile(q, ev, param, cv, gate, dist)
-    return _gamma_quantile(q, ev, param, cv, gate, dist)
-
-
-def _negbin_quantile(q, ev, param, cv, gate, dist):
-    """q-th quantile of the (zero-inflated) negative-binomial count model."""
-    r = param if param is not None and not np.isnan(param) else 1 / cv
-    p = r / (r + ev)
-    if gate is not None and dist == "ZINB":
-        if q <= gate:
-            return 0.0
-        q = (q - gate) / (1 - gate)
-    return nbinom.ppf(q, r, p)
-
-
-def _dp_quantile(q, ev, param, cv):
-    """q-th quantile of the double-Poisson count model."""
-    phi = param if not pd.isna(param) else 1.0 / (1.0 + cv * ev)
-    phi_arr = np.asarray([phi], dtype=float)
-    mu = _dp_mu_from_mean(np.asarray([ev], dtype=float), phi_arr)
-    return float(_dp_ppf(q, mu, phi_arr)[0])
-
-
-def _gamma_quantile(q, ev, param, cv, gate, dist):
-    """q-th quantile of the (zero-augmented) gamma continuous model."""
-    alpha = param if param is not None and not np.isnan(param) else 1 / cv**2
-    if gate is not None and dist == "ZAGamma":
-        if q <= gate:
-            return 0.0
-        q = (q - gate) / (1 - gate)
-    return gamma_dist.ppf(q, alpha, scale=ev / alpha)
-
-
 def compute_brier_skill_score(subset, base_rate=0.5):
     """Compute Brier Skill Score: 1 - Brier/Brier_ref.
 
@@ -453,7 +413,7 @@ def compute_brier_skill_score(subset, base_rate=0.5):
 def compute_book_brier_skill_score(subset):
     """Brier Skill Score with the bookmaker as the reference baseline.
 
-    Mirrors training-side ``brier_skill_score``: ``1 - brier(model)/brier(book)``.
+    Mirrors training-side ``brier_skill_vs_book``: ``1 - brier(model)/brier(book)``.
     Hits are ``(Bet == Result)``; the model probability column is ``Win Prob`` with
     a fallback to ``Model EV``; the book probability column is ``Market Prob``. Rows
     with no bet placed or a NaN model/book probability are excluded before scoring.
@@ -502,7 +462,6 @@ def murphy_decomposition(subset):
     probs = subset[prob_col].clip(0, 1).values
     bar_o = hits.mean()
 
-    # Bin predictions
     bins = np.linspace(0.5, 1.0, 11)
     bin_idx = np.digitize(probs, bins) - 1
     bin_idx = np.clip(bin_idx, 0, len(bins) - 2)
@@ -534,48 +493,64 @@ def murphy_decomposition(subset):
     }
 
 
-def compute_prediction_intervals(row, levels=(0.5, 0.8, 0.9)):
-    """Return prediction interval bounds for given coverage levels.
-
-    Returns dict of {level: (lower, upper)} or None if params missing.
+def _gate_split(q, gate):
+    """``(q, zero)``: each quantile level rescaled past its zero-inflation gate, and where the
+    level falls inside the gate, so the quantile is 0. A NaN gate leaves its row ungated.
     """
-    if pd.isna(row.get("Dist")):
-        return None
-
-    intervals = {}
-    for level in levels:
-        tail = (1 - level) / 2
-        lower = reconstruct_quantile(row, tail)
-        upper = reconstruct_quantile(row, 1 - tail)
-        intervals[level] = (lower, upper)
-    return intervals
+    gated = ~np.isnan(gate)
+    zero = gated & (q <= gate)
+    with np.errstate(invalid="ignore"):
+        rescaled = np.where(gated, (q - gate) / (1 - gate), q)
+    # Any level in (0, 1) stands in where the gate already decides the quantile.
+    return np.where(zero, 0.5, rescaled), zero
 
 
-def compute_coverage(subset, levels=(0.5, 0.8, 0.9)):
-    """Compute prediction interval coverage for resolved predictions.
+def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
+    """Each row's predicted quantile at each level of ``qs``, shaped ``(len(qs), rows)``.
 
-    Returns dict of {level: coverage_fraction}.
-    Only uses rows with both distribution params and Actual values.
+    DPO reads the double Poisson, NegBin and ZINB the negative binomial, every other family
+    the gamma (ZAGamma with its gate). A NaN ``Model Param`` falls back to the moment fit
+    from ``CV``.
+    """
+    dist = valid["Dist"].to_numpy()
+    cv = valid["CV"].to_numpy(float)
+    ev = valid["Projection"].to_numpy(float)
+    param = valid["Model Param"].to_numpy(float)
+    gate = valid["Gate"].to_numpy(float)
+    q = np.asarray(qs, dtype=float)[:, None]
+    out = np.empty((len(qs), len(valid)))
+
+    dp = dist == "DPO"
+    phi = np.where(np.isnan(param), 1.0 / (1.0 + cv * ev), param)[dp]
+    dp_rows = np.flatnonzero(dp)
+    for start in range(0, len(dp_rows), _DP_COVERAGE_ROWS):
+        chunk = slice(start, start + _DP_COVERAGE_ROWS)
+        rows = dp_rows[chunk]
+        mu = dp_mu_from_mean(ev[rows], phi[chunk])
+        out[:, rows] = [dp_ppf(level, mu, phi[chunk]) for level in qs]
+
+    nb = np.isin(dist, ("NegBin", "ZINB"))
+    r = np.where(np.isnan(param), 1 / cv, param)[nb]
+    q_nb, zero = _gate_split(q, np.where(dist == "ZINB", gate, np.nan)[nb])
+    out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + ev[nb])))
+
+    gm = ~dp & ~nb
+    alpha = np.where(np.isnan(param), 1 / cv**2, param)[gm]
+    q_gm, zero = _gate_split(q, np.where(dist == "ZAGamma", gate, np.nan)[gm])
+    out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=ev[gm] / alpha))
+    return out
+
+
+def interval_hits(subset: pd.DataFrame, levels=(0.5, 0.8, 0.9)) -> pd.DataFrame:
+    """Whether each resolved prediction's ``Actual`` fell inside its central intervals.
+
+    One bool column per level, one row per ``subset`` row carrying both ``Dist`` and
+    ``Actual``; a column's mean is that level's coverage.
     """
     valid = subset.dropna(subset=["Dist", "Actual"])
-    if len(valid) == 0:
-        return dict.fromkeys(levels, np.nan)
-
-    results = dict.fromkeys(levels, 0)
-    count = 0
-
-    for _, row in valid.iterrows():
-        intervals = compute_prediction_intervals(row, levels)
-        if intervals is None:
-            continue
-        count += 1
-        actual = row["Actual"]
-        for level in levels:
-            lo, hi = intervals[level]
-            if lo <= actual <= hi:
-                results[level] += 1
-
-    if count == 0:
-        return dict.fromkeys(levels, np.nan)
-
-    return {level: results[level] / count for level in levels}
+    tails = [(1 - level) / 2 for level in levels]
+    bounds = _quantiles(valid, np.array([*tails, *(1 - t for t in tails)]))
+    lower, upper = bounds[: len(levels)], bounds[len(levels) :]
+    actual = valid["Actual"].to_numpy(float)
+    inside = (lower <= actual) & (actual <= upper)
+    return pd.DataFrame(dict(zip(levels, inside, strict=True)), index=valid.index)

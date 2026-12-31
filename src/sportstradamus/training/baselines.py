@@ -2,8 +2,8 @@
 
 Single source of truth for the forward target transform applied during
 training and the inverse decode applied at prediction time. The training
-pipeline (``training/pipeline.py``) and the live prediction path
-(``prediction/model_prob.py``) both call into this module, so the two cannot
+pipeline (``training/splits.py``, ``training/decode.py``) and the live prediction path
+(``model/model_prob.py``) both call into this module, so the two cannot
 drift between train and predict.
 
 Each strategy bundles:
@@ -44,8 +44,9 @@ Registered strategies (A/B history in
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
@@ -62,13 +63,17 @@ from sportstradamus.helpers.distributions import (
 # settle.
 EB_SHRINKAGE_K: float = 10.0
 
-# Floor applied to ``MeanYr`` (or ``MeanYr_nonzero``) before division. Mirrors
-# the legacy clip at pipeline.py:466; centralized here so train and predict
-# never disagree.
+# Floor applied to ``MeanYr`` (or ``MeanYr_nonzero``) before division; one home
+# so train and predict never disagree.
 _MEANYR_FLOOR: float = 0.5
 
-# Floor applied to the ratio target post-divide, mirroring pipeline.py:468.
+# Floor applied to the ratio target post-divide.
 _RATIO_TARGET_FLOOR: float = 0.01
+
+# Lowest mean a count family takes from the plain anchor: a squared-error booster can
+# predict at or below zero, and NegBin's p = r / (r + mean) and the Double Poisson's mean
+# inversion both need a positive mean.
+ANCHOR_MEAN_FLOOR: float = 1e-3
 
 # Fallback denominator for ``ratio_projvol`` when a volume projection is missing:
 # degrades cleanly to ``ratio_meanyr`` semantics and is present in every
@@ -457,7 +462,7 @@ def resolve_denom_col(
     ``ratio_projvol`` divides by a market-specific projected-volume feature
     (``Player proj {vol} mean``); every other strategy uses the season mean
     (``MeanYr_nonzero`` for zero-inflated cells, else ``MeanYr``). The chosen
-    column flows through ``pipeline._step_select_distribution`` to the model
+    column flows through ``distribution_selection.step_select_distribution`` to the model
     pickle's ``offset_meta``, the served-predictive ``DenomCol`` dump, and the
     Gate-4 scorecard decode, so train, serve, and gate share one denominator.
 
@@ -496,6 +501,39 @@ def resolve_denom_col(
     return "MeanYr"
 
 
+def continuous_fit_target(
+    X: pd.DataFrame,
+    y: np.ndarray,
+    strategy: TargetNormalization,
+    *,
+    hist_gate: float,
+    global_mean: float,
+    denom_col: str,
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """The rows and target a continuous family's distributional model fits on.
+
+    A cell whose zero rate clears ``NONZERO_DENOM_GATE`` fits its positive rows only, since its
+    served gate carries the zeros. The strategy's forward transform then maps each outcome into
+    the space the model learns, against the ``global_mean`` and ``denom_col`` the pickle's
+    ``offset_meta`` decodes with, so every fit of one cell must pass the same pair.
+
+    Args:
+        X: Feature rows, in the order the fit sees them.
+        y: Each row's raw outcome.
+        strategy: The cell's target normalization.
+        hist_gate: The cell's zero rate on its training rows.
+        global_mean: Mean raw outcome of the cell's training rows, zeros included.
+        denom_col: Denominator column from :func:`resolve_denom_col`.
+
+    Returns:
+        The kept rows of ``X`` and their transformed targets.
+    """
+    if hist_gate > NONZERO_DENOM_GATE:
+        positive = y > 0
+        X, y = X[positive], y[positive]
+    return X, strategy.forward(y, X, global_mean, denom_col)
+
+
 def serve_denom_col(offset_meta: dict | None, hist_gate: float, columns) -> str:
     """SkewNormal decode denominator, preferring the value training persisted.
 
@@ -525,7 +563,7 @@ def serve_offset_mode(dist: str, target_normalization: str) -> bool:
     """Whether serve seeds the SkewNormal with the centered-residual offset.
 
     Mirrors training's ``offset_mode = strategy.start_mode_flag == "offset"``
-    (``pipeline.train_market``) so a model trained against any offset strategy seeds
+    (``distribution_selection.step_select_distribution``) so a model trained against any offset strategy seeds
     the same way at predict time. Derived from the registry — not a hardcoded
     ``offset_meta["method"]`` string — so a new offset strategy needs no serve-side
     edit. Only the SkewNormal seed consumes ``offset_mode``; the ``dist`` guard
@@ -546,16 +584,24 @@ def decode_model_params(
     hist_gate: float,
     offset_meta: dict | None,
     target_normalization: str,
+    mean_anchor: lgb.Booster | None,
 ) -> DecodedParams:
     """Decode raw LightGBMLSS output into an absolute mean plus family shape.
 
     Wraps :func:`~sportstradamus.helpers.distributions.decode_predictive_mean` with
     the target-normalization inverse the count families don't need: only SkewNormal
     trains in a transformed space, so only it routes ``loc``/``scale`` back through
-    the registry. Every serving consumer — the market path in
-    ``prediction.model_prob`` and the volume-projection path in ``stats.base`` —
+    the registry. Every consumer — training's decode, the market path in
+    ``model.model_prob`` and the volume-projection path in ``stats.volume`` —
     decodes here, so a cell cannot mean one thing scored as a market and another
     scored as a volume dependency.
+
+    A cell trained with ``mean_anchor: "plain"`` re-centres here: the plain squared-error
+    booster (``training/plain_baseline.py``) replaces the mean and every shape field stays
+    as decoded, so ``get_odds`` moves the location with the mean. ``ev`` is the base
+    component's mean, so a published zero gate divides back out of the anchor: the
+    zero-inclusive mean, ``(1 - gate) * ev``, is then the anchor's own prediction. Count
+    families floor the anchor at :data:`ANCHOR_MEAN_FLOOR` first; SkewNormal takes it as is.
 
     Args:
         prob_params: ``predict(pred_type="parameters")`` frame. SkewNormal needs
@@ -563,31 +609,41 @@ def decode_model_params(
             and their ``gate`` where zero-inflated.
         dist: Distribution family slug from the model pickle.
         X: The feature frame the params were predicted from, row-aligned with
-            ``prob_params``; supplies the decode denominator.
+            ``prob_params``; supplies the decode denominator and the anchor's inputs.
         hist_gate: Empirical zero-rate persisted with the model.
         offset_meta: Pickle-persisted baseline metadata; ``None`` for legacy or
             ratio-strategy models.
         target_normalization: Slug of the baseline strategy the model trained
             against.
+        mean_anchor: The pickle's plain booster on an anchored cell, else ``None``.
 
     Returns:
         DecodedParams with the absolute ``ev`` plus the family's shape fields.
     """
     if dist != "SkewNormal":
-        return decode_predictive_mean(prob_params, dist)
-
-    strategy = get_target_normalization(target_normalization)
-    # ratio_projvol persists its projected-volume denominator in offset_meta;
-    # serve_denom_col reads it (and the centered prior_* back-compat keys),
-    # falling back to the season-mean choice for legacy pickles.
-    denom_col = serve_denom_col(offset_meta, hist_gate, X.columns)
-    # global_mean snapshot lives in offset_meta for centered strategies; the
-    # ratio strategy ignores it (uses MeanYr from features directly).
-    global_mean = float((offset_meta or {}).get("global_mean", 0.0))
-    return decode_predictive_mean(
-        prob_params,
-        dist,
-        sn_loc=strategy.decode_loc(prob_params["loc"].values, X, global_mean, denom_col),
-        sn_scale=strategy.decode_scale(prob_params["scale"].values, X, denom_col),
-        hist_gate=hist_gate,
-    )
+        decoded = decode_predictive_mean(prob_params, dist)
+    else:
+        strategy = get_target_normalization(target_normalization)
+        # ratio_projvol persists its projected-volume denominator in offset_meta;
+        # serve_denom_col reads it (and the centered prior_* back-compat keys),
+        # falling back to the season-mean choice for legacy pickles.
+        denom_col = serve_denom_col(offset_meta, hist_gate, X.columns)
+        # global_mean snapshot lives in offset_meta for centered strategies; the
+        # ratio strategy ignores it (uses MeanYr from features directly).
+        global_mean = float((offset_meta or {}).get("global_mean", 0.0))
+        decoded = decode_predictive_mean(
+            prob_params,
+            dist,
+            sn_loc=strategy.decode_loc(prob_params["loc"].values, X, global_mean, denom_col),
+            sn_scale=strategy.decode_scale(prob_params["scale"].values, X, denom_col),
+            hist_gate=hist_gate,
+        )
+    if mean_anchor is None:
+        return decoded
+    # LightGBM stores a feature name's spaces as underscores.
+    columns = {column.replace(" ", "_"): column for column in X.columns}
+    anchor = mean_anchor.predict(X[[columns[name] for name in mean_anchor.feature_name()]])
+    if dist != "SkewNormal":
+        anchor = np.maximum(anchor, ANCHOR_MEAN_FLOOR)
+    gate = 0.0 if decoded.gate is None else decoded.gate
+    return replace(decoded, ev=anchor / (1 - gate))

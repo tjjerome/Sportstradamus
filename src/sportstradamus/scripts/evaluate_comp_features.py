@@ -18,32 +18,23 @@ Usage:
     poetry run python3 evaluate_comp_features.py --league WNBA --position G F C
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import argparse
 import importlib.resources as pkg_resources
 import json
-import warnings
 
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
-
-warnings.filterwarnings("ignore")
-
-from optimize_comp_weights import (
+from sportstradamus.scripts.optimize_comp_weights import (
     build_weighted_comps,
     measure_comp_quality,
     normalize_weights,
     optimize_position_weights,
     precompute_market_lookups,
 )
+from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 
 # ─── Scoring ───────────────────────────────────────────────────────────────────
 
@@ -91,14 +82,11 @@ def discover_numeric_features(profile, min_coverage=0.5, min_unique=3):
     for col in profile.columns:
         if col.endswith(("growth", "short")):
             continue
-        try:
-            vals = pd.to_numeric(profile[col], errors="coerce")
-            coverage = vals.notna().mean()
-            n_unique = vals.dropna().nunique()
-            if coverage >= min_coverage and n_unique >= min_unique:
-                features.append((col, coverage, n_unique))
-        except Exception:
-            pass
+        vals = pd.to_numeric(profile[col], errors="coerce")
+        coverage = vals.notna().mean()
+        n_unique = vals.dropna().nunique()
+        if coverage >= min_coverage and n_unique >= min_unique:
+            features.append((col, coverage, n_unique))
     return sorted(features, key=lambda x: -x[1])
 
 

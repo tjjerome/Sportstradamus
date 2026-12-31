@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from sportstradamus.helpers.locks import _LOCK_DIR_ENV
+from sportstradamus.helpers.locks import LOCK_DIR_ENV
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -17,4 +17,4 @@ def isolated_lock_dir(tmp_path_factory) -> None:
     confirm walk or a meditate run neither contend with each other nor block a real
     walk that happens to be running on this box.
     """
-    os.environ[_LOCK_DIR_ENV] = str(tmp_path_factory.mktemp("locks"))
+    os.environ[LOCK_DIR_ENV] = str(tmp_path_factory.mktemp("locks"))

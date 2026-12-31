@@ -18,17 +18,27 @@ from sportstradamus.helpers import (
     remove_accents,
     stat_cv,
     stat_dist,
+    team_code,
 )
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.stats.base import (
     GAMELOG_RETENTION_DAYS,
-    ComboSpec,
+    SEASON_ROLLOVER_MONTH,
     Stats,
     archive,
-    scale_team_volume_to_budget,
     scraper,
 )
+from sportstradamus.stats.combo_quote import ComboSpec
+from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
 from sportstradamus.stats.nhl_position_policy import allowed_nhl_positions
+from sportstradamus.stats.nhl_reports import (
+    REPORT_COLUMNS,
+    WINDOW_DAYS,
+    fill_report_columns,
+    game_player_key,
+    game_season,
+)
+from sportstradamus.stats.volume import load_volume_model_params, scale_team_volume_to_budget
 
 # DFS scoring weights (settled gamelog formulas in _skater_row; the sogBS terms there
 # are carried as separate shots/blocked components because those are distinct book
@@ -56,34 +66,99 @@ NHL_GOALIE_UNDERDOG_BERNOULLI = (("win", 6),)
 # Keeps the goalie win probability off the exact 0/1 poles so it always clears
 # combo_quote's strict open-interval admission check.
 _GOALIE_WIN_P_CLIP: float = 0.01
+# dobbersports' API, behind the upcoming games' sides and predicted goalies. Its old host,
+# core.api.dobbersports.com, stopped resolving in November 2026.
+_DOBBERSPORTS_API = "https://core-api.dobbersports.com/v1"
+# The per-game sums behind the moneypuck season-summary rates (_fetch_skater_summary,
+# _fetch_goalie_summary), kept per gamelog row so a comp profile can stop at a game date.
+SEASON_SUM_COLUMNS = {
+    "shifts": "I_F_shifts",
+    "shotAttempts": "I_F_shotAttempts",
+    "xGoals": "I_F_flurryScoreVenueAdjustedxGoals",
+    "shotRebounds": "I_F_rebounds",
+    "shotFreezes": "I_F_freeze",
+    "oZoneStarts": "I_F_oZoneShiftStarts",
+    "dZoneStarts": "I_F_dZoneShiftStarts",
+    "flyStarts": "I_F_flyShiftStarts",
+    "takeaways": "I_F_takeaways",
+    "giveaways": "I_F_giveaways",
+    "penaltyMinutes": "I_F_penalityMinutes",
+    "penaltyMinutesDrawn": "I_A_penalityMinutes",
+    "onIceFenwickFor": "OnIce_F_unblockedShotAttempts",
+    "onIceFenwickAgainst": "OnIce_A_unblockedShotAttempts",
+    "offIceFenwickFor": "OffIce_F_unblockedShotAttempts",
+    "offIceFenwickAgainst": "OffIce_A_unblockedShotAttempts",
+    "xGoalsAgainst": "OnIce_A_flurryAdjustedxGoals",
+    "freezesAgainst": "OnIce_A_freeze",
+    "xFreezesAgainst": "OnIce_A_xFreeze",
+    "reboundsAgainst": "OnIce_A_rebounds",
+    "xReboundsAgainst": "OnIce_A_xRebounds",
+}
+# Per-game counts a skater profile also reads per 60 minutes on ice, as Shot60 reads shots.
+_PER_60_COUNTS = (
+    "shotAttempts",
+    "xGoals",
+    "powerPlayTimeOnIce",
+    "shortHandedTimeOnIce",
+    "faceOffsTaken",
+    "powerPlayShots",
+)
+# The season summary a comp profile mirrors counts regular-season games only.
+_REGULAR_SEASON_GAME_TYPE: int = 2
+# Props are posted on regular-season (02) and playoff (03) games. The schedule also lists
+# preseason games (01) and international events (19, 20: the 4 Nations Face-Off), whose rows
+# carry national teams and tryout rosters.
+LOGGED_GAME_TYPES = (2, 3)
+# Same-name players the feeds tell apart only by id. Offers, the archive and every feature are
+# keyed by name, so the lesser-quoted player of a pair is logged under his name and id, and the
+# other's history stays his own. "Lesser" counts archive quotes on the dates only one of the
+# pair played, 2022-10 to 2026-11.
+_DISTINCT_PLAYER_NAMES = {
+    8483678: "Elias Pettersson 8483678",  # VAN defenseman; the center 8480012 holds the quotes
+    8480222: "Sebastian Aho 8480222",  # NYI defenseman; the CAR center 8478427 holds them
+    8483575: "Matt Murray 8483575",  # DAL and NSH goalie; 8476899 (TOR, SEA) holds them
+}
+# The fields of a stored players.json row that describe the player, not his season. A comp
+# pool reads only these from the running season's row: its stats are season-to-date as of
+# the last roster fetch, so for a training row they look ahead.
+PLAYER_BIO_FIELDS = (
+    "age",
+    "bmi",
+    "height",
+    "weight",
+    "shootsCatches",
+    "playerName",
+    "position",
+    "team",
+    "birthDate",
+)
+
+
+def game_type(game_id):
+    """Characters 5-6 of an NHL game id, of one id or a Series of them: 2025020001 -> 2."""
+    return game_id // 10_000 % 100
+
+
+def _fantasy_book_weights(market: str) -> tuple[tuple[str, float], ...]:
+    """The book-market components of an NHL fantasy score and their weights."""
+    if "prizepicks" in market:
+        return NHL_SKATER_PRIZEPICKS_WEIGHTS
+    if "underdog" in market and "skater" in market:
+        return NHL_SKATER_UNDERDOG_WEIGHTS
+    return NHL_GOALIE_UNDERDOG_WEIGHTS
+
+
+def _player_name(player_id, name: str) -> str:
+    """``name`` as offers spell it, or the distinct name of a player who shares it."""
+    return _DISTINCT_PLAYER_NAMES.get(int(player_id), remove_accents(name))
 
 
 class StatsNHL(Stats):
-    """A class for handling and analyzing NHL statistics.
-    Inherits from the Stats parent class.
-
-    Additional Attributes:
-        skater_data (list): A list containing skater statistics.
-        goalie_data (list): A list containing goalie statistics.
-        season_start (datetime.datetime): The start date of the season.
-
-    Additional Methods:
-        None
-    """
+    """NHL gamelog, profiles and features."""
 
     def __init__(self):
         super().__init__()
         self.season_start = datetime(2025, 10, 7).date()
-        self.skater_stats = [
-            "GOE",
-            "Fenwick",
-            "TimeShare",
-            "ShotShare",
-            "Shot60",
-            "Blk60",
-            "Hit60",
-            "Ast60",
-        ]
         self.stat_types = {
             "skater": [
                 "GOE",
@@ -94,6 +169,9 @@ class StatsNHL(Stats):
                 "Blk60",
                 "Hit60",
                 "Ast60",
+                *_PER_60_COUNTS,
+                *(f"{count}60" for count in _PER_60_COUNTS),
+                "powerPlayShare",
             ],
             "goalie": ["SV", "SOE", "goalsAgainst", "Freeze", "Rebound", "RG"],
         }
@@ -138,17 +216,63 @@ class StatsNHL(Stats):
         }
         self.usage_stat = "TimeShare"
         self.tiebreaker_stat = "Fenwick short"
-        self._volume_model_cache = None
         self._combo_player_games_cache_key = None
         self._combo_player_games_cache = {}
         self._combo_archive_cache_key = None
         self._combo_archive_cache = {}
+
+    def load(self) -> None:
+        """Read the cached bundle, respelling every stored player name through ``remove_accents``.
+
+        Moneypuck drops the non-ASCII letters of some names; ``name_map`` aliases that spelling
+        to the books'. Rows stored before an alias existed keep the old spelling, so the stored
+        names are respelled here and the next update writes them back. A stored name that is not
+        a string (a feed that sent none) stays as stored, so one bad row cannot stop the league
+        loading. A player of ``_DISTINCT_PLAYER_NAMES`` takes his distinct name, and rows of games
+        outside ``LOGGED_GAME_TYPES``, stored before the schedule walk skipped them, leave both
+        logs, the same way.
+        """
+        super().load()
+        if not self.teamlog.empty:
+            self.teamlog = self.teamlog.loc[
+                game_type(self.teamlog["gameId"]).isin(LOGGED_GAME_TYPES)
+            ]
+        if not self.gamelog.empty:
+            self.gamelog = self.gamelog.loc[
+                game_type(self.gamelog["gameId"]).isin(LOGGED_GAME_TYPES)
+            ].copy()
+            names = self.gamelog["playerName"]
+            spellings = {
+                name: remove_accents(name) for name in names.unique() if isinstance(name, str)
+            }
+            respelled = names.map(lambda name: spellings.get(name, name))
+            distinct = pd.to_numeric(self.gamelog["playerId"]).map(_DISTINCT_PLAYER_NAMES)
+            self.gamelog["playerName"] = respelled.where(distinct.isna(), distinct)
+        for roster in self.players.values():
+            for player_id, row in roster.items():
+                if isinstance(row.get("playerName"), str):
+                    row["playerName"] = _player_name(player_id, row["playerName"])
 
     def _market_position_filter(self, gamelog: pd.DataFrame, market: str) -> pd.DataFrame:
         """Keep only players who can accrue the requested NHL market."""
         allowed = allowed_nhl_positions(market)
         position = gamelog[self.log_strings["position"]].astype("string")
         return gamelog.loc[position.isin(allowed)].copy()
+
+    def window_short_logs(self, date: date) -> None:
+        """Slice the base window, then rate each ``_PER_60_COUNTS`` count per 60 minutes on ice.
+
+        Rated here from the stored counts, so a training row and a served one read one
+        definition, and a count the stats service filled after its game was logged is rated
+        too. A gamelog the service has not filled yet holds no ``REPORT_COLUMNS``; they read
+        blank, so the profile keeps the same columns before the fill and after it.
+        """
+        super().window_short_logs(date)
+        window = self.short_gamelog.reindex(
+            columns=self.short_gamelog.columns.union(REPORT_COLUMNS, sort=False)
+        )
+        per_60 = window[list(_PER_60_COUNTS)].mul(60).div(window["timeOnIce"], axis=0)
+        self.short_gamelog = window.join(per_60.add_suffix("60"))
 
     def build_comp_profile(self, playerDict=None):
         """Build NHL player comp profile from loaded player data.
@@ -176,42 +300,130 @@ class StatsNHL(Stats):
         return playerProfile, playerDict, id_to_name
 
     def _current_season_key(self, target_game_date: date) -> int:
-        """Return the ``self.players`` key for the season containing ``target_game_date``.
+        """Return the ``self.players`` key (season start year) holding ``target_game_date``.
 
-        NHL seasons run Oct–Jun and ``self.players`` is keyed by the season
-        *start* year (int). Oct–Dec dates belong to that year's season;
-        Jan–Sep dates belong to the prior year's season.
+        The key rolls over in August with the depth charts (``SEASON_ROLLOVER_MONTH``), so an
+        offseason date belongs to the coming season: 2026-09-30 -> 2026, 2026-07-31 -> 2025.
         """
-        if target_game_date.month >= 10:
+        if target_game_date.month >= SEASON_ROLLOVER_MONTH:
             return target_game_date.year
         return target_game_date.year - 1
 
-    def _player_seasons_through(self, target_game_date: date) -> dict:
-        """Merge ``self.players`` seasons ``<=`` ``target_game_date``'s season.
+    def _season_to_date_profile(self, season: int, target_game_date: date) -> pd.DataFrame:
+        """Rebuild moneypuck's season-summary rates from the games before ``target_game_date``.
 
-        Returns a flat ``{player_id: stats_dict}`` mapping ready for
-        :meth:`build_comp_profile`. Iterates oldest → newest so the current
-        season's roster wins on dict-update conflicts.
+        One row per player id over the regular-season games of ``season``, with the formulas
+        of :meth:`_fetch_skater_summary` and :meth:`_fetch_goalie_summary` applied once to the
+        gamelog's per-game sums. Skater rows carry the skater rates, goalie rows the goalie rates.
+        Counting stats are per 60 minutes of ice time; ``timePerGame`` is in minutes and
+        ``timePerShift`` in seconds.
+
+        Raises:
+            RuntimeError: a row of the slice lacks the ``SEASON_SUM_COLUMNS``.
         """
-        cutoff = self._current_season_key(target_game_date)
+        game_id = self.gamelog["gameId"]
+        rows = self.gamelog.loc[
+            (game_season(game_id) == season)
+            & (game_type(game_id) == _REGULAR_SEASON_GAME_TYPE)
+            & (self._gamelog_dates() < pd.Timestamp(target_game_date))
+        ]
+        if rows.reindex(columns=list(SEASON_SUM_COLUMNS)).isna().to_numpy().any():
+            raise RuntimeError(
+                f"NHL {season} gamelog rows before {target_game_date} lack the season sums; "
+                "run `sportstradamus admin backfill-gamelog --league NHL` first"
+            )
+        by_player = rows.groupby(rows["playerId"].astype(int))
+        sums = by_player[
+            [
+                *SEASON_SUM_COLUMNS,
+                "timeOnIce",
+                "shots",
+                "goals",
+                "assists",
+                "hits",
+                "blocked",
+                "shotsAgainst",
+                "goalsAgainst",
+            ]
+        ].sum()
+        icetime = sums["timeOnIce"] * 60
+        per_hour = 3600 / icetime
+        skaters = pd.DataFrame(
+            {
+                "Fenwick": sums["onIceFenwickFor"]
+                / (sums["onIceFenwickFor"] + sums["onIceFenwickAgainst"])
+                - sums["offIceFenwickFor"]
+                / (sums["offIceFenwickFor"] + sums["offIceFenwickAgainst"]),
+                "timePerGame": sums["timeOnIce"] / by_player.size(),
+                "timePerShift": icetime / sums["shifts"],
+                "xGoals": sums["xGoals"] / sums["shotAttempts"],
+                "shotsOnGoal": sums["shots"] / sums["shotAttempts"],
+                "goals": (sums["goals"] - sums["xGoals"]) / sums["shotAttempts"],
+                "rebounds": sums["shotRebounds"] / sums["shotAttempts"],
+                "freeze": sums["shotFreezes"] / sums["shotAttempts"],
+                "oZoneStarts": sums["oZoneStarts"] / (sums["oZoneStarts"] + sums["dZoneStarts"]),
+                "flyStarts": sums["flyStarts"] / sums["shifts"],
+                "shotAttempts": sums["shotAttempts"] * per_hour,
+                "hits": sums["hits"] * per_hour,
+                "takeaways": sums["takeaways"] * per_hour,
+                "giveaways": sums["giveaways"] * per_hour,
+                "assists": sums["assists"] * per_hour,
+                "penaltyMinutes": sums["penaltyMinutes"] * per_hour,
+                "penaltyMinutesDrawn": sums["penaltyMinutesDrawn"] * per_hour,
+                "blockedShots": sums["blocked"] * per_hour,
+            }
+        )
+        saves = sums["shotsAgainst"] - sums["goalsAgainst"]
+        goalies = pd.DataFrame(
+            {
+                "timePerGame": skaters["timePerGame"],
+                "savePct": saves / sums["shotsAgainst"],
+                "freezeAgainst": (sums["freezesAgainst"] - sums["xFreezesAgainst"]) / saves,
+                "reboundsAgainst": (sums["reboundsAgainst"] - sums["xReboundsAgainst"]) / saves,
+                "goalsAgainst": (sums["goalsAgainst"] - sums["xGoalsAgainst"])
+                / sums["shotsAgainst"],
+            }
+        )
+        is_goalie = by_player["position"].first() == "G"
+        return pd.concat([skaters[~is_goalie], goalies[is_goalie]])
+
+    def _player_seasons_through(self, target_game_date: date) -> dict:
+        """The comp pool at ``target_game_date`` as ``{player_id: stats_dict}``.
+
+        Past seasons' stored rows merge oldest to newest, so a player's latest one wins. The
+        running season's stored row is read for its ``PLAYER_BIO_FIELDS`` only; its stats are
+        rebuilt from the games before the date (:meth:`_season_to_date_profile`), and a player
+        without one keeps his latest past-season row. ``age`` is as of the date wherever a row
+        carries ``birthDate``.
+        """
+        season = self._current_season_key(target_game_date)
         merged: dict = {}
-        for season_key in sorted(self.players.keys()):
-            if season_key > cutoff:
-                continue
+        for season_key in sorted(key for key in self.players if key < season):
             merged.update(self.players[season_key])
-        return merged
+        if season in self.players:
+            rates = {
+                pid: row.dropna().to_dict()
+                for pid, row in self._season_to_date_profile(season, target_game_date).iterrows()
+            }
+            for pid, stored in self.players[season].items():
+                if pid in rates:
+                    bio = {field: stored[field] for field in PLAYER_BIO_FIELDS if field in stored}
+                    merged[pid] = bio | rates[pid]
+        return {
+            pid: row
+            | {"age": (target_game_date - date.fromisoformat(row["birthDate"])).days / 365.25}
+            if "birthDate" in row
+            else row
+            for pid, row in merged.items()
+        }
 
     def _compute_comps(self, target_game_date: date | None = None) -> None:
         """Build comps from loaded data at runtime (no JSON I/O).
 
-        When ``target_game_date`` is provided, the player pool is bounded to
-        ``self.players`` seasons that started on or before the target date's
-        season-start year, so a 2022 training row's comps no longer pool
-        with 2024+ rookies. ``self.playerProfile`` is already date-bounded
-        by :meth:`base_profile` upstream (it filters ``short_gamelog`` to
-        the 300-day window ending at ``date``), so the gate here is on the
-        per-season roster set that feeds :meth:`build_comp_profile`.
-        Today() default preserves inference / cron behavior.
+        The pool is :meth:`_player_seasons_through` at ``target_game_date``: past seasons'
+        stored summaries plus the running season rebuilt from the games before the date, so a
+        training row's comps know neither later rookies nor later games. Today() default
+        preserves inference / cron behavior.
         """
         with open(pkg_resources.files(data) / "config" / "playerCompStats.json") as f:
             stats = json.load(f)
@@ -224,13 +436,13 @@ class StatsNHL(Stats):
             return
 
         comps = {}
-        for position in ["C", "W", "D", "G"]:
+        for position in self.positions:
             pos_players = [
                 p
                 for p, v in all_players.items()
                 if v.get("position") == position and p in playerProfile.index
             ]
-            if len(pos_players) < 7:
+            if len(pos_players) < COMP_POOL_MIN_PLAYERS:
                 continue
             positionProfile = playerProfile.loc[
                 pos_players, list(stats["NHL"][position].keys())
@@ -243,7 +455,7 @@ class StatsNHL(Stats):
             positionProfile = positionProfile.mul(np.sqrt(list(stats["NHL"][position].values())))
             knn = BallTree(positionProfile)
             min_k = 4 if position == "G" else 5
-            comps[position] = self._build_comps(knn, positionProfile, min_comps=min_k, max_comps=20)
+            comps[position] = build_comps(knn, positionProfile, min_comps=min_k, max_comps=20)
 
         self.comps = comps
 
@@ -260,19 +472,14 @@ class StatsNHL(Stats):
         pp_df = game_df.loc[game_df.situation == "5on4"]
         game_df = game_df.loc[game_df.situation == "all"]
         if game and not game_df.empty:
-            team_map = {"SJS": "SJ", "LAK": "LA", "NJD": "NJ", "TBL": "TB", "WSH": "WAS"}
-            awayTeam = game["awayTeam"]["abbrev"]
-            homeTeam = game["homeTeam"]["abbrev"]
-
-            awayTeam = team_map.get(awayTeam, awayTeam)
-            homeTeam = team_map.get(homeTeam, homeTeam)
-            game_df.team = game_df.team.apply(lambda x: team_map.get(x, x))
+            awayTeam = team_code("NHL", game["awayTeam"]["abbrev"])
+            homeTeam = team_code("NHL", game["homeTeam"]["abbrev"])
+            game_df["team"] = game_df.team.map(lambda code: team_code("NHL", code))
             game_df["position"] = game_df["position"].replace("L", "W")
             game_df["position"] = game_df["position"].replace("R", "W")
 
             for _i, player in game_df.iterrows():
                 team = player["team"]
-                team = team_map.get(team, team)
                 home = team == homeTeam
                 opponent = awayTeam if home else homeTeam
                 win = (game["homeTeam"]["score"] > game["awayTeam"]["score"]) == home
@@ -280,6 +487,7 @@ class StatsNHL(Stats):
                 if player["position"] == "Team Level":
                     teamlog.append(
                         self._team_level_row(player, gameId, gameDate, team, opponent, home)
+                        | {"finalScore": game["homeTeam" if home else "awayTeam"]["score"]}
                     )
                 else:
                     gamelog.append(
@@ -293,7 +501,6 @@ class StatsNHL(Stats):
                             win,
                             game_df,
                             pp_df,
-                            team_map,
                         )
                     )
 
@@ -369,9 +576,7 @@ class StatsNHL(Stats):
         )
         return n | stats
 
-    def _skater_row(
-        self, player, gameId, gameDate, team, opponent, home, win, game_df, pp_df, team_map
-    ):
+    def _skater_row(self, player, gameId, gameDate, team, opponent, home, win, game_df, pp_df):
         """Build one skater/goalie gamelog row (box score + on-ice rates + fantasy points)."""
         n = {
             "gameId": gameId,
@@ -383,7 +588,7 @@ class StatsNHL(Stats):
             ),
             "home": home,
             "playerId": player["playerId"],
-            "playerName": remove_accents(player["playerName"]),
+            "playerName": _player_name(player["playerId"], player["playerName"]),
             "position": player["position"],
         }
         stats = {
@@ -400,12 +605,8 @@ class StatsNHL(Stats):
             "shotsAgainst": float(player["OnIce_A_shotsOnGoal"]),
             "goalsAgainst": float(player["OnIce_A_goals"]),
         }
-        if player["playerName"] in pp_df["playerName"].to_list():
-            stats["powerPlayPoints"] = float(
-                pp_df.loc[pp_df["playerName"] == player["playerName"]]["I_F_points"].iat[0]
-            )
-        else:
-            stats["powerPlayPoints"] = 0
+        power_play = pp_df.loc[pp_df["playerId"] == player["playerId"], "I_F_points"]
+        stats["powerPlayPoints"] = float(power_play.iat[0]) if len(power_play) else 0
         stats.update(
             {
                 "fantasy points prizepicks": stats.get("goals", 0) * 8
@@ -428,7 +629,7 @@ class StatsNHL(Stats):
                 + stats.get("blocked", 0),
             }
         )
-        team = {v: k for k, v in team_map.items()}.get(team, team)
+        totals = game_df.loc[(game_df.position == "Team Level") & (game_df.team == team)].iloc[0]
         shots = float(player["I_F_shotAttempts"])
         shotsAgainst = float(player["OnIce_A_shotsOnGoal"])
         stats.update(
@@ -439,13 +640,8 @@ class StatsNHL(Stats):
                 if shots
                 else 0,
                 "Fenwick": float(player["OnIce_unblockedShotAttempts_For_Percentage"]),
-                "TimeShare": stats["timeOnIce"]
-                / (
-                    float(game_df.loc[game_df["playerName"] == team, "OffIce_F_iceTime"].iat[0])
-                    / 60
-                ),
-                "ShotShare": stats["shots"]
-                / float(game_df.loc[game_df["playerName"] == team, "OffIce_F_shotsOnGoal"].iat[0]),
+                "TimeShare": stats["timeOnIce"] / (float(totals["OffIce_F_iceTime"]) / 60),
+                "ShotShare": stats["shots"] / float(totals["OffIce_F_shotsOnGoal"]),
                 "Shot60": stats["shots"] * 60 / stats["timeOnIce"],
                 "Blk60": stats["blocked"] * 60 / stats["timeOnIce"],
                 "Hit60": stats["hits"] * 60 / stats["timeOnIce"],
@@ -482,6 +678,7 @@ class StatsNHL(Stats):
                 else 0,
             }
         )
+        stats.update({name: float(player[src]) for name, src in SEASON_SUM_COLUMNS.items()})
         return n | stats
 
     def _update(self):
@@ -493,6 +690,16 @@ class StatsNHL(Stats):
         ids = self._collect_game_ids(latest_date, today)
         nhl_gamelog, nhl_teamlog = self._parse_new_games(ids, today)
         self._merge_new_gamelogs(nhl_gamelog, nhl_teamlog)
+        # Rows stored before these sums were logged hold NaN; the first update after the
+        # deploy re-parses the running season's games so its comp profile can be rebuilt.
+        self.backfill_season_sums(seasons={self.season_start.year})
+        # A game the stats service has not published yet is asked for again next run, up to
+        # two weeks back; older rows wait for `admin backfill-gamelog --league NHL --reports`.
+        # One try per request: this runs inside prophecize, so a hung service costs a minute,
+        # not three.
+        self.gamelog = fill_report_columns(
+            self.gamelog, since=today - timedelta(days=WINDOW_DAYS), max_attempts=1
+        )
         self._fetch_upcoming_games_nhl(today)
 
         player_df = self._fetch_player_bios_nhl()
@@ -507,14 +714,13 @@ class StatsNHL(Stats):
         self.gamelog = self.gamelog[
             pd.to_datetime(self.gamelog["gameDate"]).dt.date >= four_years_ago
         ]
-        self.gamelog.drop_duplicates(subset=["gameId", "playerName"], keep="last", inplace=True)
+        self.gamelog = self.gamelog.loc[~game_player_key(self.gamelog).duplicated(keep="last")]
         self.teamlog = self.teamlog[
             pd.to_datetime(self.teamlog["gameDate"]).dt.date >= four_years_ago
         ]
         self.teamlog.drop_duplicates(subset=["gameId", "team"], keep="last", inplace=True)
 
         if self._full_clean_due():
-            self.gamelog["playerName"] = self.gamelog["playerName"].apply(remove_accents)
             self._enrich_team_markets(self.gamelog, date_col="gameDate", team_col="team")
 
         write_gamelog("nhl", self.gamelog, self.teamlog, self.players)
@@ -532,8 +738,9 @@ class StatsNHL(Stats):
             )
 
     def _collect_game_ids(self, latest_date, today):
-        """Walk the NHL schedule day-by-day collecting (gameId, date) since latest_date."""
+        """Walk the NHL schedule day-by-day collecting (gameId, date) of ``LOGGED_GAME_TYPES``."""
         ids = []
+        self.upcoming_games_by_date = {}
         while latest_date <= today:
             start_date = latest_date.strftime("%Y-%m-%d")
             res = scraper.get(f"https://api-web.nhle.com/v1/schedule/{start_date}")
@@ -544,11 +751,36 @@ class StatsNHL(Stats):
 
             if len(res.get("gameWeek", [])) > 0:
                 for day in res.get("gameWeek"):
-                    ids.extend([(game["id"], day["date"]) for game in day["games"]])
+                    games = [
+                        game for game in day["games"] if game_type(game["id"]) in LOGGED_GAME_TYPES
+                    ]
+                    ids.extend((game["id"], day["date"]) for game in games)
+                    if day["date"] >= today.isoformat():
+                        self._record_schedule(day["date"], games)
 
             else:
                 break
         return ids
+
+    def _record_schedule(self, day, games):
+        for game in games:
+            home, away = (game.get(side, {}).get("abbrev") for side in ("homeTeam", "awayTeam"))
+            if home and away:
+                home, away = team_code("NHL", home), team_code("NHL", away)
+                identity = {"Game ID": str(game["id"]), "Commence": game["startTimeUTC"]}
+                self.upcoming_games_by_date[home, day] = {
+                    "Home": True,
+                    "Opponent": away,
+                    **identity,
+                }
+                self.upcoming_games_by_date[away, day] = {
+                    "Home": False,
+                    "Opponent": home,
+                    **identity,
+                }
+
+    def upcoming_game(self, team: str, date: str | None) -> dict:
+        return super().upcoming_game(team_code("NHL", team), date)
 
     def _parse_new_games(self, ids, today):
         """Parse each completed game id into (gamelog, teamlog) row lists."""
@@ -557,24 +789,23 @@ class StatsNHL(Stats):
         for gameId, game_date_str in tqdm(ids, desc="Getting NHL Stats"):
             if datetime.strptime(game_date_str, "%Y-%m-%d").date() < today:
                 gamelog, teamlog = self.parse_game(gameId, game_date_str)
-                if type(gamelog) is list:
-                    nhl_gamelog.extend(gamelog)
-                if type(teamlog) is list:
-                    nhl_teamlog.extend(teamlog)
+                nhl_gamelog.extend(gamelog)
+                nhl_teamlog.extend(teamlog)
         return nhl_gamelog, nhl_teamlog
 
     def _merge_new_gamelogs(self, nhl_gamelog, nhl_teamlog):
-        """Dedup new player/team rows, enrich markets, and prepend to the stored logs."""
+        """Dedup new player/team rows, enrich markets, and prepend to the stored logs.
+
+        A player row is keyed by game and player id: two players can share a name, as two
+        Elias Petterssons did on one Vancouver roster.
+        """
         nhl_df = pd.DataFrame(nhl_gamelog).fillna(0).infer_objects(copy=False)
         if not nhl_df.empty:
-            nhl_df.drop_duplicates(subset=["gameId", "playerName"], keep="last", inplace=True)
+            keys = game_player_key(nhl_df)
+            fresh = ~keys.duplicated(keep="last")
             if not self.gamelog.empty:
-                existing = set(
-                    self.gamelog[["gameId", "playerName"]].itertuples(index=False, name=None)
-                )
-                nhl_df = nhl_df[
-                    ~nhl_df.apply(lambda x: (x["gameId"], x["playerName"]) in existing, axis=1)
-                ]
+                fresh &= ~keys.isin(game_player_key(self.gamelog))
+            nhl_df = nhl_df.loc[fresh]
             self._enrich_team_markets(nhl_df, date_col="gameDate", team_col="team")
         nhl_teamlog_df = pd.DataFrame(nhl_teamlog).fillna(0).infer_objects(copy=False)
         if not nhl_teamlog_df.empty:
@@ -586,21 +817,54 @@ class StatsNHL(Stats):
             pd.concat([nhl_teamlog_df, self.teamlog]).sort_values("gameDate").reset_index(drop=True)
         )
 
+    def backfill_season_sums(self, seasons: set[int] | None = None) -> int:
+        """Fill the SEASON_SUM_COLUMNS on gamelog rows that lack them by re-parsing their games.
+
+        Args:
+            seasons: Season start years to restrict to, e.g. ``{2025}``; ``None`` is every season.
+
+        Returns:
+            The number of games re-fetched. Rows whose game could not be parsed keep NaN.
+        """
+        columns = list(SEASON_SUM_COLUMNS)
+        log = self.gamelog.reindex(columns=self.gamelog.columns.union(columns, sort=False))
+        lacking = log[columns].isna().any(axis=1)
+        if seasons is not None:
+            lacking &= game_season(log["gameId"]).isin(seasons)
+        games = log.loc[lacking, ["gameId", "gameDate"]].drop_duplicates()
+        parsed = []
+        for gameId, gameDate in tqdm(
+            games.itertuples(index=False), total=len(games), desc="Backfilling NHL season sums"
+        ):
+            rows, _ = self.parse_game(gameId, gameDate)
+            parsed.extend(rows)
+        if parsed:
+            # Keyed on the player id, not the name: moneypuck respells names between seasons
+            # (Cam Atkinson, J.J. Moser), and a name key left 310 respelled 2024 rows lacking.
+            fresh = pd.DataFrame(parsed)
+            # A blank cell reads 0 as the hourly merge reads it; DataFrame.update skips NaN.
+            fresh = fresh.set_index(game_player_key(fresh))[columns].fillna(0)
+            fresh = fresh[~fresh.index.duplicated(keep="last")]
+            stored = log.set_index(game_player_key(log))[columns]
+            stored.update(fresh)
+            log[columns] = stored.to_numpy()
+        self.gamelog = log
+        return len(games)
+
     def _fetch_upcoming_games_nhl(self, today):
         """Populate self.upcoming_games with opponent + predicted goalie from dobbersports."""
-        res = scraper.get(
-            "https://core.api.dobbersports.com/v1/weekly-schedule/weekly-games?week=0"
-        )
+        res = scraper.get(f"{_DOBBERSPORTS_API}/weekly-schedule/weekly-games?week=0")
         self.upcoming_games = {}
         for team in res.get("data", {}).get("content", {}).get("weeklyGames", []):
             for game in team.get("games", []):
                 abbr = abbreviations["NHL"].get(
                     remove_accents(team["teamName"]), remove_accents(team["teamName"])
                 )
+                abbr = team_code("NHL", abbr)
                 if abbr in self.upcoming_games:
                     continue
                 idx = game["gameId"]
-                details = scraper.get(f"https://core.api.dobbersports.com/v1/game/{idx}")
+                details = scraper.get(f"{_DOBBERSPORTS_API}/game/{idx}")
                 if (
                     datetime.strptime(
                         details.get("data", {}).get("gameDate"), "%Y-%m-%dT%H:%M:%S%z"
@@ -620,7 +884,11 @@ class StatsNHL(Stats):
                 else:
                     goalie = details.get("data", {}).get("predictedGoalies", {}).get("AWAY", [])
                 goalie = remove_accents(goalie[0]["goalie"]["fullName"]) if goalie else ""
-                self.upcoming_games[abbr] = {"Opponent": opp, "Home": home, "Goalie": goalie}
+                self.upcoming_games[abbr] = {
+                    "Opponent": team_code("NHL", opp),
+                    "Home": home,
+                    "Goalie": goalie,
+                }
 
     def _fetch_player_bios_nhl(self):
         """All-players bio lookup (height/weight/bmi/age/position) from moneypuck."""
@@ -639,7 +907,10 @@ class StatsNHL(Stats):
         player_df["age"] = (
             datetime.now() - pd.to_datetime(player_df["birthDate"])
         ).dt.days / 365.25
-        player_df.playerName = player_df.playerName.apply(remove_accents)
+        player_df["playerName"] = [
+            _player_name(player_id, name)
+            for player_id, name in zip(player_df["playerId"], player_df["playerName"], strict=True)
+        ]
         player_df["position"] = player_df["position"].replace("R", "W")
         player_df["position"] = player_df["position"].replace("L", "W")
         return player_df
@@ -762,7 +1033,6 @@ class StatsNHL(Stats):
         merged.drop(
             columns=[
                 "playerId",
-                "birthDate",
                 "nationality",
                 "primaryNumber",
                 "primaryPosition",
@@ -781,9 +1051,10 @@ class StatsNHL(Stats):
                 list(self.gamelog.loc[self.gamelog.position == "G", "playerName"].unique()), outfile
             )
 
-    def get_volume_stats(self, offers, date=datetime.today().date(), pitcher=False):
+    def get_volume_stats(self, offers, date, pitcher=False):
         market = "shotsAgainst" if pitcher else "timeOnIce"
-        if not self.load_volume_model_params(
+        if not load_volume_model_params(
+            self,
             offers,
             market,
             date,
@@ -858,7 +1129,7 @@ class StatsNHL(Stats):
         p = archive.get_moneyline("NHL", date.strftime("%Y-%m-%d"), team)
         return float(np.clip(p, _GOALIE_WIN_P_CLIP, 1 - _GOALIE_WIN_P_CLIP))
 
-    def check_combo_markets(self, market, player, date=datetime.today().date()):
+    def check_combo_markets(self, market, player, date):
         if self.snapshot_only_rebuild:
             player_column = self.log_strings["player"]
             cache_key = (
@@ -890,14 +1161,12 @@ class StatsNHL(Stats):
 
             team = player_game[self.log_strings["team"]].iloc[0]
             opponent = player_game[self.log_strings["opponent"]].iloc[0]
-
+            self._prepare_combo_archive_cache(market, date.isoformat(), todays_games)
         else:
             team = player_games[self.log_strings["team"]].iloc[-1]
-            opponent = self.upcoming_games[team]["Opponent"]
+            opponent = self.upcoming_game(team, date.isoformat())["Opponent"]
 
-        date = date.strftime("%Y-%m-%d")
-        if self.snapshot_only_rebuild:
-            self._prepare_combo_archive_cache(market, date, todays_games)
+        date = date.isoformat()
         ev = 0
         if market in combo_props:
             ev = self._combo_market_ev(market, date, player, dist, cv)
@@ -920,19 +1189,7 @@ class StatsNHL(Stats):
         if market in combo_props:
             submarkets = list(combo_props[market])
         elif "fantasy" in market:
-            if "prizepicks" in market:
-                submarkets = ["goals", "assists", "shots", "blocked"]
-            elif ("underdog" in market) and ("skater" in market):
-                submarkets = [
-                    "goals",
-                    "assists",
-                    "shots",
-                    "blocked",
-                    "hits",
-                    "powerPlayPoints",
-                ]
-            else:
-                submarkets = ["saves", "goalsAgainst"]
+            submarkets = [submarket for submarket, _ in _fantasy_book_weights(market)]
         else:
             submarkets = []
 
@@ -955,19 +1212,10 @@ class StatsNHL(Stats):
         return value, subline, sub_cv, sub_dist
 
     def _check_nhl_fantasy(self, market, date, player, team, opponent, dist, cv, player_games):
-        if "prizepicks" in market:
-            fantasy_props = [("goals", 8), ("assists", 5), ("shots", 1.5), ("blocked", 1.5)]
-        elif ("underdog" in market) and ("skater" in market):
-            fantasy_props = [
-                ("goals", 6),
-                ("assists", 4),
-                ("shots", 1),
-                ("blocked", 1),
-                ("hits", 0.5),
-                ("powerPlayPoints", 0.5),
-            ]
-        else:
-            fantasy_props = [("saves", 0.6), ("goalsAgainst", -3), ("Moneyline", 6)]
+        fantasy_props = _fantasy_book_weights(market)
+        if fantasy_props is NHL_GOALIE_UNDERDOG_WEIGHTS:
+            win_weight = dict(NHL_GOALIE_UNDERDOG_BERNOULLI)["win"]
+            fantasy_props = (*fantasy_props, ("Moneyline", win_weight))
 
         ev = 0
         book_odds = False

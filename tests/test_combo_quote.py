@@ -1,4 +1,4 @@
-"""Unit tests for ``Stats.combo_quote``: the honest combo-sum training-quote builder.
+"""Unit tests for ``combo_quote``: the honest combo-sum training-quote builder.
 
 ``combo_quote`` resolves each component's own modal-line book quote, admits a
 player only when EVERY component is book-priced (``source == "book_direct"``,
@@ -22,8 +22,9 @@ from sportstradamus.helpers.training_quotes import (
     DERIVED,
     ArchivedBookQuote,
 )
-from sportstradamus.stats import base
-from sportstradamus.stats.base import ComboSpec, Stats
+from sportstradamus.stats import combo_quote as combo_module
+from sportstradamus.stats.base import Stats
+from sportstradamus.stats.combo_quote import ComboSpec, combo_quote
 
 # Synthetic league: no stat_meta cells and no corr_market_summary.parquet, so the
 # kernel's same-player rho lookup reads 0 (independence) deterministically.
@@ -64,7 +65,7 @@ class _StubArchive:
     def __init__(self, inputs):
         self._inputs = inputs  # {market: {player: (rows, legacy_line)}}
 
-    def get_training_quote_inputs(self, league, market, date, entities, at=None):
+    def get_training_quote_inputs(self, league, market, date, entities, at=None, levelled=False):
         per_market = self._inputs.get(market, {})
         return {e: per_market.get(e, ([], None)) for e in entities}
 
@@ -104,12 +105,12 @@ def _direct_inputs(player="P"):
 
 @pytest.fixture
 def combo_env(monkeypatch):
-    monkeypatch.setattr(base, "stat_dist", {_LEAGUE: _DIST})
-    monkeypatch.setattr(base, "stat_cv", {_LEAGUE: _CV})
-    monkeypatch.setattr(base, "book_weights", {})
+    monkeypatch.setattr(combo_module, "stat_dist", {_LEAGUE: _DIST})
+    monkeypatch.setattr(combo_module, "stat_cv", {_LEAGUE: _CV})
+    monkeypatch.setattr(combo_module, "book_weights", {})
 
     def set_archive(inputs):
-        monkeypatch.setattr(base, "archive", _StubArchive(inputs))
+        monkeypatch.setattr(combo_module, "archive", _StubArchive(inputs))
 
     return set_archive
 
@@ -120,7 +121,7 @@ def test_weighted_spec_prices_component_sum(combo_env):
     expected_ev = 2.0 * _MEAN_A + 1.5 * _MEAN_B
     line = float(np.floor(expected_ev)) + 0.5
 
-    quotes = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": line})
+    quotes = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": line})
 
     assert set(quotes) == {"P"}
     q = quotes["P"]
@@ -142,7 +143,7 @@ def test_missing_component_omits_player(combo_env):
     combo_env(inputs)
     stats = _SpecStats(ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0))))
 
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5}) == {}
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5}) == {}
 
 
 def test_non_direct_component_omits_player(combo_env):
@@ -152,7 +153,7 @@ def test_non_direct_component_omits_player(combo_env):
     combo_env(inputs)
     stats = _SpecStats(ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0))))
 
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5}) == {}
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5}) == {}
 
 
 # One assumed component of four is exactly the quarter ceiling, so these specs quote;
@@ -168,7 +169,7 @@ def test_assumable_component_falls_back_to_the_trailing_rate(combo_env):
     # 2 of 5 trailing games recorded the stat, mean 0.6 -> p = 0.4, weight 3 * 0.6 / 0.4.
     stats = _SpecStats(spec, trailing=[0, 0, 1, 0, 2])
 
-    q = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    q = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
 
     assert q.ev == pytest.approx(_MEAN_A + _MEAN_X + _MEAN_Y + 3.0 * 0.6)
     assert "assumed:subB" in q.synthetic_reason
@@ -182,7 +183,7 @@ def test_assumable_component_with_no_trailing_occurrences_contributes_nothing(co
     spec = ComboSpec(marginals=_FOUR_MARGINALS, assumable=frozenset({"subB"}))
     stats = _SpecStats(spec, trailing=[0, 0, 0])
 
-    q = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    q = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
 
     assert q.ev == pytest.approx(_MEAN_A + _MEAN_X + _MEAN_Y)
     assert "assumed:subB" in q.synthetic_reason
@@ -196,7 +197,7 @@ def test_too_many_assumed_components_stops_being_a_book_quote(combo_env):
     spec = ComboSpec(marginals=(("subA", 1.0), ("subB", 3.0)), assumable=frozenset({"subB"}))
     stats = _SpecStats(spec, trailing=[0, 0, 1, 0, 2])
 
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5}) == {}
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5}) == {}
 
 
 def test_assumable_component_prefers_its_real_quote(combo_env):
@@ -204,7 +205,7 @@ def test_assumable_component_prefers_its_real_quote(combo_env):
     spec = ComboSpec(marginals=(("subA", 1.0), ("subB", 3.0)), assumable=frozenset({"subB"}))
     stats = _SpecStats(spec, trailing=[0, 0, 1, 0, 2])
 
-    q = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    q = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
 
     assert q.ev == pytest.approx(_MEAN_A + 3.0 * _MEAN_B)
     assert "assumed" not in q.synthetic_reason
@@ -214,8 +215,8 @@ def test_no_positive_line_omits_player(combo_env):
     combo_env(_direct_inputs())
     stats = _SpecStats(ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0))))
 
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={}) == {}
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 0.0}) == {}
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={}) == {}
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 0.0}) == {}
 
 
 def test_archived_line_the_component_sum_dwarfs_omits_player(combo_env):
@@ -229,20 +230,20 @@ def test_archived_line_the_component_sum_dwarfs_omits_player(combo_env):
     combo_env(inputs)
     stats = _SpecStats(ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0))))
 
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT) == {}
-    offered = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": foreign_line})
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT) == {}
+    offered = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": foreign_line})
     assert offered["P"].line == foreign_line
 
 
 def test_combo_props_market_sums_unit_weights(combo_env, monkeypatch):
-    monkeypatch.setitem(base.combo_props, "TESTCOMBO", ["subA", "subB"])
+    monkeypatch.setitem(combo_module.combo_props, "TESTCOMBO", ["subA", "subB"])
     inputs = _direct_inputs()
     inputs["TESTCOMBO"] = {"P": ([], 24.5)}  # the combo market's own consensus line
     combo_env(inputs)
     stats = object.__new__(Stats)
     stats.league = _LEAGUE
 
-    quotes = stats.combo_quote("TESTCOMBO", ["P"], _DATE, _AT)
+    quotes = combo_quote(stats, "TESTCOMBO", ["P"], _DATE, _AT)
 
     q = quotes["P"]
     assert q.line == 24.5
@@ -264,10 +265,10 @@ def _with_own_quote(inputs, market, book="Underdog"):
 def test_fantasy_market_quote_pulls_the_sum_halfway_to_it(combo_env):
     spec = ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0)))
     combo_env(_direct_inputs())
-    unblended = _SpecStats(spec).combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    unblended = combo_quote(_SpecStats(spec), _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
     combo_env(_with_own_quote(_direct_inputs(), _FANTASY))
 
-    q = _SpecStats(spec).combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    q = combo_quote(_SpecStats(spec), _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
 
     assert unblended.ev == pytest.approx(_MEAN_A + _MEAN_B)
     assert q.ev == pytest.approx(0.5 * (unblended.ev + _OWN_MEAN))
@@ -284,12 +285,12 @@ def test_simple_combo_ignores_its_own_market_quote(combo_env, monkeypatch):
     # A combo_props spec settles exactly as the sum of its components, so the sum is
     # already unbiased and blending only pulls it off centre — measured on all five
     # graded simple combos. Only fantasy specs, which approximate their formula, blend.
-    monkeypatch.setitem(base.combo_props, "TESTCOMBO", ["subA", "subB"])
+    monkeypatch.setitem(combo_module.combo_props, "TESTCOMBO", ["subA", "subB"])
     combo_env(_with_own_quote(_direct_inputs(), "TESTCOMBO"))
     stats = object.__new__(Stats)
     stats.league = _LEAGUE
 
-    q = stats.combo_quote("TESTCOMBO", ["P"], _DATE, _AT)["P"]
+    q = combo_quote(stats, "TESTCOMBO", ["P"], _DATE, _AT)["P"]
 
     assert q.ev == pytest.approx(_MEAN_A + _MEAN_B)
     assert q.synthetic_reason == "component_sum"
@@ -301,7 +302,7 @@ def test_fantasy_market_without_its_own_quote_keeps_the_component_sum(combo_env)
     combo_env(_direct_inputs())
     stats = _SpecStats(ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0))))
 
-    q = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    q = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
 
     assert q.ev == pytest.approx(_MEAN_A + _MEAN_B)
     assert q.synthetic_reason == "component_sum"
@@ -312,7 +313,7 @@ def test_unknown_market_returns_empty(combo_env):
     stats = object.__new__(Stats)
     stats.league = _LEAGUE
 
-    assert stats.combo_quote("no such market", ["P"], _DATE, _AT) == {}
+    assert combo_quote(stats, "no such market", ["P"], _DATE, _AT) == {}
 
 
 def test_unconfigured_submarket_defaults_gamma_cv1(combo_env):
@@ -320,7 +321,7 @@ def test_unconfigured_submarket_defaults_gamma_cv1(combo_env):
     combo_env({"subC": {"P": ([ArchivedBookQuote("fanduel", None, 0.5, 2.5, _TS_A)], 2.5)}})
     stats = _SpecStats(ComboSpec(marginals=(("subC", 1.0),)))
 
-    quotes = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 3.5})
+    quotes = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 3.5})
 
     assert quotes["P"].ev == pytest.approx(get_ev(2.5, 0.5, cv=1, dist="Gamma"))
 
@@ -334,7 +335,7 @@ def test_bernoulli_component_and_analytics(combo_env):
     )
     stats = _SpecStats(spec, bernoulli_p={"win": 0.62})
 
-    quotes = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 30.5})
+    quotes = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 30.5})
 
     q = quotes["P"]
     assert q.ev == pytest.approx(_MEAN_A + _MEAN_B + 6.0 * 0.62)
@@ -347,14 +348,14 @@ def test_invalid_bernoulli_p_omits_player(combo_env, p):
     spec = ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0)), bernoulli=(("win", 6.0),))
     stats = _SpecStats(spec, bernoulli_p={"win": p})
 
-    assert stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 30.5}) == {}
+    assert combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 30.5}) == {}
 
 
 def test_provenance_weakest_link(combo_env):
     combo_env(_direct_inputs())
     stats = _SpecStats(ComboSpec(marginals=(("subA", 1.0), ("subB", 1.0))))
 
-    q = stats.combo_quote(_FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
+    q = combo_quote(stats, _FANTASY, ["P"], _DATE, _AT, lines={"P": 25.5})["P"]
 
     assert q.source == COMBO_SUM_SOURCE == "combo_sum"
     assert q.authenticity == DERIVED

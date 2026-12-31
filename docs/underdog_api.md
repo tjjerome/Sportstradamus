@@ -59,9 +59,10 @@ unauthenticated GETs **[CODE]**:
 
 | Call | When | Purpose |
 |---|---|---|
-| `GET api…/v1/over_under_lines` (`UD_LINES_URL`) | once | every player prop, all sports (§6.1) |
+| `GET api…/v1/over_under_lines` (`UD_LINES_URL`) | once | every player prop, all sports (§6.1); with `capture_dir` set (`prophecize`) the raw feed and lobby lines are stored per poll, the suspended and live ones the parser drops included ([data_collectors.md](data_collectors.md), forward capture) |
 | `GET api…/v1/lobbies/content/match_grouped_lines?sport_id=<X>&include_live=true&market_categories[]=core&…=partial_core&…=team_prop&…=misc` + trio (`UD_LOBBY_URL`, `UD_TEAM_CATEGORIES`) | once per modeled league (`UD_MODELED_LEAGUES`) with games in the feed | every team and game market of the league in one answer: moneyline, spread, total, period and inning-range lines, team totals and props, yes/no game props (§7.6, P45); its `teams` dict also names the feed's teams (§7.3) |
-| `GET api…/v3/over_unders/<over_under_id>/alternate_projections` (`UD_ALT_LINES_URL`) | one per modeled, `stat_map`-mapped player prop flagged `has_alternates`, three workers on one session, until `UD_ALT_LINES_BUDGET_S` (120 s) runs out or `UD_ALT_LINES_EMPTY_STREAK` (25) markets in a row answer without rungs; games about to lock and deep lines first | alternate lines (§9.4) |
+| `GET api…/v3/over_unders/<over_under_id>/alternate_projections` (`UD_ALT_LINES_URL`) | one per modeled player prop mapped in `stat_map`, game spread or game total flagged `has_alternates`, three workers on one session until `UD_ALT_LINES_BUDGET_S` (120 s) runs out or `UD_ALT_LINES_EMPTY_STREAK` (25) markets in a row answer without rungs | [Alternate lines and price capture](data_collectors.md#forward-capture-collectors) |
+| `GET api…/v1/lobbies/content/lines?sport_id=<X>&filter_type=PickemStat&filter_id=<pickem_stat_id>&limit=1000` (`UD_PILL_URL`), then `stats…/v1/lineup_statuses` (`UD_LINEUP_STATUSES_URL`) | with `capture_dir` set (`prophecize`), last, after the alternate-line pass: one per `(sport, pickem_stat_id)` the feed shows for a modeled league, ~70 requests a poll, one attempt each (10 s timeout) under a 90 s budget, stopped by five pills in a row without lines, then the decode | per-line `entry_count` for the T2b popularity read and the `lineup_status_id` decode (§6.4, §9.3; [data_collectors.md](data_collectors.md)) |
 
 The parser takes both container styles (§7.3), drops suspended and live lines, combo
 players, appearances without a game (season futures) and mass-option lines (race to
@@ -72,7 +73,10 @@ appearance type plus the API `stat` slug as the market (`team runs`, `team
 team_total_points`, `match moneyline`, `match period_1_moneyline`, …): the display
 name would collide with the sportsbook team markets in the archive and the bare slug
 (`runs`, `points`, `goals`) with a player market's internal name; a null `stat_value`
-becomes a 0.5 line. The frozen contract is
+becomes a 0.5 line. Each offer is stamped with a `Market Level` where the appearance type
+and the options are in hand: `Player` is `player`, `Team` is `team`, `Match` is `game`, or
+`matchup` when its options are `home` / `away` (moneyline, spread and their period
+lines). The frozen contract is
 [tests/golden/test_books_get_ud.py](../tests/golden/test_books_get_ud.py). An empty
 feed logs at WARNING and returns nothing: a 426 from a retired path is the signature
 to watch (§12). A full feed with no even pick raises (§7.4). `/v1/teams` and
@@ -821,6 +825,8 @@ whose exact relationship is **[INF]** until a settled entry confirms it:
   nadex, 90 core lines in the capture) fill `odds.prediction` and `raw_probability`
   instead and carry a `lookup_id` and `contract_url`; `providers{}` on the response
   gives each provider's `license_type` (`UDX`, `FCM`) **[HAR]**.
+- Game-line poll captures retain the home, away, and draw option IDs, lookup IDs, raw
+  probabilities, and displayed decimal prices; the board prices a line at its displayed price.
 - `odds.sportsbook` is null on every lobby and legacy option seen but filled on the
   player-prop options `alternate_projections` returns (main line and rungs; its
   `american` equals `american_price`), and null again on team-market rungs
@@ -951,7 +957,7 @@ structural:
 
 | Aspect | Legacy `v1/over_under_lines` | Lobby content | `books/underdog.py` |
 |---|---|---|---|
-| Containers | lists | dicts keyed by id, order in `lines[]` | `_by_id` indexes either style **[CODE]** |
+| Containers | lists | dicts keyed by id, order in `lines[]` | `by_id` (`collectors/underdog_capture.py`, imported by the parser) indexes either style **[CODE]** |
 | Scope | all sports, one request | one sport / pill / match / section per request | feed for player props, lobby for team and game markets (§2) |
 | Alternates | absent inline; `has_alternates` flags 5,447 lines; rungs come from one `v3/over_unders/<id>/alternate_projections` call per market (§6.2, §9.4) | same flag, same fetch | fetched in-run under a wall-clock budget (§9.4); ladders still have no endpoint |
 | Live lines | separate `beta/v2/live_over_under_lines` | `include_live=true` inline, `live_event: true` | `live_event` lines dropped |
@@ -1003,7 +1009,7 @@ pill sweep is the fallback if the feed retires, priced above.
 |---|---|---|
 | `stats…/v2/sports` (92 KB) | `pickem_status` tells a poller which of the 141 sport ids have a board today, so it never requests dead sports; `ladder_status` flags the two ladder sports | [P-4] |
 | `stats…/v1/teams` (11 MB) | abbreviations; 900 s TTL, ETag | [HAR] |
-| `stats…/v1/lineup_statuses` (1.4 KB) | decode `appearances[].lineup_status_id` | [P-9] |
+| `stats…/v1/lineup_statuses` (1.4 KB) | decode `appearances[].lineup_status_id`; `get_ud`'s capture refreshes it each poll to `data/runtime/underdog_capture/lineup_statuses.json` | [P-9] |
 | `app…/client-version` (34 B) | only if a client ever sends `Client-Version`; public reads do not need it | [P-3] |
 
 Payout tables are not a reference download; `entry_slips/estimate` quotes them per slip
@@ -1061,11 +1067,10 @@ three workers and stops a pass after 25 consecutive empty answers
    `lines-balanced;…` one, so once the Pusher cluster is known (§11) rung updates can
    arrive without polling.
 
-As implemented (§2): the scraper fetches in-run, every modeled and `stat_map`-mapped
-player prop flagged `has_alternates`, ordered by kickoff and then by line descending,
-three workers on one session, a 120 s budget and 10 s per request; on 2026-09-11 that
-returned 2,378 NFL and 4,127 MLB rungs **[P-44]**. Items 3–5 (move-triggered
-re-reads, watch-lists, push) are still open.
+The scraper's in-run pass (§2) orders eligible markets by kickoff and then by line
+descending. Each request has a 10 s timeout. On 2026-09-11 the pass returned 2,378
+NFL and 4,127 MLB rungs **[P-44]**. Items 3–5 (move-triggered re-reads, watch-lists,
+push) are still open.
 
 ## 10. Levers for edge, ranked
 
@@ -1095,8 +1100,11 @@ Each lever names where the data sits and the gate before it can be trusted.
    modifier it applies is reproducible offline from the ρ table in §6.8. Gate: a
    token, ten minutes at a time, so a manual refresh session rather than cron.
 5. **`status`, `expires_at`, `lineup_status_id`.** All on the legacy feed **[P-1]**;
-   filter `suspended` lines and decode injury status with `lineup_statuses`. Gate:
-   none, parser change only.
+   the parser drops `suspended` lines (§2) and the per-poll capture stores every
+   line's `status`, `lineup_status_id` and option states
+   ([data_collectors.md](data_collectors.md)). Gate: the T2a read
+   ([handoffs/model_improvement_track.md](handoffs/model_improvement_track.md) §6.10)
+   decides whether the decoded status becomes a feature.
 6. **Prediction-market contracts.** `provider_id` udx / kalshi / nadex,
    `raw_probability`, `odds.prediction`, `contract_url` on core and team lines, and the
    estimate's `predictions_quote` (unit cost and fees per leg, §6.8); display-only
@@ -1111,7 +1119,8 @@ Each lever names where the data sits and the gate before it can be trusted.
    running stat next to the live line **[P-11]**. Gate: a live-market model.
 10. **Popularity and movement stamps.** `entry_count` per line and per match,
     `updated_at` per line and per option **[HAR]**; cheap features for a
-    line-movement archive.
+    line-movement archive. Captured per match and per line on every poll
+    (`get_ud`'s capture), for the T2b read ([data_collectors.md](data_collectors.md)).
 11. **Context.** `game.pre_game_data.weather` / `venue` / `broadcasts`, `scoreboard`
     **[HAR]**; low value, already available elsewhere.
 12. **Boosts and power-ups.** `over_under.boost` (null in the capture),
@@ -1220,10 +1229,8 @@ whatever the current `entry.app` chunk maps under `regular` (§2).
 
 ## Changelog
 
+- 2026-11-11 pill `entry_count` + `lineup_statuses` ride `get_ud`'s per-poll capture, last, after the rung pass (~70 requests under a 90 s budget); capture files carry the run's `Scored At`; `fetch underdog-lobby` gone (§2)
+- 2026-10-30 per-poll capture of raw feed + lobby lines (`status`, `lineup_status_id`, option states, match `entry_count`) via `get_ud(capture_dir=)`; daily `fetch underdog-lobby` pill pull for per-line `entry_count` + `lineup_statuses` (§2, data_collectors.md)
 - 2026-10-10 `get_ud` raises on a full feed with no even pick (§7.4)
 - 2026-10-08 owner app read: 4-pick Flex one-loss tier 1.4 (was 1.8); app shows decimal prices (even pick 1.87×), feed multiplier unchanged; four Power pair quotes (§6.8)
 - 2026-10-04 `underdog_payouts.json` set to the §6.8 quotes (owner re-confirmed in app); file-vs-quote column dropped
-- 2026-09-11 team and game markets for every modeled league from one `match_grouped_lines?market_categories[]=` read per sport (P45, §7.6): NFL pills dropped; markets keyed `team <slug>` / `match <slug>`; mass-option lines skipped
-- 2026-09-11 scraper rebuilt on this doc (`books/underdog.py`): feed + core + budgeted rungs (three workers, 120 s, empty-streak stop; the origin answers empty past ~36/s, §9.4); `/v1/teams` and `rival_lines` gone; team codes from lobby `teams` dicts (esports titles list the away side first, §7.3)
-- 2026-09-10 modifier mapped: slip = table × Π picks × m; Flex m = Gaussian copula, ρ 0.48 per pair type; Power m pair-specific + asymmetric; untaxed pairs = free correlation. Rivals retired, Ladders replaced them (owner)
-- 2026-09-10 authed batch: `entry_slips/estimate` quotes payout tables (2–8 picks) + which pairs are taxed; scaffolds/sections public, `market_filters` needs token; `state_configs` needs lat/long; ladders not on web

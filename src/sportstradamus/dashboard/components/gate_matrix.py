@@ -1,8 +1,7 @@
 """Ship-gate matrix builder + thin render for the Lab Training surface.
 
 ``gate_matrix_frame`` is the pure sort/annotate step (unit-tested directly against
-synthetic frames); :func:`render_gate_matrix` is the one-line Streamlit call that
-turns its output into a themed grid.
+synthetic frames); :func:`render_gate_matrix` turns its output into a themed grid.
 """
 
 from __future__ import annotations
@@ -13,6 +12,14 @@ from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.grid import render_themed_grid
 
 GATE_COLS = ("g1_pass", "g2_pass", "g3_pass", "g4_pass", "g5_pass", "g6_pass")
+# The grid's headers: each gate by its number, the rest by what they count.
+_HEADERS = {
+    "league": "League",
+    "market": "Market",
+    "brier_skill_score": "BSS",
+    **{col: col.split("_")[0].upper() for col in GATE_COLS},
+    "n_fails": "Fails",
+}
 
 # rail tiers, ascending sort priority: amber (one gate short) first, then red
 # (multi-fail, itself sorted worst-first by n_fails), then none (fully passing) last.
@@ -76,10 +83,10 @@ def render_gate_matrix(matrix: pd.DataFrame, *, height: int = 560) -> None:
         # same reading `gate_matrix_frame` counts it under.
         display[col] = display[col].fillna(False).map(lambda passed: "●" if passed else "○")
     render_themed_grid(
-        display,
-        numeric_cols=["brier_skill_score", "n_fails"],
-        decimal_cols=["brier_skill_score"],
-        glyph_cols=GATE_COLS,
+        display.rename(columns=_HEADERS),
+        numeric_cols=["BSS", "Fails"],
+        decimal_cols=["BSS"],
+        glyph_cols=[_HEADERS[col] for col in GATE_COLS],
         glyph_colors={"●": theme.GREEN, "○": theme.RED},
         hidden_cols=["rail"],
         rail_col="rail",

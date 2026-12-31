@@ -21,17 +21,17 @@ import pandas as pd
 
 from sportstradamus.analysis import annotate_offer_outcomes
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
+from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # 30 matches the graduation window; 90 gives the payout bands enough legs to read.
 REALIZED_WINDOWS: tuple[int, ...] = (30, 90)
 # From this game date an early closing stamp is released pre-game, so Scored At is the last scoring.
 COUNT_ONCE_FROM = pd.Timestamp("2026-10-09")
-# The Receipts and paper-ledger "recommended" edge floor. It equalled the story menu's floor
-# until 2026-10-17, when the menu dropped to 0.03 (menu._MENU_EDGE_FLOOR) and this one stayed, so
-# the realized cohort and the even-pick bettor read the same rule across that change.
+# The claimed edge from which Receipts, the paper ledger's even-pick bettor and the play
+# ``model_edge`` count a side recommended: the board's rule before EV led it.
 RECOMMENDED_EDGE_MIN: float = 0.05
-# The menu's Kelly cap: the menu never shows a leg paying more (Kelly is 0 there), so the
-# recommended cohort stops where the menu does.
+# The payout past which a leg's Kelly is zeroed (``MAX_FAVORED_PAYOUT``): the recommended
+# cohort and the play ``ev_edge`` both stop there.
 RECOMMENDED_PAYOUT_MAX: float = MAX_FAVORED_PAYOUT
 # 2.5 is RECOMMENDED_PAYOUT_MAX; the bands show whether that cap should move.
 PAYOUT_BAND_EDGES: tuple[float, ...] = (1.0, 1.5, 2.0, 2.5, 3.0)
@@ -87,11 +87,23 @@ _DTYPES = {
 _CAL_SUMMARY_COLS = ["Cohort", "Alt Line", "Bin", "Predicted", "Actual", "N", "ECE", "ROI"]
 
 
+def in_recommended_band(payout: pd.Series) -> pd.Series:
+    """Whether each payout sits where a side can be recommended: ``(1, RECOMMENDED_PAYOUT_MAX]``."""
+    return payout.between(1, RECOMMENDED_PAYOUT_MAX, inclusive="right")
+
+
 def recommended(win_prob: pd.Series, payout: pd.Series) -> pd.Series:
     """Whether each side is recommended, by the one rule Receipts and the paper ledger share."""
-    return (win_prob * payout - 1 >= RECOMMENDED_EDGE_MIN) & payout.between(
-        1, RECOMMENDED_PAYOUT_MAX, inclusive="right"
-    )
+    return (win_prob * payout - 1 >= RECOMMENDED_EDGE_MIN) & in_recommended_band(payout)
+
+
+def lower_bound_clears(fit_prob_low: pd.Series, payout: pd.Series) -> pd.Series:
+    """Whether the fit's lower bound clears each side's payout: the play ``ev_edge``'s rule.
+
+    The fit's lower bound on the side's win chance, times its payout, reaches 1, at a payout a
+    side can be recommended at. A side the fit did not price has no bound and never clears it.
+    """
+    return (fit_prob_low * payout >= 1) & in_recommended_band(payout)
 
 
 def last_scored_lines(history: pd.DataFrame) -> pd.Series:
@@ -108,7 +120,10 @@ def last_scored_lines(history: pd.DataFrame) -> pd.Series:
     # tail_scorecard's replayed test rows were never scored live and carry no stamp column.
     if "Scored At" not in history.columns:
         return pd.Series(True, index=history.index)
-    last_scored = history.groupby(_PROP_KEY)["Scored At"].transform("max")
+    keys = [history[key] for key in _PROP_KEY]
+    if "Game Market" in history:
+        keys.append(history["Game ID"].where(history["Game Market"].notna(), "").fillna(""))
+    last_scored = history.groupby(keys)["Scored At"].transform("max")
     return (
         (pd.to_datetime(history["Date"]) < COUNT_ONCE_FROM)
         | history["Scored At"].eq(last_scored)
@@ -116,7 +131,7 @@ def last_scored_lines(history: pd.DataFrame) -> pd.Series:
     )
 
 
-def settled_offers(history: pd.DataFrame) -> pd.DataFrame:
+def settled_offers(history: pd.DataFrame, *, for_game_validation: bool = False) -> pd.DataFrame:
     """One row per settled offer the platform posted, priced at its platform payout.
 
     Keeps rows settled Over/Under with a chosen side and ``Win Prob`` on a posted side
@@ -135,32 +150,57 @@ def settled_offers(history: pd.DataFrame) -> pd.DataFrame:
     Args:
         history: Flat prediction history (``history_schema.HISTORY_COLS``), ``Actual``
             filled by reflect. A frame already carrying ``Result`` (the dashboard's
-            ``get_filtered_history``) is used as it stands: annotating is a row-wise apply.
+            ``get_filtered_history``) is used as it stands, not graded again.
+        for_game_validation: Keep pending game options so slate timing and edge selection
+            use the pregame board. Grade settled refunds and half-payments at their payouts.
     """
     if history.empty:
         return history.assign(
             **{col: pd.Series(dtype=dtype) for col, dtype in _PRICED_DTYPES.items()}
         )
     settled = history if "Result" in history.columns else annotate_offer_outcomes(history)
+    games = settled["Game Market"].notna() if "Game Market" in settled else False
+    keep_result = settled["Result"].isin(("Over", "Under"))
+    posted = last_scored_lines(settled)
+    if for_game_validation:
+        keep_result |= games
     keep = (
-        settled["Result"].isin(("Over", "Under"))
+        keep_result
         & settled["Bet"].notna()
-        & settled["Win Prob"].notna()
-        & (settled["Boost"] > 0)
-        & last_scored_lines(settled)
+        & (((settled["Boost"] > 0) & settled["Win Prob"].notna()) | games)
+        & posted
     )
-    offers = settled[keep].drop_duplicates(subset=_OFFER_KEY)
+    if "Game Market" in settled:
+        player_rows = settled[keep & ~games].drop_duplicates(subset=_OFFER_KEY)
+        game_rows = settled[keep & games].drop_duplicates(
+            subset=[*_OFFER_KEY, "Game ID", "Game Option ID"]
+        )
+        offers = pd.concat([player_rows, game_rows])
+    else:
+        offers = settled[keep].drop_duplicates(subset=_OFFER_KEY)
     payout = platform_payout(offers["Boost"], offers["Platform"])
+    if "Game Market" in offers:
+        market_payout = offers["Boost"].where(offers["Boost"] > 0)
+        payout = payout.where(offers["Game Market"].isna(), market_payout)
     # Derived, not annotate's Hit: that column is absent when no row resolved.
     hit = offers["Bet"] == offers["Result"]
+    gross = hit * payout
+    if for_game_validation:
+        gross = gross.where(offers["Result"].isin(("Over", "Under", "Push")))
+        if "Game Result" in offers:
+            gross = gross.mask(offers["Game Result"].eq("push"), 1.0)
+            gross = gross.mask(offers["Game Result"].eq("half"), payout / 2)
     return offers.assign(
         Payout=payout,
         Breakeven=1 / payout,
         Hit=hit,
-        Unit=hit * payout - 1,
+        Unit=gross - 1,
         Recommended=recommended(offers["Win Prob"], payout),
         Quote=np.select(
-            [offers["Model Version"].eq("book_fallback"), offers["Market Projection"].notna()],
+            [
+                offers["Model Version"].eq(BOOK_FALLBACK_VERSION),
+                offers["Market Projection"].notna(),
+            ],
             ["fallback", "quoted"],
             "unquoted",
         ),

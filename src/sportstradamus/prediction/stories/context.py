@@ -1,11 +1,10 @@
-"""Per-game context for the prophecy engine: shape, spread, favorite, edges.
+"""Per-game context for story text and the dashboard: shape, spread, favorite.
 
 ``build_game_context`` aggregates the finished offers frame into one row per
-``(League, Game, Date)`` — the data the v2 thesis archetype router needs that a
-single offer row can't carry. It is pure (no I/O, no archive) and runs over the
-post-scoring ``snapshot_offers`` at prophecize time; the row set is persisted to
-``current_game_context.parquet`` and the dashboard rebuilds :class:`GameCtx`
-objects from it.
+``(League, Game, Date)`` — what a game's context strip reads that a single offer row
+can't carry. It is pure (no I/O, no archive) and runs over the post-scoring
+``snapshot_offers`` at prophecize time; the row set is persisted to
+``current_game_context.parquet``.
 
 ``classify_shape`` names the game script from a *league-relative* total ratio
 plus the win-probability margin. It replaces v1's per-league ``_TOTAL_BANDS``,
@@ -18,11 +17,8 @@ classifier serve every league.
 
 from __future__ import annotations
 
-import json
 import math
-from collections import defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -33,13 +29,10 @@ _CTX_COLS = [
     "game_total",
     "spread",
     "fav_team",
-    "home_team",
-    "ml_fav_prob",
     "ml_margin",
     "total_ratio",
     "baseline_total",
     "shape",
-    "pos_edges",
     "n_offers",
 ]
 
@@ -62,93 +55,21 @@ _BASELINE_MIN_GAMES: int = 4
 
 @dataclass(frozen=True)
 class Leg:
-    """One enriched parlay leg the archetype router reads (no DataFrame access).
+    """One player leg as a headline reads it (no DataFrame access).
 
-    ``negative`` marks a market whose Under is the thriving side (narrative
-    valence flips); ``win_prob`` is the offer's model hit probability, the
-    anchor-conviction tiebreaker.
+    ``market`` is the league's own key for the stat and ``fit_prob`` the offer's fitted
+    win chance, which orders the legs. ``date``, ``team`` and ``fit_prob`` are the
+    matching offer's, blank on a leg no offer matched.
     """
 
     player: str
     bet: str
     line: float
     market: str
-    game: str | None = None
-    team: str | None = None
-    position: str | None = None
-    category: str = "production"
-    negative: bool = False
-    win_prob: float | None = None
-
-
-@dataclass(frozen=True)
-class GameCtx:
-    """Per-game context the engine routes on, rebuilt from the snapshot parquets.
-
-    ``pos_edges`` is ``{team: {pos_group: {"dvpoa": mean, "n": count}}}`` and
-    ``rho`` maps a leg pair (``frozenset`` of two ``"Player|Market|Bet"`` keys)
-    to its correlation, both keyed to this one game.
-    """
-
-    league: str
-    game: str
+    league: str = ""
     date: str = ""
-    shape: str = "even"
-    game_total: float | None = None
-    total_ratio: float | None = None
-    fav_team: str | None = None
-    home_team: str | None = None
-    ml_margin: float | None = None
-    spread: float | None = None
-    pos_edges: Mapping[str, Mapping[str, dict]] = field(default_factory=dict)
-    rho: Mapping[frozenset, float] = field(default_factory=dict)
-
-
-def ctx_from_row(row: Mapping) -> GameCtx:
-    """Rebuild a :class:`GameCtx` (sans ``rho``) from one context-parquet row."""
-    pe = row.get("pos_edges")
-    pos_edges = json.loads(pe) if isinstance(pe, str) and pe.strip() else {}
-    return GameCtx(
-        league=str(row.get("League", "")),
-        game=str(row.get("Game", "")),
-        date=str(row.get("Date", "")),
-        shape=str(row.get("shape") or "even"),
-        game_total=_none_if_nan(row.get("game_total")),
-        total_ratio=_none_if_nan(row.get("total_ratio")),
-        fav_team=_none_if_nan(row.get("fav_team")),
-        home_team=_none_if_nan(row.get("home_team")),
-        ml_margin=_none_if_nan(row.get("ml_margin")),
-        spread=_none_if_nan(row.get("spread")),
-        pos_edges=pos_edges,
-    )
-
-
-def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[str, GameCtx]:
-    """Map ``Game`` → :class:`GameCtx` from the context frame + corr slices.
-
-    The correlation slices (``current_game_corr`` rows) attach per-game ``rho``;
-    a game present only in the corr slice still gets a minimal context.
-    """
-    rho_by_game = _rho_by_game(corr)
-    out: dict[str, GameCtx] = {}
-    if context is not None and not context.empty:
-        for _, row in context.iterrows():
-            base = ctx_from_row(row)
-            out[base.game] = replace(base, rho=rho_by_game.get(base.game, {}))
-    for game, rho in rho_by_game.items():
-        if game not in out:
-            out[game] = GameCtx(league="", game=game, rho=rho)
-    return out
-
-
-def _rho_by_game(corr) -> dict[str, dict[frozenset, float]]:
-    out: dict[str, dict] = defaultdict(dict)
-    if corr is None:
-        return out
-    rows = corr.to_dict("records") if isinstance(corr, pd.DataFrame) else corr
-    for r in rows:
-        out[r["Game"]][frozenset({r["leg_a"], r["leg_b"]})] = r["rho"]
-    return out
+    team: str | None = None
+    fit_prob: float | None = None
 
 
 def classify_shape(total_ratio: float | None, ml_margin: float | None) -> str:
@@ -173,9 +94,8 @@ def build_game_context(offers: pd.DataFrame, default_totals: dict[str, float]) -
     """One context row per ``(League, Game, Date)`` over the scored offers frame.
 
     Pure aggregation, no archive: ``game_total`` is the sum of the two teams'
-    median ``O/U`` half-totals, ``spread`` their difference, the favorite the
-    side with the higher ``Moneyline`` win probability, and ``pos_edges`` the
-    mean ``DVPOA`` per ``(team, position-group)``. The league baseline is the
+    median ``O/U`` half-totals, ``spread`` their difference, and the favorite
+    the side with the higher ``Moneyline`` win probability. The league baseline is the
     slate-median game total once a league has ``_BASELINE_MIN_GAMES`` games, else
     twice the archive's half-total, and ``shape`` rides the resulting ratio.
     """
@@ -202,10 +122,7 @@ def _game_row(key: tuple, grp: pd.DataFrame) -> dict:
     # it so the favorite lookup (grp.loc[mls.idxmax()]) returns a scalar, not a Series.
     grp = grp.reset_index(drop=True)
     team_totals = (
-        grp.groupby("Team")["O/U"]
-        .apply(lambda s: pd.to_numeric(s, errors="coerce").median())
-        .dropna()
-        .to_dict()
+        pd.to_numeric(grp["O/U"], errors="coerce").groupby(grp["Team"]).median().dropna().to_dict()
     )
     if len(team_totals) >= 2:
         vals = list(team_totals.values())
@@ -220,18 +137,11 @@ def _game_row(key: tuple, grp: pd.DataFrame) -> dict:
         else pd.Series(dtype=float)
     )
     if not mls.empty:
-        ml_fav_prob = float(mls.max())
         ml_margin = float((mls - 0.5).abs().max())
         fav_team = grp.loc[mls.idxmax(), "Team"]
     else:
-        ml_fav_prob = ml_margin = float("nan")
+        ml_margin = float("nan")
         fav_team = None
-
-    home_team = None
-    if "Home" in grp.columns:
-        home = grp.loc[grp["Home"].fillna(False).astype(bool), "Team"].dropna().unique()
-        if len(home) == 1:
-            home_team = str(home[0])
 
     return {
         "League": league,
@@ -240,37 +150,9 @@ def _game_row(key: tuple, grp: pd.DataFrame) -> dict:
         "game_total": game_total,
         "spread": spread,
         "fav_team": fav_team,
-        "home_team": home_team,
-        "ml_fav_prob": ml_fav_prob,
         "ml_margin": ml_margin,
-        "pos_edges": _pos_edges(grp),
         "n_offers": len(grp),
     }
-
-
-def _pos_edges(grp: pd.DataFrame) -> str:
-    """JSON ``{team: {pos_group: {dvpoa, n}}}`` of mean DVPOA by position group.
-
-    Position group is the depth-chart label minus its rank digit (``G1``→``G``,
-    ``QB1``→``QB``). Combo legs carry an empty ``Position`` and drop out.
-    """
-    if "Position" not in grp.columns or "DVPOA" not in grp.columns:
-        return "{}"
-    sub = grp[["Team", "Position", "DVPOA"]].copy()
-    sub["Position"] = sub["Position"].astype("string").fillna("").str.strip()
-    sub = sub[(sub["Position"] != "") & (sub["Position"].str.lower() != "nan")]
-    sub["DVPOA"] = pd.to_numeric(sub["DVPOA"], errors="coerce")
-    sub = sub.dropna(subset=["DVPOA"])
-    if sub.empty:
-        return "{}"
-    sub["grp"] = sub["Position"].str.replace(r"\d+$", "", regex=True)
-    out: dict[str, dict] = {}
-    for (team, group), gg in sub.groupby(["Team", "grp"]):
-        out.setdefault(team, {})[group] = {
-            "dvpoa": round(float(gg["DVPOA"].mean()), 4),
-            "n": len(gg),
-        }
-    return json.dumps(out, sort_keys=True)
 
 
 def _league_baselines(df: pd.DataFrame, default_totals: dict[str, float]) -> dict[str, float]:

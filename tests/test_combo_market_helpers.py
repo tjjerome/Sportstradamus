@@ -112,17 +112,7 @@ def test_nhl_combo_opponent_uses_upcoming_games_key(monkeypatch):
 
     from sportstradamus.stats import nhl
 
-    s = nhl.StatsNHL.__new__(nhl.StatsNHL)
-    s.league = "NHL"
-    # __new__ skips Stats.__init__; mirror its default so the normal (non-cold-
-    # rebuild) branch of check_combo_markets runs.
-    s.snapshot_only_rebuild = False
-    s.log_strings = {
-        "player": "playerName",
-        "team": "team",
-        "opponent": "opponent",
-        "date": "gameDate",
-    }
+    s = nhl.StatsNHL()
     s.short_gamelog = pd.DataFrame({"playerName": ["P"], "team": ["BOS"]})
     s.gamelog = pd.DataFrame({"playerName": [], "gameDate": []})
     s.upcoming_games = {"BOS": {"Opponent": "TOR", "Home": True}}

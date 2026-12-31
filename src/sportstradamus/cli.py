@@ -38,12 +38,11 @@ class LazyGroup(click.Group):
     lazy_subcommands={
         "prophecize": "sportstradamus.prediction.cli:main",
         "confer": "sportstradamus.moneylines:confer",
+        "vigil": "sportstradamus.moneylines:vigil",
         "meditate": "sportstradamus.training.cli:meditate",
         "reflect": "sportstradamus.nightly:run",
         "dashboard": "sportstradamus.dashboard:run",
-        # Top level, not under `admin`: this group is what scripts/run_job.sh dispatches as a
-        # cron job, and export-line-movement has a case there. `admin` is hand-run maintenance.
-        "export-line-movement": "sportstradamus.scripts.export_line_movement:export_line_movement",
+        "simulate": "sportstradamus.simulation.cli:simulate",
     },
 )
 def cli() -> None:
@@ -71,6 +70,8 @@ cli.add_command(
             "ctg": "sportstradamus.collectors.cleaningtheglass.cli:ctg_fetch",
             "savant": "sportstradamus.collectors.baseballsavant.cli:savant_fetch",
             "headshots": "sportstradamus.collectors.headshots:headshots",
+            "weather-history": "sportstradamus.collectors.weather_history:weather_history",
+            "injury-history": "sportstradamus.collectors.injury_history:injury_history",
         },
     )
 )
@@ -83,6 +84,7 @@ cli.add_command(
             "scorecard": "sportstradamus.training.scorecard:main",
             "graduation": "sportstradamus.scripts.check_graduation:main",
             "config": "sportstradamus.scripts.generate_ship_config:main",
+            "priced": "sportstradamus.scripts.priced_score:main",
             "sweep": "sportstradamus.training.model_strategy.sweep:main",
         },
     )
@@ -95,13 +97,14 @@ cli.add_command(
         lazy_subcommands={
             "merge-archives": "sportstradamus.scripts.merge_archives:main",
             "fold-overrides": "sportstradamus.scripts.fold_modifier_overrides:fold_modifier_overrides",
-            "sweep-runaway-odds": "sportstradamus.scripts.sweep_runaway_odds:main",
             "backfill-live-metrics": "sportstradamus.scripts.backfill_live_metrics:main",
             "backfill-history-eras": "sportstradamus.scripts.backfill_history_eras:backfill_history_eras",
-            "count-family-screen": "sportstradamus.scripts.count_family_screen:main",
+            "backfill-gamelog": "sportstradamus.scripts.backfill_gamelog:main",
+            "backfill-play-by-play": "sportstradamus.scripts.backfill_play_by_play:main",
             "tail-scorecard": "sportstradamus.scripts.tail_scorecard:main",
+            "realized-replay": "sportstradamus.scripts.realized_replay:main",
+            "play-replay": "sportstradamus.scripts.play_replay:main",
             "feature-parity": "sportstradamus.scripts.feature_parity:main",
-            "restamp-identity": "sportstradamus.scripts.restamp_strategy_identity:main",
         },
     )
 )

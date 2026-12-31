@@ -1,5 +1,5 @@
 """Unit tests for the missing-model book-odds fallback in
-:mod:`sportstradamus.prediction.model_prob`.
+:mod:`sportstradamus.model.model_prob`.
 
 ``book_fallback_prob`` is routed to by ``process_offers`` whenever a cell would
 otherwise score empty (no trained model pickle, or a model that matched no
@@ -22,13 +22,10 @@ import pytest
 
 from sportstradamus.helpers.distributions import get_ev
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
-from sportstradamus.prediction import book_quotes, offer_records
-from sportstradamus.stats import base
+from sportstradamus.model import book_quotes, offer_records
+from sportstradamus.stats import combo_quote
 
-# ``sportstradamus.prediction`` re-exports the ``model_prob`` function, which
-# shadows the submodule under attribute access — fetch the module explicitly so
-# monkeypatching its module-level ``archive`` / ``stat_*`` globals works.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _LEAGUE = "NBA"
 _RAW_MARKET = "points"
@@ -48,7 +45,7 @@ class _StubArchive:
     def __init__(self, rows_by_player):
         self._rows = rows_by_player
 
-    def get_training_quote_inputs(self, league, market, date, entities, at=None):
+    def get_training_quote_inputs(self, league, market, date, entities, at=None, levelled=False):
         return {e: (self._rows.get(e, []), None) for e in entities}
 
 
@@ -77,10 +74,6 @@ class _StubStats:
     def check_combo_markets(self, market, player, date):
         return self._combo_ev
 
-    # Bound rather than stubbed: the serving second pass prices through the real
-    # component-sum kernel, so a stand-in would stop tracking its admission rules.
-    combo_quote = base.Stats.combo_quote
-
 
 def _offer(player="Test Player", line=_LINE):
     return {
@@ -90,6 +83,7 @@ def _offer(player="Test Player", line=_LINE):
         "Opponent": "BOS",
         "Date": "2026-06-03",
         "Market": _RAW_MARKET,
+        "Market Level": "player",
         "Line": line,
         "Boost_Over": 1.0,
         "Boost_Under": 1.0,
@@ -148,7 +142,7 @@ def test_full_parity_model_mirrors_book(monkeypatch):
     )
     assert rec["Dist"] == "NegBin"
     # A model-less devigged leg attributes to the book-fallback sentinel.
-    assert rec["Model Version"] == mp._BOOK_FALLBACK_VERSION
+    assert rec["Model Version"] == mp.BOOK_FALLBACK_VERSION
     # Feature-derived parity columns are populated; position mapped to an int.
     assert isinstance(rec["Player position"], (int, np.integer))
     assert rec["Player position"] == 1
@@ -162,7 +156,9 @@ def test_a_two_date_players_book_leg_is_read_for_his_earlier_game(monkeypatch):
     asked = []
 
     class _RecordingArchive(_StubArchive):
-        def get_training_quote_inputs(self, league, market, date, entities, at=None):
+        def get_training_quote_inputs(
+            self, league, market, date, entities, at=None, levelled=False
+        ):
             asked.append(date)
             return super().get_training_quote_inputs(league, market, date, entities, at)
 
@@ -264,7 +260,7 @@ def test_legacy_combo_scalar_no_longer_serves(monkeypatch):
     _patch_cell(monkeypatch)
     stub = _StubArchive({})
     monkeypatch.setattr(book_quotes, "archive", stub)
-    monkeypatch.setattr(base, "archive", stub)
+    monkeypatch.setattr(combo_quote, "archive", stub)
     monkeypatch.setitem(book_quotes.combo_props, _RAW_MARKET, ["A", "B"])
     stats = _StubStats(pd.DataFrame(), combo_ev=22.0)
 

@@ -17,7 +17,7 @@ from typing import NamedTuple, TypeVar
 import numpy as np
 
 from sportstradamus.helpers.config import book_count_dispersion, book_skewnormal_shape
-from sportstradamus.helpers.distributions import get_ev, get_odds
+from sportstradamus.helpers.distributions import SN_MAX_MEAN_FACTOR, get_ev, get_odds
 
 AUTHENTIC = "authentic"
 DERIVED = "derived"
@@ -28,11 +28,23 @@ SYNTHETIC = "synthetic"
 PICKEM = "pickem"
 # Every value a ``QuoteAuthenticity`` column may hold; its readers reject anything else.
 AUTHENTICITY_VALUES = (AUTHENTIC, PICKEM, DERIVED, SYNTHETIC)
+# The classes whose line an app or a book posted: the priced population every model change is
+# judged on (CLAUDE.md, "Judging model changes").
+PRICED_AUTHENTICITY = (AUTHENTIC, PICKEM)
 # Component-sum kernel quotes carry this source with ``authenticity=DERIVED``:
 # the probability is derived from real component-book quotes, not fabricated.
 COMBO_SUM_SOURCE = "combo_sum"
+# How the I6d training read levelled a book-row (helpers/book_levelling.py); None is as stored.
+REDECODED = "redecoded"
+LADDER_REPAIRED = "ladder_repaired"
+# The quote sources that priced a line directly: as stored, or levelled at the I6d training read.
+DIRECT_SOURCES = ("book_direct", "book_redecoded", "book_ladder_repaired")
+# A stored ev past either bound is an inversion that ran away, not a mean: the archive's
+# migration seed held count prices inverted through a SkewNormal into the thousands (the
+# 2026-06 EV repair). No market's mean reaches the absolute ceiling, and the line multiple
+# is the one ``get_ev`` itself stops at.
 BLOWN_ABS_CEILING = 2000.0
-BLOWN_LINE_FACTOR = 5.0
+BLOWN_LINE_FACTOR = SN_MAX_MEAN_FACTOR
 
 PROVENANCE_COLUMNS = (
     "QuoteSource",
@@ -70,6 +82,9 @@ class ArchivedBookQuote:
     under_probability: float | None
     line: float | None
     observed_at: datetime.datetime | None
+    # The same-observation ladder rung on this row's line; only the levelled training read fills it.
+    ladder_over_probability: float | None = None
+    levelling: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -95,7 +110,7 @@ class TrainingQuote:
     @property
     def archived(self) -> bool:
         """Legacy compatibility projection: a directly priced line, sportsbook or pick'em."""
-        return self.authenticity in (AUTHENTIC, PICKEM)
+        return self.authenticity in PRICED_AUTHENTICITY
 
     @property
     def odds_synthetic(self) -> bool:
@@ -169,11 +184,13 @@ def _finite(value) -> bool:
         return False
 
 
-def _positive(value) -> bool:
+def is_positive(value) -> bool:
+    """Whether ``value`` is a finite number above zero; ``None`` is not."""
     return _finite(value) and float(value) > 0.0
 
 
-def _probability(value) -> bool:
+def is_probability(value) -> bool:
+    """Whether ``value`` is a finite number strictly between 0 and 1; ``None`` is not."""
     return _finite(value) and 0.0 < float(value) < 1.0
 
 
@@ -184,7 +201,7 @@ def archive_ev_is_runaway(value, line) -> bool:
     ev = float(value)
     if ev > BLOWN_ABS_CEILING:
         return True
-    if not _positive(line):
+    if not is_positive(line):
         return False
     line_ceiling = BLOWN_LINE_FACTOR * float(line)
     # ``get_ev`` may converge one ULP above its intentional 5x line ceiling.
@@ -195,12 +212,12 @@ def archive_ev_is_runaway(value, line) -> bool:
 
 def archive_ev_is_usable(value, line) -> bool:
     """Reject nonpositive/nonfinite and historically runaway archive EV values."""
-    return _positive(value) and not archive_ev_is_runaway(value, line)
+    return is_positive(value) and not archive_ev_is_runaway(value, line)
 
 
 def _weight(book: str, weights: Mapping[str, float]) -> float:
     value = weights.get(book, 1.0)
-    return float(value) if _positive(value) else 1.0
+    return float(value) if is_positive(value) else 1.0
 
 
 _R = TypeVar("_R")
@@ -264,7 +281,7 @@ def pickem_quote(
     if "fantasy points " not in market:
         return []
     platform = _PICKEM_PLATFORMS.get(market.rsplit(" ", 1)[-1])
-    if platform is None or not _positive(line) or observed_at is None:
+    if platform is None or not is_positive(line) or observed_at is None:
         return []
     return [ArchivedBookQuote(platform, None, _PICKEM_UNDER_PROBABILITY, line, observed_at)]
 
@@ -281,7 +298,7 @@ def _direct_line_cohort(
     book evidence.
     """
     direct = sportsbook_cohort(
-        [row for row in rows if _positive(row.line) and _probability(row.under_probability)]
+        [row for row in rows if is_positive(row.line) and is_probability(row.under_probability)]
     )
     if not direct:
         return None
@@ -324,15 +341,27 @@ def _authentic_quote(
     ceiling. Neither inversion reproduces such a book, so the book leg of ``fused_loc`` is
     unsound for gated cells either way, a distribution-family question rather than a clamp
     choice.
+
+    A cohort holding a row the I6d read re-decoded
+    (docs/handoffs/i6d-decode-preregistration.md §11) is labelled ``book_redecoded``, one
+    holding a ladder-repaired row ``book_ladder_repaired``; both stay ``authentic``.
     """
     under = _weighted_value(cohort, "under_probability", weights)
     if under is None:  # Defensive; the cohort predicate guarantees this.
         raise ValueError("direct quote cohort has no probability")
+    levellings = {row.levelling for row in cohort}
+    source = (
+        "book_redecoded"
+        if REDECODED in levellings
+        else "book_ladder_repaired"
+        if LADDER_REPAIRED in levellings
+        else "book_direct"
+    )
     return TrainingQuote(
         line=line,
         over_probability=float(np.clip(1.0 - under, 0.0, 1.0)),
         ev=float(get_ev(line, under, cv=cv, dist=dist)),
-        source="book_direct",
+        source=source,
         authenticity=PICKEM if all(row.book in DFS_PLATFORM_BOOKS for row in cohort) else AUTHENTIC,
         synthetic_reason=None,
         observed_at=_latest_observation(cohort),
@@ -361,7 +390,7 @@ def _ev_inversion_quote(
     if ev is None or ev <= 0:
         return None
     under = float(get_odds(line, ev, dist, cv=cv))
-    if not _probability(under):
+    if not is_probability(under):
         return None
     return TrainingQuote(
         line=line,
@@ -403,12 +432,12 @@ def resolve_training_quote(
     if direct is not None:
         return _authentic_quote(direct[1], direct[0], dist=dist, cv=cv, weights=weights)
 
-    line_is_observed = _positive(legacy_line)
+    line_is_observed = is_positive(legacy_line)
     line = (
         float(legacy_line)
         if line_is_observed
         else float(fallback_line)
-        if _positive(fallback_line)
+        if is_positive(fallback_line)
         else 0.5
     )
     ev_rows = sportsbook_cohort([row for row in ordered_rows if archive_ev_is_usable(row.ev, line)])
@@ -479,11 +508,11 @@ def quote_pricing_params(
     that kills the symmetric-encode/skewed-decode asymmetry (an honest 50/50 no longer
     decodes to 0.57 under). ``(sigma, skew)`` carry it for SkewNormal cells, ``phi``
     for Double Poisson ones and ``r`` for NegBin/ZINB; the remaining families have no
-    fitted shape and price off ``cv`` alone. On the fallback path the pair is ungated on both sides: books only price
-    players likely to record the stat, so the population zero rate can exceed the quoted
-    under-prob and a gated inversion would clamp at ``get_ev``'s ceiling (see
-    ``_authentic_quote``). The model path passes the cell gate on count families instead —
-    its decode is gated and its blend expects the non-zero component mean.
+    fitted shape and price off ``cv`` alone. On the fallback path the pair is ungated on
+    both sides: books only price players likely to record the stat, so the population zero
+    rate can exceed the quoted under-prob and a gated inversion would clamp at ``get_ev``'s
+    ceiling (see ``_authentic_quote``). The model path passes the cell gate on count
+    families instead — its decode is gated and its blend expects the non-zero component mean.
 
     The two shapes are evaluated at different points on purpose. ``sigma`` reads at
     ``quote.ev``, the cv-inverted mean, because a SkewNormal cell's line tracks its mean

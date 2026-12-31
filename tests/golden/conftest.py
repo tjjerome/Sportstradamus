@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from sportstradamus.helpers.locks import _LOCK_DIR_ENV
+from sportstradamus.helpers.locks import LOCK_DIR_ENV
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -26,7 +26,21 @@ def isolated_lock_dir(tmp_path_factory) -> None:
     confirm walk or a meditate run neither contend with each other nor block a real
     walk that happens to be running on this box.
     """
-    os.environ[_LOCK_DIR_ENV] = str(tmp_path_factory.mktemp("locks"))
+    os.environ[LOCK_DIR_ENV] = str(tmp_path_factory.mktemp("locks"))
+
+
+@pytest.fixture(autouse=True)
+def archive_mode_restored(monkeypatch) -> None:
+    """Undo ``simulate``'s switch of the archive to read-only once each test ends.
+
+    The group sets it for the life of the process: a command's in use, but a whole xdist
+    worker's in a test, where a later test could no longer create an archive. Even
+    ``simulate game --help`` runs the group.
+    """
+    monkeypatch.setenv(
+        "SPORTSTRADAMUS_ARCHIVE_READ_ONLY",
+        os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY", "0"),
+    )
 
 
 @pytest.fixture

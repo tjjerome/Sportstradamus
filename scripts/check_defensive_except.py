@@ -3,12 +3,13 @@
 
 Two patterns are rejected:
 
-* Bare ``except:`` — swallows everything including ``KeyboardInterrupt``; catch
-  the specific exception instead (§11).
+* Bare ``except:`` and ``except BaseException:`` — swallow everything including
+  ``KeyboardInterrupt``; catch the specific exception instead (§11).
 * Optional-dependency imports — ``except ImportError`` / ``except
-  ModuleNotFoundError`` makes a dependency optional (§5). cvxpy / pyyaml /
-  tabulate are core deps now and the first-party clv / training.report guards
-  were dead code; a dependency is either a core import or it is not used.
+  ModuleNotFoundError``, or the same names passed to ``contextlib.suppress``,
+  make a dependency optional (§5). cvxpy / pyyaml / tabulate are core deps now
+  and the first-party clv / training.report guards were dead code; a dependency
+  is either a core import or it is not used.
 
 Deferred imports for heavy-dependency or cycle isolation are still fine: they
 import unconditionally inside the function that needs them and do not catch
@@ -22,28 +23,49 @@ import sys
 from pathlib import Path
 
 _BANNED_IMPORT = frozenset({"ImportError", "ModuleNotFoundError"})
+_CATCH_ALL = "bare `except:` — catch the specific exception (§11)"
+_OPTIONAL_IMPORT = "optional import — make the dependency a core top-level import (§5)"
 
 
-def _caught_names(handler: ast.ExceptHandler) -> set[str]:
-    exc = handler.type
-    if exc is None:
-        return set()
-    nodes = exc.elts if isinstance(exc, ast.Tuple) else [exc]
-    return {n.id for n in nodes if isinstance(n, ast.Name)}
+def _exception_names(nodes: list[ast.expr]) -> set[str]:
+    """Names as written, with or without a module prefix (``builtins.ImportError``)."""
+    names = set()
+    for node in nodes:
+        for item in node.elts if isinstance(node, ast.Tuple) else [node]:
+            if isinstance(item, ast.Name):
+                names.add(item.id)
+            elif isinstance(item, ast.Attribute):
+                names.add(item.attr)
+    return names
+
+
+def _handler_violation(handler: ast.ExceptHandler) -> str | None:
+    if handler.type is None:
+        return _CATCH_ALL
+    names = _exception_names([handler.type])
+    if "BaseException" in names:
+        return _CATCH_ALL
+    return _OPTIONAL_IMPORT if names & _BANNED_IMPORT else None
+
+
+def _suppress_violation(call: ast.Call) -> str | None:
+    if _exception_names([call.func]) != {"suppress"}:
+        return None
+    return _OPTIONAL_IMPORT if _exception_names(call.args) & _BANNED_IMPORT else None
 
 
 def _violations(path: Path) -> list[tuple[int, str]]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     out: list[tuple[int, str]] = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.ExceptHandler):
+        if isinstance(node, ast.ExceptHandler):
+            msg = _handler_violation(node)
+        elif isinstance(node, ast.Call):
+            msg = _suppress_violation(node)
+        else:
             continue
-        if node.type is None:
-            out.append((node.lineno, "bare `except:` — catch the specific exception (§11)"))
-        elif _caught_names(node) & _BANNED_IMPORT:
-            out.append(
-                (node.lineno, "optional import — make the dependency a core top-level import (§5)")
-            )
+        if msg:
+            out.append((node.lineno, msg))
     return out
 
 

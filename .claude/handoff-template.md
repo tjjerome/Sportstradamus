@@ -102,25 +102,17 @@ grind detector).
 PARK AND PIVOT when blocked externally: append a ledger line with the blocking
 reason, set the status line to BLOCKED (on: …), and point the owner at the
 roadmap v3 swimlane index for the next lane.
-DISPATCH a subagent when: research-analyst (Opus-backed) for this lane's named
-research-gated triggers — list them; devel-ship-curator for every devel-bound
-PR; prompt-engineer for new briefs / major re-briefs; refactoring-specialist
-per the five CLAUDE.md triggers. -->
+DISPATCH research-analyst (Opus-backed) for this lane's named research-gated
+triggers — list them. -->
 
 ## 9. Session definition of done
 
 <!-- Fixed checklist — restate verbatim in every brief:
-- refactoring-specialist ran on every `.py` touched this session
-  (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean (AGENTS.md "Gates"); `/tidy` ran on the session's Python.
 - One ledger line appended to §10; status line updated if a stage boundary
   was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic
-  workflow conventions). -->
+- Work on a branch in a worktree; fast-forward `devel` only after the gates pass.
+- Durable non-obvious lesson? Offer a memory capture. -->
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

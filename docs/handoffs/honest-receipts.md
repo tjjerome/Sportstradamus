@@ -1,6 +1,6 @@
 # Lane brief — honest receipts: one pricing truth, three research verdicts, model-side repairs
 
-**Read first:** CLAUDE.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [docs/ship_gate.md](../ship_gate.md)
+**Read first:** AGENTS.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [docs/ship_gate.md](../ship_gate.md)
 (Gate 2 and the devel → main row), the killed selection-shrink lever this lane continues
 ([researcher_selection_shrink.md](../archive/researcher_selection_shrink.md); the story-balance lane
 closed 2026-10-18, its records in §7), and the three research briefs in
@@ -12,7 +12,7 @@ the training box (§6, I6f). On production: the rebuilt MLB models and the NFL s
 (decisions 48, 49), the NBA's same-player correlation file (65), the 13 MLB games the gamelog lacked
 (51), MLB's two retrained cells (67), the WNBA gamelog repair (68), and the NHL's, the NFL's and
 the WNBA's rebuilt and retrained models with their game-line copies (69, 70, 72). The handoff of
-2026-10-08 is done. What stays open is in §6: the I6g version-age test (late October) and the two
+2026-10-08 is done. What stays open is in §6: the I6g version-age test (read when its floors clear, §6 item 2) and the two
 reads I6 marks still open. §8 holds the owner's own two items.
 
 ## 1. Mission & money logic
@@ -86,7 +86,7 @@ of the close-out report.
    the app with "Underdog payouts are confirmed correct"; it is read here as confirming the capture,
    which makes `underdog_payouts.json` (3 / 6 / 10 / 20 / 25) the stale one.
 7. **The session pushes `devel` for this lane's approved work** ("Go ahead and push yourself"), each
-   push after the refactoring-specialist and the three gates. A push deploys: production pulls `devel`
+   push after `/tidy` and `scripts/check.sh --full`. A push deploys: production pulls `devel`
    before every cron job.
 8. **A 1.00× Underdog pick is valued for the entries the owner plays**: 3-, 5- or 6-leg on Underdog
    and 2-leg on Sleeper, "but not exclusively those". `UNDERDOG_BOOST_BASELINE` becomes 1.83, the
@@ -282,15 +282,14 @@ of the close-out report.
     MODEL_LIFECYCLE; story-balance §7 and §8 and model_improvement_track's two dated blocks follow
     STYLE_GUIDE §16.
 
-Standing rules from CLAUDE.md apply: one module per subagent, refactoring-specialist before any push,
-the three gates once per wave, `stat_meta.json` never committed from a session.
+Standing rules from AGENTS.md apply: one module per subagent, `/tidy` before any push,
+`scripts/check.sh --full` once per wave, `stat_meta.json` never committed from a session.
 
 ## 3. Verify before you trust
 
 ```bash
 git log --oneline 3685161b^..devel                # the wave commits (§4) among the others since
-poetry run pytest tests/golden/test_realized_offers.py tests/golden/test_realized_by_side.py \
-    tests/golden/test_receipts_reconciles_ledger.py tests/golden/test_receipts_page_render.py -n0 -q
+poetry run pytest tests/golden/test_receipts.py -n0 -q
 poetry run python - <<'PY'
 from sportstradamus.helpers.io import read_history
 from sportstradamus.realized import settled_offers, cohort_summary
@@ -305,7 +304,7 @@ sportstradamus admin tail-scorecard                      # E (§6): ~90 s, read-
 
 The Receipts hero must reconcile to the ledger to the leg: `cohort_summary` of the recommended cohort
 of the windowed posted frame equals the sum over sides of `compute_realized_by_side` rows for that
-window and cohort (`tests/golden/test_receipts_reconciles_ledger.py`). The string "-110" appears
+window and cohort (`tests/golden/test_receipts.py`). The string "-110" appears
 nowhere on the page.
 
 ### Volatile product assumptions
@@ -352,7 +351,7 @@ nowhere on the page.
 | 4 | `1d2efb58` | Parlay payout facts (decision 9): `underdog_payouts.json` carries the live Power and Flex tables to 8 picks, a Flex loss tier pays on the largest remaining pick multipliers, the pair modifier travels beside them, the 523 Underdog pair values above 1.0 become 1.0 |
 | 4 | `f6138bab` | `UNDERDOG_BOOST_BASELINE` 1.78 → 1.83 (decision 8); the archive prices a one-sided rung through the same constant, so `Market Prob` and the close `clv` reads stay on one scale |
 | 4 | `308db57c` | Sim ledger `policy_v2` (decisions 9, 12): settlement at table × pick multipliers × pair modifier through `payouts.outcome_payouts`, the rule the pricers use; the `even_picks` paper bettor; cross-game stakes on the all-hit payout and the priced EV ([sim-bettor-ledger.md](sim-bettor-ledger.md) §10) |
-| 4 | `fe394eb6`, `6f6dcb3d` | Serve-time feature log (`prediction/feature_log.py`) and `sportstradamus admin feature-parity` (decision 13, I6e) |
+| 4 | `fe394eb6`, `6f6dcb3d` | Serve-time feature log (`model/feature_log.py`) and `sportstradamus admin feature-parity` (decision 13, I6e) |
 | 4 | `a7ca8e21` | The temperature fit without its penalty (decision 14, I6c) |
 | 4 | `dcf084fe` | 14-day prior model files (`training/prior_models.py`, I6g) |
 | 4 | `1a8cabd8` | Sportsbook-only consensus line (decision 11): `Archive.get_line`, `get_reference_line`, the quote resolver's line vote, the book-weight fit, the board stamp ([archive/consensus_line_trace.md](../archive/consensus_line_trace.md)) |
@@ -366,7 +365,7 @@ nowhere on the page.
 | 7 | `e339e047` | The dashboard's parlay search looks a leg's trust up under the league's own market key (decision 23) |
 | 7 | `21e00ebd` | A new NFL row takes the game line of its own game day (decision 21): the schedule joins on team and week |
 | 7 | `33ce9b28` | A push is half an Over in training (decision 19, I6a): `training/labels.over_label` at the eleven label sites, the ship gates' label included |
-| 8 | `cf0f374e` | A new NBA or WNBA season starts on last season's rosters (decision 26): `Stats._roster_player_df` falls back to last season's (player by player since decision 37), `nba._roster_seed_path` reads the newest earlier seed file, and one `_merge_season_roster` adds a team the season lacks (production's WNBA 2026 roster held 6 of 15 teams) |
+| 8 | `cf0f374e` | A new NBA or WNBA season starts on last season's rosters (decision 26): `Stats._roster_player_df` falls back to last season's (player by player since decision 37), `nba.roster_seed_path` reads the newest earlier seed file, and one `_merge_season_roster` adds a team the season lacks (production's WNBA 2026 roster held 6 of 15 teams) |
 | 8 | `f3713b95` | A pre-season game is never priced (decision 26): `prediction/scoring._in_season_markets` drops an offer dated before the feed's opening night, after it is archived |
 | 9 | `d35a8aa3` | The Tonight card shows the lead story's headline with no side arrow (decision 27); `narrative.game_lead_side` retired to `src/deprecated/` |
 | 9 | `0212ca65` | Over leads fill toward half of each date's games (decision 27): `stories/lead._pick_sides` (its docstring) |
@@ -377,12 +376,12 @@ nowhere on the page.
 | 9 | `67309a51` | A rebuilt base profile forgets the market it held (decision 29): `Stats.base_profile` clears `profiled_market`, so an MLB matrix build profiles the market on every game day |
 | 10 | `148f81a1`, `2fbc8d14` | Last season's roster row stands in for a player the season does not hold (decision 37): `Stats._roster_player_df` for the NBA, the WNBA and the NHL; the NHL update merges a pull into the season's roster, so a blocked pull cannot empty it |
 | 10 | `911fc9a6` | One loader for the board run and the ledger build (decision 38): `stats.load_live_leagues`; a league whose update raises sits the run out, and `prophecize` exits 1 after its snapshots |
-| 10 | `d7ba4766` | A stored correlation partner names its market as the board does and carries its league (decision 39): `correlation._corr_partners` |
+| 10 | `d7ba4766` | A stored correlation partner names its market as the board does and carries its league (decision 39): `correlation.corr_partners` |
 | 10 | `e71f748e` | The WNBA shot map's team code goes through the alias map (decision 40), so Portland's players stay in the player frame |
 | 10 | `03395751`, `59e79056` | A league's opening night is pinned (decision 41): `moneylines._is_opening_night` captures it only after more than 60 days without a game and idle records keep it; `Stats.update` adopts it only when more than 300 days after the start it holds |
 | 11 | `6b9e00c7`, `d55a49eb`, `e91f6d1a`, `9fce9cf1`, `25976d05`, `3f5f5382` | The cleanup pass (decision 42), nothing computed differently: `check_bet`, `beam_search_parlays`, `construct_entries` and `build_entries_from_scored` drop a parameter each never read; `odds_budget.feed_ts` goes for `datetime.fromisoformat`; "no season runs 300 days" is one constant, `stats.base.SEASON_MAX_DAYS`, where it was written seven times, and the test five league updates each made with it is one method, `Stats._full_clean_due` (`9ddfe5af`, `5d0cc5c5`); the unused parlay-history plot goes to `src/deprecated/`. One thing a reader of the box can see: the empty `logs/<date>/pickem-build.jsonl` no longer appears |
 | 12 | `4dc766e5` | A Sleeper home team with a remapped code reads its real opponent (decision 46): `books/sleeper.py` picks the opponent against the game's remapped codes |
-| 12 | `82d04c5b` | An MLB game keeps its schedule entry until it is over (decision 45): `helpers/text.mlb_game_is_over`, read by `stats/mlb._build_mlb_upcoming_games` and the probable-pitcher table |
+| 12 | `82d04c5b` | An MLB game keeps its schedule entry until it is over (decision 45): `helpers/text.mlb_game_is_over`, read by `stats/mlb.build_mlb_upcoming_games` and the probable-pitcher table |
 | 12 | `5982fc4e` | MLB's two comp tables are in the file list of `scripts/sync_to_prod.sh` (decision 43) |
 | 12 | `cf64d023`, `6a3602fb` | `Stats.get_depth` ranks the usage column alone (decision 44), so every NHL matrix build no longer raises on its first game day |
 | 13 | `6e13a11b`, `a63b9107`, `3bd8ff59`, `6a6df14e` | A later date's offer reads its own game's schedule (decision 50): `Stats.upcoming_game(team, date)` over the dated map; the date maps, the feature log and the parlay search's depth records take a player's earliest offer |
@@ -412,7 +411,7 @@ the I4 bullet); the `SPORTSTRADAMUS_ARCHIVE_DB` default-path expression now repe
 beside `helpers/archive.py`. `docs/ship_gate.md`'s devel → main row no longer describes a
 `profit_sim_kelly_yield ≥ 0` money rule: no code implemented it and the owner's rule forbids it.
 Three grading rules the cleanup pass's style review found, none reached today:
-`analysis._resolve_leg` grades a leg whose realized value is NaN as a hit (no NaN sits in the
+`analysis.resolve_leg` grades a leg whose realized value is NaN as a hit (no NaN sits in the
 78 served market columns of the training box's gamelogs); a `" vs. "` parlay leg is graded on
 the sum of its two players where its offer row is graded on their difference (no matchup offer
 is scraped); and, until 2026-10-17 (`train-live-gap-tools`), `underdog_pickem._parlay_shrinkage`
@@ -447,19 +446,22 @@ The labels, in plain words. **I4** is the trust layer: a second probability fitt
 model's (killed). **I5** makes the parlay builder and the ledger pay what Underdog really pays: the
 per-pick value of a leg, the payout table, the pair bonuses, the settlement. **I6** gives the models
 more information than the market has and makes training see what serving sees. **E** is the tail
-scorecard, the offline replay of the live recommendation rule. A suffix (I5a-1, I6e) names one change
+scorecard, the offline replay of the 5 %-edge rule. A suffix (I5a-1, I6e) names one change
 inside its group; §8 restates each open one as a plain question.
 
-- **I4 trust layer — KILLED with R1 (§5); nothing below is built.** The one piece that needs a new
-  home is the Kelly no-evidence case: `strategies/kelly.py::resolve_shrinkage` still returns
-  `clip(live_bss)` for any `live_n > 0` (full trust on 1–19 legs); R1's abstain rule (no recommendation,
+- **I4 trust layer — KILLED with R1 (§5); nothing below is built.** The one piece that needed a new
+  home was the Kelly no-evidence case: `strategies/kelly.py::resolve_shrinkage` returned
+  `clip(live_bss)` for any `live_n > 0` (full trust on 1–19 legs). It closed on 2026-11-26, when that
+  chain was archived (`src/deprecated/kelly_orphans.py`): pick'em and the ledger read the fitted
+  number, whose no-fit default is the app's fair price, zero edge
+  ([profit-engine.md](profit-engine.md) §5.1). R1's abstain rule (no recommendation,
   Kelly 0, below 2,000 legs and 5 dates per league) is the evidence-backed default. Original sketch,
   for the record (Tier A unlocked I4a–c, e, f; Tier B unlocked I4d; behind a selection knob, off by
   default): `prediction/trust.py` (≤ 250 lines: `trust_features`, `fit_trust`, `apply_trust`; artifact
   via `helpers/io`; NaN where no fit, never full trust); a `reflect` refit step after the realized
   ledger; `offer_records.finalize_records` sets `Trust Prob`, `Trust EV`, `Rec Rule` and a decision-time
   `Recommended` flag after clip/argmax/phantom gate; consumers one subagent each (`stories/menu.py`,
-  `correlation.py::_select_bet_offers`, `strategies/kelly.py`); a `policy_v2` ledger persona A/B'd
+  `correlation.py::select_bet_offers`, `strategies/kelly.py`); a `policy_v2` ledger persona A/B'd
   against `policy_v1`; Receipts shows model read and trust read side by side.
 - **I5 parlay pricer — built (decisions 8, 9; R2's ranked list, §5): a factual refresh, not a
   calibration fix.** I5a-1 `UNDERDOG_BOOST_BASELINE` = 1.83 (§3). I5a-2 `underdog_payouts.json` Power
@@ -483,17 +485,19 @@ inside its group; §8 restates each open one as a plain question.
   Higher, 0.794 (the file banned the pair). All four file values were off, so the other sub-1
   values and bans are unproven; the opposite-direction slot of the lifted ban and the nine other
   banned keys of that family stay as they were. **Struck:** I5b symmetric Σ, I5c
-  `underdog_tax.py`. `_MODEL_EV_FINAL_FLOOR` (2.0) and `_BOOKS_EV_FLOOR` (0.9) unchanged: no tested
-  value returns ≥ 1. I5's own acceptance = priced payout equals the quote on owner-captured slips
+  `underdog_tax.py`. The entry search's floors (2.0 on the claimed value, 0.9 on the books') were
+  left as they stood, since no tested value returned ≥ 1; the profit-engine lane has since replaced
+  them with a rank on the fitted number ([profit-engine.md](profit-engine.md) §5.3). I5's own acceptance = priced payout equals the quote on owner-captured slips
   (one Power, one Flex, one stacked same-game pair) and the ledger settles at it.
 - **I6 model information and train/serve alignment — R3's build order (§5), opened by decision 13.**
   The follow-on investigation (the stale 70 % boosters, the first-to-pass gate selection, the count
   cells' book leg, the disagreement band) is the `live-gap-2` lane ([live-gap-2.md](live-gap-2.md)).
-  None pulls or demotes a model. `pipeline.py` is over 5,000 lines: extract helpers, never grow it.
+  None pulls or demotes a model. `pipeline.py` is the `train_market` orchestrator: a new stage goes
+  in its stage module (`docs/ARCHITECTURE.md` §`training/`), never in the orchestrator.
   Retrains go through `meditate` and the existing gates unchanged.
   1. **I6e serve-time feature log + parity monitor — built** (no retrain, no served probability
      moves). `model_prob` upserts one row per scored player and game to
-     `data/runtime/feature_log/date=<game date>/` (`prediction/feature_log.py`: the frame fed to the
+     `data/runtime/feature_log/date=<game date>/` (`model/feature_log.py`: the frame fed to the
      model, the decision-time book leg, the model's outputs, the probable pitcher; 400 days kept; never
      `history.parquet` or a dashboard snapshot). `sportstradamus admin feature-parity` replays it by
      hand, not from cron: it checks each logged batch reproduces through the file carrying its
@@ -502,7 +506,7 @@ inside its group; §8 restates each open one as a plain question.
      (`--versions`) and lists the settled cells with no log rows. The first read (live-gap-2 E5, the
      games of 10-05 → 10-17 inside the 10-18 matrices) flagged 11 of 15 NFL and NHL cells; the
      classification is [live-gap-2](live-gap-2.md) §4.3. Its two builder mismatches are repaired in
-     `prediction/scoring.py`: serving zeroes ±inf as training does (which also clears the WNBA `Team
+     `model/serve.py`: serving zeroes ±inf as training does (which also clears the WNBA `Team
      BLK_RATIO` rows), and builds each offer's row as of its game date, one pass per date. What is
      left is timing (I6f); the data gap, production's zero NFL FTN/PFR columns, is fixed (live-gap-2 §8 ask 5).
   2. **I6g version-age test** (pre-registered; a cadence change only if it confirms). `meditate`
@@ -513,9 +517,13 @@ inside its group; §8 restates each open one as a plain question.
      on NBA and NHL from late October; secondary: within-market b_model and the paired same-leg
      difference between versions. Decision rule (fixed 2026-10-17, before the first read): the
      primary test is one-sided at α = 0.05 (fresh overstates less than aged), read only with at
-     least 5 fresh and 10 aged game days and 300 recommended legs per arm; NHL about 10-29 (the
-     10-18 retrain, on prod since 10-18 14:41 CDT, against the 10-15 prior copies), NBA about 11-05 (its first
-     version change since 08-29; opener 10-20). Confirmed → a 3–4-day retrain cadence lane. A
+     least 5 fresh and 10 aged game days and 300 recommended legs per arm. One version supplies at
+     most four fresh game days, so a read pools versions and waits for the floors, which stand as
+     fixed (dates amended 2026-10-27, before any read; the first ones, NHL 10-29 and NBA 11-05, could
+     not clear them): NHL pools its versions since 10-15 and reads on the first day both arms clear,
+     projected 11-03 to 11-05 after the next NHL send adds four fresh days; NBA has one version since
+     its 10-20 opener and reads once a second has served a game day and the aged arm holds 10 game
+     days. Confirmed → a 3–4-day retrain cadence lane. A
      null paired same-leg difference → KILL: the MLB pattern was calendar or regression to the
      mean. No cadence change before the read.
   3. **I6f as-of alignment of training's archive inputs.** The pre-game cutoff for game lines is
@@ -545,11 +553,21 @@ inside its group; §8 restates each open one as a plain question.
      the 96 hold their line; the other six are the 49ers' games (§7). On the live player and
      schedule frames for weeks 1 to 4 the old join gave a player row its own game day on 89 of
      1,410 rows and the new one on all 1,410, with no other column changed.
-     Still open: the other training reads that take the newest quote for a past date (the
+     Still open, two gaps from live-gap-2's parity read (E5): NHL comps look ahead. A training row
+     reads the season summary (`players.json`) as of the matrix build day, so a 10-05 row sees the
+     games played up to the build day, while serving reads the file as it stands that hour; this
+     explains 48–86 % of the train-serve gap in six NHL cells and flatters their offline gates. The
+     owner ranked it a high-priority fix on 2026-10-28: season summaries kept as of each date, so
+     training reads only what was known before each game (the Savant affinity below is the same
+     class for MLB; the NHL fix is built on `lg2w3-i6f`, live-gap-2 §5 item 3). NFL offers scored days ahead read game lines that keep moving until kickoff:
+     a touchdowns P served 3 or more days early sits .027 RMS from training's value for that game,
+     .011 on game day. That is how the problem is posed, not a bug; the lead-time brief (live-gap-2, 10-29) found
+     early picks win no less and killed a lead-time blend or temperature schedule
+     (model_improvement_track §3.4). Also open: the other training reads that take the newest quote for a past date (the
      MLB plate-appearance multiplier and starter-win leg, the NHL goalie legs, the Moneyline and
-     Totals book-weight fit); the book-leg cutoff aligned to decision time where ladder polls exist
-     (`TRAINING_LOOKBACK_HOURS`); archiving the daily Savant affinity CSVs, so MLB comps can be
-     rebuilt point-in-time for 2027.
+     Totals book-weight fit); archiving the daily Savant affinity CSVs, so MLB comps can be
+     rebuilt point-in-time for 2027. (The book-leg read now sits at each game's start minus 1 h:
+     owner 2026-11-20, live-gap-2 §5 item 7.)
   4. **Hygiene.** I6c — done (decision 14): `_brier_temperature_loss` is the Brier alone, with no
      penalty toward T = 1. T lives in each model file, so a cell changes at its next `meditate`.
      Refit on the 78 served cells, 73 pass the gates with the penalty and the same 73 without; the
@@ -566,8 +584,8 @@ inside its group; §8 restates each open one as a plain question.
      then three stored cells read a worse calibration error under the new label, all inside the
      gate's .075 (NFL `qb tds` .015 → .063, NFL targets .000 → .060, WNBA TOV .020 → .033), and
      `model_stats.parquet` mixes the two labels from the first `meditate` after the change until
-     every cell has retrained. `step` reaches SkewNormal `get_odds` in `_step_compute_test_probabilities` and
-     `_step_calibrate_temperature` since 2026-10-17 (`lever-t`, df0b8a7c); a SkewNormal cell's
+     every cell has retrained. `step` reaches SkewNormal `get_odds` in `step_compute_test_probabilities` and
+     `step_calibrate_temperature` since 2026-10-17 (`lever-t`, df0b8a7c); a SkewNormal cell's
      test-set `P` and temperature move at its next retrain. I6b is optional: align
      training's non-authentic fusion to serving, never the reverse.
   5. **I6d NFL at-market information** (research; no method is guaranteed). Order: after I6e's parity
@@ -625,7 +643,7 @@ inside its group; §8 restates each open one as a plain question.
      before it, and reads the close as of it. The read moved with the gate because 20:00 UTC is
      before kickoff on 77 % of the rows that carry one: on 200 evening predictions of one day
      the close as of kickoff differed from the 20:00 read on 78 %, by .009 on average. A ledger
-     leg is read at the same instant (`_ledger_settlement.join_clv`). Rows closed before the
+     leg is read at the same instant (`ledger_settlement.join_clv`). Rows closed before the
      change keep the close they have, so closing-line value and the Kelly trust figure built on
      it mix the two reads until the old rows age out of their windows.
   2. **A prop counts once.** `realized.settled_offers` keeps, for each prop and platform (`Date`,
@@ -637,11 +655,14 @@ inside its group; §8 restates each open one as a plain question.
      last-scored line pushes, an older line of that prop is counted (no push among the 510,933
      settled rows on the training box; nine of them sit on a whole-number line).
   3. **Parlay trust under the league's key.** `correlation._leg_shrinkage` and
-     `underdog_pickem._parlay_shrinkage` look a leg's trust up under the league's own market key,
-     as the ledger's legs have since `policy_v3`; `helpers.cell_market` states the rule once for
-     all three. NBA fantasy points on Underdog resolves its cell's figure (.163 on the training
-     box's files) where it resolved the no-evidence .01, which dropped every parlay holding such
-     a leg; NHL points and assists resolve their cells' 0.
+     `underdog_pickem._parlay_shrinkage` looked a leg's trust up under the league's own market key,
+     as the ledger's legs had since `policy_v3`; `helpers.cell_market` states the rule once. All
+     three lookups were archived on 2026-11-26, when the engine, pick'em and the ledger came to
+     read the fitted number ([profit-engine.md](profit-engine.md) §5.3); the ledger's legs still
+     file their stat under `cell_market`. What the repair changed while they ran: NBA fantasy
+     points on Underdog resolved its cell's figure (.163 on the training box's files) where it
+     had resolved the no-evidence .01, which dropped every parlay holding such a leg; NHL points
+     and assists resolved their cells' 0.
   4. **One dashboard restart per deploy.** `scripts/run_job.sh` notes the commit before its pull
      and compares against it. It compared the checkout's last move, so after a deploy that
      touched dashboard code or a config file every job restarted the dashboard until the next
@@ -673,7 +694,7 @@ eras.
   version-age effect is observational until I6g. The NFL team-feature cliff feared for 2026-10-11
   did not arrive: both boxes hold `team_data/NFL/2026` weeks 1–3, and the serve-time log shows the
   Team and Defense blocks filled on every row for the games of 10-11 and 10-12 (checked
-  2026-10-05). It rests on the weekly `fp-fetch` from here.
+  2026-10-05). It rests on the weekly `fp fetch` from here.
 - Phantom rows (unquoted, |Win Prob − Market Prob| > 0.15, dropped at `offer_records.py`) are not
   persisted, and R1 keeps it that way: keep the phantom gate, never write those rows into history.
 - `strategies/profit_sim._settle_day` recomputes Kelly from prob and payout and ignores the
@@ -681,13 +702,12 @@ eras.
   nightly precompute's ranking column now zeroes it, so such legs only reach the sim through the
   floor sampling weight). Owner call whether the sim should mirror the board's cap.
 - The orphans left in `analysis.py` after the retirement (`backfill_crps`, whose caller was
-  already archived, the CRPS helpers reachable only through it, and `reconstruct_prob`) are in
-  `src/deprecated/analysis_flat_odds.py` (decision 61). `analysis.py` is 581 lines; the natural
+  already archived, the CRPS helpers reachable only through it, and `reconstruct_prob`) went to
+  `src/deprecated/` (decision 61), deleted with it on 2026-12-01. `analysis.py` is 581 lines; the natural
   split is outcome resolution / profit-sim precompute / scoring rules.
-- Lab › Diagnostics' interval-coverage panel calls `compute_coverage` per row, uncached, twice
-  (overall, then per league): ~4 minutes per rerun on the default 90-day window (158k
-  predictions at ~0.7 ms each, measured 2026-10-04). Predates this lane; a vectorized or
-  cached pass is the fix.
+- Lab › Diagnostics' interval coverage is one vectorized pass (`analysis.interval_hits`),
+  cached on the page, since 2026-12-25: the old per-row `compute_coverage` took ~15 minutes
+  per rerun on the 90-day window. SkewNormal rows still read the gamma quantile, as before.
 - R1 side findings for this lane: Sleeper voids a batter who does not start or bat, and the ledger grades
   those legs (about 5.4% of MLB hitter legs; Underdog's rule unverified); 24 of the 92 legs the best trust
   spec picked at the 5% threshold fell on 2026-09-23 behind one stale pre-lineup sportsbook slot (quote age
@@ -703,10 +723,10 @@ eras.
   snapshot of every resolved leg, so its tiles do not follow the sidebar range or the page window (caption says so).
 - The low parlay all-hit rates are real, not a resolution defect: on 898,592 parlays resolved both by
   `parlay_hist` and by history outcomes, `Misses` agrees on 98.4 % and all-hit rates agree within 0.2 pp
-  in every platform × size cell (Sleeper 2-leg .115). Parlay Kelly (`Rec Bet`) sizes from the copula
-  probability, shrunk toward 1/payout by the smallest leg weight but not corrected for the joint
-  (`PARLAY_AUDIT.md` §2.6), while the selected set realizes 0.08 of priced: the parlay path's
-  live-money exposure until I6.
+  in every platform × size cell (Sleeper 2-leg .115). Parlay Kelly (`Rec Bet`) sized from the copula
+  probability, shrunk toward 1/payout by the smallest leg weight but not corrected for the joint,
+  while the selected set realized 0.08 of priced. `Rec Bet` has been 0 since the entry search came
+  to read the fitted number ([profit-engine.md](profit-engine.md) §5.3).
 - R2 open questions: NFL Σ rests on 7–11 games per team (pair-type pooled tetrachoric ρ with hierarchical
   shrinkage is a pre-registered parlay-dependence research item); Underdog's modifier m for MLB / WNBA /
   NHL / NBA pairs is unknown and assumed 1; Sleeper's bans are unverified; Flex calibration cannot be
@@ -775,8 +795,9 @@ eras.
   10 % (46 % of modeled player-market-days have no sportsbook line at decision time); the one served
   probability that moves is the book leg on about 1.5 % of mixed entries (median 0.02–0.05 before
   the model weight); no model feature reads the consensus line, so no retrain is forced. Left as
-  they are: `Stats._book_mean_shift`
-  (decision 24), `Archive.get_movement` and `get_line_history` (diagnostics on the mixed log), and
+  they are: `stats/combo_quote.py`'s `_book_mean_shift`
+  (decision 24), `Archive.get_movement` and `get_line_history` (diagnostics on the mixed log;
+  deleted 2026-12-10 with reflect's CLV log line, their last reader), and
   `Archive.get_ev` on an entry only a DFS platform posts.
 - The per-pick move to 1.83 (decision 8), replayed on post-fix legs: Underdog 1.00× recommended legs
   go from 1,082 at −6.2 % per pick to 1,657 at −1.8 % (hit .5365 against .5464 needed), counting
@@ -978,20 +999,21 @@ eras.
   build each updated every live league before scoring anything, with no guard: on 2026-10-10
   the NBA update raised on its missing seed file, and production's board runs of 19:50 and
   20:50 UTC and its 20:05 ledger run each ended in five seconds, until decision 26's fix was
-  pulled at 21:10. Both load through `stats.load_live_leagues` now (decision 38). A league
-  whose update raises is logged with its traceback and left out of the run, its lines still
-  archived, and the board run exits 1 once its snapshots are written. The league is not scored
+  pulled at 21:10. Both loaded through `stats.load_live_leagues` (decision 38); since
+  2026-12-10 the board run updates each league in its own stage and the ledger build updates
+  nothing, searching the board run's scored records instead. A league whose update raises is
+  logged with its traceback and left out of the run, its lines still archived, and the board
+  run exits 1 once its snapshots are written. The league is not scored
   on its cached gamelog, because the day's schedule is fetched only inside an update: without
   it every player reads as away and an MLB hitter faces no pitcher, on a board that would look
   like any other. The guard covers a league's constructor and first load too (decision 54).
-  What it does not reach: the ledger build, which logs a failed update and raises no alarm of
-  its own. No update has raised on production since, so the guard has run there only where
+  No update has raised on production since, so the guard has run there only where
   nothing fails.
 - An MLB row scored near first pitch, or for a game of a later date, was scored without the
   day's schedule until decisions 45 and 50, and history keeps that scoring for about nine rows
   in ten of the games measured. The schedule map
   (`upcoming_games`) is the only source of an upcoming row's `Home` flag, opposing starter and
-  posted batting order. `_build_mlb_upcoming_games` kept a game only while the feed called it
+  posted batting order. `build_mlb_upcoming_games` kept a game only while the feed called it
   `Pre-Game` or `Scheduled`; the feed moves a game to `Warmup` before first pitch (a delayed
   one to `Delayed Start: Rain`), and the board run of :50 is the last before a game listed on
   the hour. The map also stops at the server's today, so an offer for tomorrow has no entry.
@@ -1040,7 +1062,7 @@ eras.
   n` differ between a served row and the matrix row of the same player and date on 94 to 97 %
   of rows, by 0.7 to 0.8 standard deviations; they carry 2 to 5.6 % of |SHAP| in the hitter
   cells (decision 43).
-- A rain-shortened MLB game never reached the gamelog. `_mlb_final_game_ids` took a game
+- A rain-shortened MLB game never reached the gamelog. `mlb_final_game_ids` took a game
   whose state was exactly `Final`, and the feed ends a called game as `Completed Early` for
   good. The gamelog lacked 11 such games (4 in 2024, 5 in 2025, 2 in 2026) and two `Final`
   games of 2025-03-27 that parse today: each of their players lacked one game in the rolling
@@ -1102,16 +1124,17 @@ eras.
   0.4 %. Each division is guarded now (decision 60). Training and serving read the same
   values, so the fix moves the features only with the WNBA's repair, rebuild and retrain
   (decisions 68 and 72).
-- The parlay search's `Fun` score read no calibration on Underdog until decision 56. A game keeps its top
-  parlays under three sort keys, model EV, recommended stake and `Fun`
-  (`correlation._append_parlay_rows`), and `parlay._parlay_fun` scores an Over leg by its line
-  in units of the market's spread, read from `stat_std` and `stat_cv` under the leg's `Market`.
-  Inside the search that is still the platform's label ("Points"); both tables are keyed by
+- The parlay search's `Fun` score read no calibration on Underdog until decision 56. A game kept its
+  top parlays under three sort keys, model EV, recommended stake and `Fun`, and `Fun` scored an Over
+  leg by its line in units of the market's spread, read from `stat_std` and `stat_cv` under the leg's
+  `Market`. Inside the search that is the platform's label ("Points"); both tables are keyed by
   the league's own name (`PTS`), and the board's rename runs after the search. Of the label
   and league pairs that have a calibration, none of Underdog's 96 is a key and 13 of Sleeper's
-  65 are. The lookup then takes its default of 1 and the score is one plus the raw line: the
-  parlays `Fun` keeps are the ones whose Over legs carry the biggest numbers, a passing-yards
-  Over before any receptions Over, on every board.
+  65 are. The lookup then took its default of 1 and the score was one plus the raw line: the
+  parlays `Fun` kept were the ones whose Over legs carried the biggest numbers, a passing-yards
+  Over before any receptions Over, on every board. The profit-engine lane has since dropped `Fun`
+  and the three sort keys: a game keeps the entries the fitted number values most
+  ([profit-engine.md](profit-engine.md) §5.3).
 - A team with offers on two game dates got one game frame. `correlation._assemble_game_frame`
   takes every leg of a team whatever its date and names the frame by the team's most common
   opponent and date. Both games' legs are then scored with same-game correlations and can
@@ -1159,7 +1182,7 @@ eras.
   `SeriesWins`, `SeriesLosses`, `CanClinch`, `FacingElimination`, `Blowout`). Their matrices
   start on 2026-03-30 and the temporal split's training 70 % ends on 08-23 and 08-10, so no
   training row is a playoff game (the first is 09-29) and
-  `pipeline._prune_uninformative_features` drops each column as constant. Matrices that
+  `splits._prune_uninformative_features` drops each column as constant. Matrices that
   start in 2025 keep them (`hits`: two values of `Playoff` in training). Serving builds the
   columns each model lists, so nothing fails; the two cells price a playoff game as a
   regular-season one until a retrain's training split holds a postseason.
@@ -1171,11 +1194,11 @@ side-rule read, each with a tagged `REPORT.md`, in `~/backups/sportstradamus/202
 (`part1b/` boards, `part3/` side rule, `part4/` shape rule); the star lean it found is fixed by lever T
 ([nfl-ship15-recovery.md §11](nfl-ship15-recovery.md)).
 
-- Decisions the lane took (owner, 2026-10-17; commits `9a0ea6bb`, `ff7fc5e2`): the story floor
-  `menu._MENU_EDGE_FLOOR` is 0.03 (option B) while `realized.RECOMMENDED_EDGE_MIN` stays 0.05, so the
-  Receipts cohort and the paper ledger's even-pick bettor keep one rule (`test_realized_by_side.py` pins
-  the split; coupling them later is one constant plus a restored equality pin); an Over leads only a
-  shootout or a blowout (`lead.OVER_LEAD_SHAPES`). Cost read behind the floor (production history 09-16
+- Decisions the lane took (owner, 2026-10-17; commits `9a0ea6bb`, `ff7fc5e2`): the story floor was
+  set at 0.03 (option B) while `realized.RECOMMENDED_EDGE_MIN` stays 0.05, so the Receipts cohort and
+  the paper ledger's even-pick bettor keep one rule (the story menu has since lost its floor: it ranks
+  by the fitted number, [profit-engine.md](profit-engine.md) §5.3); an Over led only a
+  shootout or a blowout (rule removed 2026-12-26: either side leads). Cost read behind the floor (production history 09-16
   to 10-15, Kelly > 0, day-block CIs): the 0.03–0.05 band returned −8.7 % per pick [−13.0, −3.9] on
   1,545 legs against −9.0 % [−12.8, −5.5] for the ≥ 0.05 band on 4,648; no band makes money, so the
   floor is not a money lever either way.
@@ -1206,6 +1229,38 @@ side-rule read, each with a tagged `REPORT.md`, in `~/backups/sportstradamus/202
   games with no Over-led story on either platform (10 / 7 / 3), a platform lacking the Over-led story
   in a game given to Over (4 / 1 / 4 menus) and a Tonight card quoting an Under-led story in such a
   game (3 / 1 / 0).
+- The live gap on the recommendation set is selection on disagreement with a market line, not serving and not
+  a player population (2026-10-29, live-gap-2 lane `research/nba_matched_legs.*`,
+  [archive/researcher_market_centre_anchor.md](../archive/researcher_market_centre_anchor.md)): NBA serving parity
+  is exact (RMS .009 on 9,232 live legs matched to their matrix rows at Underdog's line), and the pickles that
+  served, scored offline on the same 1,433 NBA 1.83 legs, give claimed .666 / hit .504, identical to live. The
+  held-out tail is calibrated only where a row carries the pipeline's own line (`max(Avg10, 0.5)` priced at .5,
+  or an EV-derived line; none of the 4,876 unposted October NBA rows carries a sportsbook quote) and 13–15 pp
+  over-confident at sportsbook and pick'em lines on the same player-games. At a near-even sportsbook price the
+  model's disagreement carries no information in NBA (β −.11 [−.29, +.11]), little in NFL, real in NHL (+.67);
+  the gap grows with the disagreement while hit − book stays flat. The pooled offline gates therefore pass cells
+  that lose every posted pick. The first 10-29 reading of this record ("edge where the market is thin") is
+  withdrawn: its comparison group was the synthetic-line rows. Canonical: live-gap-2 §5 item 5.
+- Pick'em losses are the live gap on the recommendation tail (2026-10-29, live-gap-2 lane
+  `research/dfs_market_anchor_read.*`, `dfs_anchor_splits.*`, `offline_vs_live_tail.*`; plan Part 5): of 49,900
+  settled legs since 10-09 only 6,222 sit at the fixed 1.83 payout; the recommended ones hit .521 [.491, .554]
+  against .546 (−4.6 %; NBA .508, NFL .509, NHL .545). The same rule on the served cells' offline test sets is
+  calibrated in its tail (legs claimed .60–.65 hit .63 in every league, a .60 leg paying +10 % at 1.83); the live
+  legs in that bin hit .47 / .53 / .55 (NBA / NFL / NHL), and per cell the live 30-day book BSS runs NFL −.04
+  against +.01 offline, NBA −.02 against +.01, NHL +.01 against .00 — NHL, the league whose live reads match
+  offline, is the one at break-even. The sportsbook is not less sharp than Underdog: where the two lines
+  disagree (25 %) a pick on the book's side hits .511 against .467, a hint whose CI includes .50. What is noise is
+  the book's near-even price lean at a shared line (75 %): flat at every book count and quote age, a
+  decision-time P ≥ .55 closes at .51 (93 % toward .5); the model's live top bin inverts there too (.63 → .51
+  within 6 h of tip, .75 → .36). The consensus is calibrated on both sides across 43,000 priced legs; lead time
+  is not the cause (93 % scored within 6 h); priced alt lines sit at −10 % at every threshold (recommended
+  .483 against .536 break-even, the same over-confidence under a bigger cut). The selection shrink toward the
+  book failed because it shrank toward the price lean; the book's line is the usable anchor. What would change
+  it, once the lane's retrains have four settled weeks behind them: a per-cell live pick'em record gate, a λ_DFS
+  calibration (brief first), an edge over Underdog's line (DFS closing-line value at lock) — live-gap-2.md §8
+  ask 11. Entry correlation is not one of them: over 58,717 same-game pairs of settled 1.83 Underdog legs,
+  P(both) − p₁p₂ is .001 [−.021, .024] for teammates and −.003 for opponents; only same-player same-side pairs
+  lift (+.12), the mechanical overlap the per-pair modifier prices.
 
 ## 8. Owner asks (one each)
 
@@ -1219,8 +1274,9 @@ stays as the promotion bar; (b) open, option A, a no-lead Tonight card, whose
 headline is the game's shape and quotes no bet when no story row of the game has `lead_side == "Over"`
 (10 of 29 cards on 10-08, 7 of 31 on 10-15, 3 of 31 on 10-16; cost none in money; recipe: the
 headline branch of `dashboard/surfaces/tonight.py` with its own bank line). The lane's third ask, the
-star-lean lever, closed with lever T on 2026-10-18. Not asked because no change is proposed: the parlay floor
-(`_MODEL_EV_FINAL_FLOOR` = 2.0; no setting tested returns $1 per $1 while the legs are over-read).
+star-lean lever, closed with lever T on 2026-10-18. Not asked because no change was proposed: the parlay floor
+(2.0 on the claimed value; no setting tested returned $1 per $1 while the legs are over-read), which the
+profit-engine lane has since removed ([profit-engine.md](profit-engine.md) §5.3).
 
 The owner's own, no answer needed:
 

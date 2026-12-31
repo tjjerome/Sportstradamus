@@ -14,7 +14,7 @@ import pandas as pd
 
 from sportstradamus.stats import nfl_fp_weekly
 from sportstradamus.stats.nfl_fp_aggregation import PLAYER_GROUP_COL
-from sportstradamus.stats.nfl_fp_weekly_aggregate import _AGGREGATE_RECIPES, _apply_recipes
+from sportstradamus.stats.nfl_fp_weekly_aggregate import AGGREGATE_RECIPES, apply_recipes
 
 _TOOL_COLUMNS = Path(__file__).parent / "fixtures" / "fantasypoints_tool_columns.json"
 
@@ -58,7 +58,7 @@ _EXPANSION_OUTPUTS = frozenset(
 
 
 def _recipe(output_col):
-    (recipe,) = [r for r in _AGGREGATE_RECIPES if r.output_col == output_col]
+    (recipe,) = [r for r in AGGREGATE_RECIPES if r.output_col == output_col]
     return recipe
 
 
@@ -70,14 +70,14 @@ def test_rate_pools_counts_across_games_before_dividing():
             "pressured_attempts": [10, 20],
         }
     )
-    pooled = _apply_recipes(per_game, [_recipe("ps_pressured_ypa")])
+    pooled = apply_recipes(per_game, [_recipe("ps_pressured_ypa")])
     # 150 / 30, not mean(10.0, 2.5) = 6.25
     assert pooled.loc["qb1", "ps_pressured_ypa"] == 5.0
 
 
 def test_expansion_recipe_sources_are_in_the_tool_vocabulary():
     vocabulary = json.loads(_TOOL_COLUMNS.read_text())
-    recipes = [r for r in _AGGREGATE_RECIPES if r.output_col in _EXPANSION_OUTPUTS]
+    recipes = [r for r in AGGREGATE_RECIPES if r.output_col in _EXPANSION_OUTPUTS]
     assert {r.output_col for r in recipes} == _EXPANSION_OUTPUTS
     missing = {
         (r.output_col, arg)
@@ -90,7 +90,7 @@ def test_expansion_recipe_sources_are_in_the_tool_vocabulary():
 
 def test_recipe_with_absent_source_column_is_skipped():
     per_game = pd.DataFrame({PLAYER_GROUP_COL: ["rb1"], "attempts": [12]})
-    assert list(_apply_recipes(per_game, [_recipe("rush_ryoe_per_att")]).columns) == []
+    assert list(apply_recipes(per_game, [_recipe("rush_ryoe_per_att")]).columns) == []
 
 
 def test_passing_situation_is_a_registered_file_kind():

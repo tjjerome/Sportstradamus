@@ -1,4 +1,4 @@
-"""Shared portable-CDF validation for structural structural calibrators."""
+"""Shared portable-CDF validation for structural calibrators."""
 
 from __future__ import annotations
 

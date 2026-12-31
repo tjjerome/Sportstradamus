@@ -101,7 +101,8 @@ default `joint` byte-identical to pre-P2.B).
 [`HurdleZINB`](../src/sportstradamus/hurdle.py):
 
 - Calibrated binary classifier estimates `q = P(Y=0)`
-- NegBin LightGBMLSS on `Y>0` supplies count shape
+- NegBin LightGBMLSS on `Y>0` supplies count shape; it predicts every row, so
+  its mean is capped at the largest positive training count
 - Structural-inflation π derived via
   `π = clip((q − NB(0))/(1 − NB(0)), 0, 1)` (NOT the simpler
   `gate = 1 − p_nonzero` — corrected because downstream `fused_loc`
@@ -145,8 +146,8 @@ bit-identity. Determinism gate has parallel hurdle assertion.
 | # | Deliverable | Where |
 |---|---|---|
 | 0.1 | `compute_book_brier_skill_score` (book as reference, not chance) | [analysis.py](../src/sportstradamus/analysis.py) — 8 unit tests, hand-ref within 1e-6 |
-| 0.2 | `_compute_live_metrics` Step 6 in `nightly.py`; writes `data/runtime/live_metrics_per_market.parquet` (locked 10-col / 2-window schema) | [nightly.py](../src/sportstradamus/nightly.py) — 6 round-trip tests |
-| 0.3 | `scorecard --live-window N` + `_history_to_eval_frame` + per-league `_load_league_stats_lookup` | [training/scorecard.py](../src/sportstradamus/training/scorecard.py) — 8 new tests |
+| 0.2 | `compute_live_metrics` Step 6 in `nightly.py`; writes `data/runtime/live_metrics_per_market.parquet` (locked 10-col / 2-window schema) | [nightly.py](../src/sportstradamus/nightly.py) — 6 round-trip tests |
+| 0.3 | `scorecard --live-window N` + `history_to_eval_frame` + per-league `load_league_stats_lookup` | [training/scorecard_live.py](../src/sportstradamus/training/scorecard_live.py) — 8 new tests |
 | 0.4 | `check_graduation` CLI: joins Gate 1 × Gate 2, `_classify_lifecycle` → {not-shipped, in-test, graduated, demoted} | [scripts/check_graduation.py](../src/sportstradamus/scripts/check_graduation.py) — 11 tests, 7 parametrized |
 | 0.5 | `backfill_live_metrics` — walks history backwards, day-precision dedup | [scripts/backfill_live_metrics.py](../src/sportstradamus/scripts/backfill_live_metrics.py) — 5 tests |
 
@@ -159,18 +160,18 @@ lookups are now a parquet read.
 `hurdle_nb_ztnb`.**
 
 **B1.1 — ZTNB likelihood fix: hypothesis REFUTED.** Zero-truncated NB
-(`_ZeroTruncatedNB`) is correct in isolation (scipy-verified) but
+(`ZeroTruncatedNB`) is correct in isolation (scipy-verified) but
 **incompatible with the frozen derived-π hurdle decode.** On FG3M (a
 P2.B SHIP), the ZTNB count component implies `NB(0) ≈ 0.41` vs
 observed `q ≈ 0.31`, so on **65% of rows `NB(0) > q`** → π clips to 0
 → identity breaks (`test_zinb_hurdle_live_path` diff 0.136 vs 0.02
 tol). The fix would regress the 6 P2.B SHIP markets.
 
-`_ZeroTruncatedNB` kept as an unwired, test-covered block for the
+`ZeroTruncatedNB` kept as an unwired, test-covered block for the
 MZINB head (B3) if it's ever revived.
 
 **B1.2 — routing diagnostics:** read-only
-`scripts/zinb_routing_diagnostics.py` writes
+`scripts/zinb_routing_diagnostics.py` (deleted 2026-12-01; git history) wrote
 `data/zinb_routing/{LEAGUE}_diagnostics.parquet` for all 23 cells.
 
 **Marginal split** (NB the conditional pass in §7 overrides this):
@@ -295,7 +296,7 @@ player feature apply, but count-family reasoning does not.
 wholesale; A2 pivots to T3 tail head (deferred behind breadth).**
 
 **Stage A1 — ICC₁ table (36 cells).** Read-only
-`scripts/icc_diagnostics.py` (`python -m sportstradamus.scripts.icc_diagnostics`) writes
+`scripts/icc_diagnostics.py` (deleted 2026-12-01; git history) wrote
 `data/icc/{NBA,WNBA,NFL}_icc.parquet`.
 
 **Routing verdict:** 25 ambiguous, 10 eb_centering, 1 tail_extension.
@@ -341,7 +342,7 @@ primary build (deferred behind 75% breadth).
   (no-op default in [`stats/base.py`](../src/sportstradamus/stats/base.py),
   NFL override in [`stats/nfl.py`](../src/sportstradamus/stats/nfl.py)).
 - Cached parquets cleaned via
-  [`scripts/prune_nfl_matrix_positions.py`](../src/sportstradamus/scripts/prune_nfl_matrix_positions.py):
+  `scripts/prune_nfl_matrix_positions.py` (one-shot, deleted 2026-12-01):
   passing-yards 15000 → 2646 rows, mean 38.1 → 215.9.
 - New Stage A4 entry **T11**: per-position model-split bias experiment
   (originally deferred to Ship 90; now a live lever —
@@ -376,8 +377,8 @@ last-verified against `fbec3cc` (HEAD before Ship 75 rework):
 | [`src/sportstradamus/helpers/distributions.py`](../src/sportstradamus/helpers/distributions.py) | `set_model_start_values`; `fused_loc` (book blend) | 425–504 |
 | [`src/sportstradamus/skew_normal.py`](../src/sportstradamus/skew_normal.py) | custom SkewNormal (location-scale, supports negatives) | 30–199 |
 | [`src/sportstradamus/hurdle.py`](../src/sportstradamus/hurdle.py) | HurdleZINB (Stage 2 ZTNB lives here, unwired) | ~201 (NegBin loss) |
-| [`src/sportstradamus/training/scorecard.py`](../src/sportstradamus/training/scorecard.py) | P0 harness (promoted from `scripts/compression_eval.py` in `98e1b45`) — decile table, compression ratio, run log, diff verdict, gate scorecard, `supersede_verdict` | 84–149 (gate constants), 927 (`_gate4_iqr_spread`), 1110 (`gate_row`), 1295 (`apply_thresholds`), 1389 (`write_gate_scorecard`), 1641 (`supersede_verdict`), 1989 (`main`) |
-| [`src/sportstradamus/prediction/model_prob.py`](../src/sportstradamus/prediction/model_prob.py) | Live-path confound — shipped strategies must survive end-to-end | SkewNormal decode ~276, NegBin/ZINB decode 259–272, hurdle dispatch 205, `fused_loc` w≈0.9 blend, `temperature` ≈ 1.37 |
+| [`src/sportstradamus/training/scorecard.py`](../src/sportstradamus/training/scorecard.py) | P0 harness (promoted from `scripts/compression_eval.py` in `98e1b45`) — decile table, compression ratio, run log, diff verdict, gate scorecard, `supersede_verdict` | `main` here; gate constants and `apply_thresholds` in `gate_thresholds.py`, `gate4_iqr_spread` in `gate_shape.py`, `gate_row` and `write_gate_scorecard` in `gate_rows.py`, `supersede_verdict` in `supersede.py` |
+| [`src/sportstradamus/model/model_prob.py`](../src/sportstradamus/model/model_prob.py) | Live-path confound — shipped strategies must survive end-to-end | SkewNormal decode ~276, NegBin/ZINB decode 259–272, hurdle dispatch 205, `fused_loc` w≈0.9 blend, `temperature` ≈ 1.37 |
 | [`src/sportstradamus/training/ship_config.py`](../src/sportstradamus/training/ship_config.py) | per-cell `stat_meta.json` loader and validator + `resolve_cell_target_normalization` + `WITHHELD` | 71 (`WITHHELD`), 107 (`load_stat_meta`), 155 (`load_ship_config`), 213 (`resolve_cell_target_normalization`) |
 | [`src/sportstradamus/training/baselines.py`](../src/sportstradamus/training/baselines.py) | strategy registry | 243–268 (`_STRATEGIES`), 272 (`STRATEGY_SLUGS`), 278 (`ZINB_MODES`) |
 

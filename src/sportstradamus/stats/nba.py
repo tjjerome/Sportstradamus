@@ -3,6 +3,7 @@
 import importlib.resources as pkg_resources
 import json
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from pathlib import Path
 
 import nba_api.stats.endpoints as nba
@@ -12,22 +13,41 @@ from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
 from sportstradamus import data
+from sportstradamus.collectors import game_absences
+from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
 from sportstradamus.helpers import combo_props, remove_accents, stat_cv, stat_dist
-from sportstradamus.helpers.io import VOLUME_STATS, read_gamelog, write_gamelog
+from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.spiderLogger import logger
-from sportstradamus.stats import nba_client
+from sportstradamus.stats import availability, nba_client, nba_season_tables
 from sportstradamus.stats.base import (
     GAMELOG_RETENTION_DAYS,
-    ComboSpec,
+    PROFILE_SHORT_GAMES,
     Stats,
     archive,
     fetch_upcoming_games,
-    scale_team_volume_to_budget,
 )
+from sportstradamus.stats.combo_quote import ComboSpec
+from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
 from sportstradamus.stats.nba_client import NBAStatsError
+from sportstradamus.stats.volume import load_volume_model_params, scale_team_volume_to_budget
 
 # Days since last fetch beyond which play-in and playoff logs are re-pulled (off-season catch-up)
 _CATCHUP_THRESHOLD_DAYS: int = 150
+
+# Past this many seconds an update starts no new absence-list game (prophecize's board waits on
+# it; a game already started may still spend its retries): about 60 games at ~2 s a game, four
+# nights of slates. A longer backlog drains over the next runs.
+_ABSENCE_REFRESH_BUDGET_S: float = 120.0
+
+# Other feeds' codes for the gamelog's teams (ESPN's GS, UTAH, WSH, ...; the league's NOP).
+TEAM_ABBR_FIXUPS = {
+    "UTAH": "UTA",
+    "NOP": "NO",
+    "GS": "GSW",
+    "NY": "NYK",
+    "SA": "SAS",
+    "WSH": "WAS",
+}
 
 # Cleaning the Glass publishes a season's player export only after games are played,
 # so a new season starts on the newest earlier file until the real one is dropped in.
@@ -53,7 +73,7 @@ NBA_FANTASY_WEIGHTS = (("PTS", 1), ("REB", 1.2), ("AST", 1.5), ("BLK", 3), ("STL
 # 2025-26 archive: NBA `TOV` reaches a real book on 15.7% of its rows (325 against
 # PTS's 20712), `STL` on 18.2% and `BLK` on 40.9%. Under all-or-nothing admission
 # that denies the whole fantasy board, so they fall back to the player's trailing
-# rate (`Stats._assumed_component`) where no sportsbook priced them.
+# rate (`combo_quote._assumed_component`) where no sportsbook priced them.
 #
 # `_MAX_ASSUMED_COMPONENT_SHARE` still binds at one of these six per player, so a
 # row needs `TOV` quoted before a second may fall back. WNBA inherits this set and
@@ -63,8 +83,31 @@ NBA_FANTASY_WEIGHTS = (("PTS", 1), ("REB", 1.2), ("AST", 1.5), ("BLK", 3), ("STL
 # it a component-model-blend candidate rather than a book quote.
 NBA_ASSUMABLE_FANTASY_COMPONENTS = frozenset({"TOV", "BLK", "STL"})
 
+# Regulation minutes of an NBA game, the scale of every *_48 per-minute rate.
+_REGULATION_MINUTES: int = 48
 
-def _roster_seed_path(season: str) -> Path:
+# The recent-minutes mean's games: the feature study's batch (docs/gbdt_feature_study.md §10
+# item 9) names last-game and three-game minutes.
+_RECENT_MINUTES_GAMES: int = 3
+
+# The comp inputs the season-to-date bio and shot-location tables hold, read as of the eve of
+# a comp pool's date (StatsNBA._rosters_as_of). The play-type fields come from SynergyPlayTypes,
+# which takes no date range, and keep the stored season's values.
+_DATED_COMP_FIELDS = (
+    "USG_PCT",
+    "TS_PCT",
+    "ITP_PCT",
+    "ITP_PPP",
+    "MR_PCT",
+    "MR_PPP",
+    "C3_PCT",
+    "C3_PPP",
+    "B3_PCT",
+    "B3_PPP",
+)
+
+
+def roster_seed_path(season: str) -> Path:
     """The season's roster seed file, else the newest earlier season's."""
     wanted = _ROSTER_SEED_DIR / f"nba_players_{season}.csv"
     if wanted.is_file():
@@ -76,6 +119,8 @@ def _roster_seed_path(season: str) -> Path:
 
 class StatsNBA(Stats):
     """NBA player statistics: game log loading, feature engineering, and prediction."""
+
+    regulation_minutes = _REGULATION_MINUTES
 
     def __init__(self):
         super().__init__()
@@ -400,14 +445,44 @@ class StatsNBA(Stats):
         }
         self.usage_stat = "MIN"
         self.tiebreaker_stat = "USG_PCT short"
-        self._volume_model_cache = None
 
-    def load(self) -> None:
-        """Hydrate players, gamelog, and teamlog from the on-disk cache written by update()."""
-        nba_data = read_gamelog("nba")
-        self.players = nba_data["players"]
-        self.gamelog = nba_data["gamelog"]
-        self.teamlog = nba_data["teamlog"]
+    def _build_player_profile_stats(self, stat_types, date):
+        """Add minutes history and each per-minute rate pooled over the profile's two windows.
+
+        A pooled rate is a window's summed stat over its summed minutes, per regulation game
+        (``regulation_minutes``: ``AST_48`` in the NBA, ``AST_40`` in the WNBA): a short stint
+        weighs by its minutes and a game without minutes adds nothing, where the per-game mean
+        beside it counts that game as a zero rate. ``AST_48 opp adj`` first divides each game's
+        assists by the opponent's assists allowed per game over the league's, across the window
+        (``profile_market``'s ``Defense avg``).
+        """
+        playerstats = super()._build_player_profile_stats(stat_types, date)
+        player, opponent = self.log_strings["player"], self.log_strings["opponent"]
+        logs = self.short_gamelog
+        suffix = f"_{self.regulation_minutes}"
+        rates = {rate.removesuffix(suffix): rate for rate in stat_types if rate.endswith(suffix)}
+        allowed = logs.groupby([opponent, self.log_strings["game"]])["AST"].sum()
+        allowed = allowed.groupby(level=opponent).mean()
+        games = logs[[player, "MIN", *rates]].assign(
+            **{"AST opp adj": logs["AST"] / logs[opponent].map(allowed / allowed.mean())}
+        )
+        rates["AST opp adj"] = f"AST{suffix} opp adj"
+
+        def pooled(frame: pd.DataFrame) -> pd.DataFrame:
+            sums = frame.groupby(player).sum()
+            per_minute = sums[list(rates)].div(sums["MIN"], axis=0)
+            return (per_minute * self.regulation_minutes).rename(columns=rates)
+
+        by_player = games.groupby(player)
+        recent = by_player.tail(_RECENT_MINUTES_GAMES).groupby(player)["MIN"].mean()
+        return playerstats.join(
+            [
+                by_player["MIN"].last().rename("MIN last game"),
+                recent.rename(f"MIN last {_RECENT_MINUTES_GAMES}"),
+                pooled(games).add_suffix(" pooled"),
+                pooled(by_player.tail(PROFILE_SHORT_GAMES)).add_suffix(" pooled short"),
+            ]
+        )
 
     def build_comp_profile(self, playerList=None):
         """Build merged player profile DataFrame for comp computation.
@@ -459,15 +534,6 @@ class StatsNBA(Stats):
 
         return playerProfile, playerDict
 
-    def _comp_season_pair(self) -> tuple[str, str]:
-        """Return the ``(prior, current)`` ``self.players`` keys for comp assembly.
-
-        NBA keys are ``"YYYY-YY"`` strings; the WNBA subclass overrides this to
-        return integer-year keys.
-        """
-        prior = "-".join([str(int(n) - 1) for n in self.season.split("-")])
-        return prior, self.season
-
     def _current_season_key(self, target_game_date: date) -> str:
         """Return the ``self.players`` key for the season containing ``target_game_date``.
 
@@ -502,28 +568,116 @@ class StatsNBA(Stats):
         )
         return team, None
 
+    # Cached for the process: meditate and prophecize first read it after update() (and
+    # meditate's trim_gamelog), and the gamelog and this season's lists stay put from then on.
+    @cached_property
+    def _absence_inputs(self) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, int]]:
+        """Official absences, player weights, team games and ids by accent-free name, in order.
+
+        Team games are the gamelog's (team, date) pairs; an id's name is its latest row's.
+        """
+        team_games = pd.DataFrame(
+            {"team": self.gamelog["TEAM_ABBREVIATION"], "date": self._gamelog_dates()}
+        ).drop_duplicates()
+        latest = self.gamelog.drop_duplicates("PLAYER_ID", keep="last")
+        player_ids = dict(
+            zip(latest["PLAYER_NAME"].map(remove_accents), latest["PLAYER_ID"], strict=True)
+        )
+        return (
+            availability.official_absences("NBA", TEAM_ABBR_FIXUPS),
+            availability.player_weights(self.gamelog, availability.listed_games("NBA")),
+            team_games,
+            player_ids,
+        )
+
+    def _availability_context(self, stats, date, teams, opponents):
+        """NBA hook: the absence columns of :mod:`sportstradamus.stats.availability`.
+
+        Training reads the official lists; serving reads them for the earlier games and the
+        newest ESPN injury report for the game itself.
+        """
+        official, weights, team_games, player_ids = self._absence_inputs
+        game_day = pd.Timestamp(date).as_unit("ns")
+        if date < datetime.today().date():
+            absences = official
+        else:
+            # The report covers the game itself: a list already stored for it would count twice.
+            reported = availability.espn_absences("NBA", TEAM_ABBR_FIXUPS, player_ids)
+            absences = pd.concat(
+                [official.loc[official["date"] < game_day], reported.assign(date=game_day)],
+                ignore_index=True,
+            )
+        rows = pd.DataFrame(
+            {
+                "team": stats.index.map(teams),
+                "opponent": stats.index.map(opponents),
+                "date": game_day,
+                "player_id": stats.index.map(player_ids),
+            },
+            index=stats.index,
+        )
+        stats[list(availability.AVAILABILITY_COLUMNS)] = availability.availability_features(
+            rows, absences, weights, team_games
+        )
+
     def _player_seasons_through(self, target_game_date: date) -> dict:
         """Merge ``self.players`` seasons whose key is ``<=`` ``target_game_date``'s season.
 
         Returns a ``{team: {player_name: stats_dict}}`` mapping ready for
         :meth:`build_comp_profile`. Iterates oldest → newest so the current
-        season's roster wins on dict-update conflicts.
+        season's roster wins on dict-update conflicts; that season's rosters are
+        read as they stood the day before the date (:meth:`_rosters_as_of`).
         """
         cutoff = self._current_season_key(target_game_date)
         merged: dict = {}
         for season_key in sorted(self.players.keys()):
             if season_key > cutoff:
                 continue
-            for team, roster in self.players[season_key].items():
+            rosters = self.players[season_key]
+            if season_key == cutoff:
+                rosters = self._rosters_as_of(rosters, season_key, target_game_date)
+            for team, roster in rosters.items():
                 merged.setdefault(team, {}).update(roster)
         return merged
 
+    def _rosters_as_of(self, rosters: dict, season_key: str | int, target_game_date: date) -> dict:
+        """The running season's ``rosters`` as the league's tables stood on the date's eve.
+
+        The stored season holds the bio and shot-location tables of its last update, which
+        for a training row came after the row. Each player the tables list by the eve keeps
+        his stored entry with the fields :meth:`_dated_comp_fields` reads then; one they do
+        not list yet drops out, so his latest past season's entry stands. Serving reads
+        yesterday's tables, the ones the update stores, for every game date: a later date's
+        eve is not over yet. A failed read keeps the stored season.
+        """
+        day = min(target_game_date, datetime.today().date()) - timedelta(days=1)
+        try:
+            bios, shots = nba_season_tables.read(self.league, season_key, day)
+        except NBAStatsError:
+            logger.warning(
+                f"{self.league} comps for {target_game_date} pool the stored season tables"
+            )
+            return rosters
+        if bios.empty:
+            return {}
+        as_of = self._dated_comp_fields(bios, shots).to_dict("index")
+        return {
+            team: {name: entry | as_of[name] for name, entry in roster.items() if name in as_of}
+            for team, roster in rosters.items()
+        }
+
+    def _dated_comp_fields(self, bios: pd.DataFrame, shots: pd.DataFrame) -> pd.DataFrame:
+        """``_DATED_COMP_FIELDS`` from a day's bio and shot tables, by accent-free player name."""
+        tables = self._merge_season_tables(bios, shots, synergy={}).drop_duplicates("PLAYER_NAME")
+        return tables.set_index("PLAYER_NAME")[list(_DATED_COMP_FIELDS)]
+
     def _compute_comps(self, target_game_date: date | None = None) -> None:
-        """Build comps from loaded data at runtime (no JSON I/O).
+        """Build comps at runtime from the loaded data (no stored comps file).
 
         When ``target_game_date`` is provided, the player pool is bounded to
         seasons whose key (NBA "YYYY-YY") is ``<=`` the target date's season,
-        so a 2022 training row's comps no longer pool with 2024+ rookies.
+        so a 2022 training row's comps no longer pool with 2024+ rookies, and
+        the running season's bio and shot tables are read as of the date's eve.
         ``self.playerProfile`` is already date-bounded by
         :meth:`base_profile` upstream (it filters ``short_gamelog`` to the
         300-day window ending at ``date``), so this fix only needs to gate
@@ -556,7 +710,7 @@ class StatsNBA(Stats):
                 for p, v in playerDict.items()
                 if v["POS"] == position and p in playerProfile.index
             ]
-            if len(pos_players) < 7:
+            if len(pos_players) < COMP_POOL_MIN_PLAYERS:
                 continue
             positionProfile = playerProfile.loc[pos_players, pos_features]
             positionProfile = positionProfile.apply(
@@ -564,7 +718,7 @@ class StatsNBA(Stats):
             ).fillna(0)
             positionProfile = positionProfile.mul(np.sqrt(list(pos_weights.values())))
             knn = BallTree(positionProfile)
-            comps[position] = self._build_comps(knn, positionProfile, min_comps=5, max_comps=20)
+            comps[position] = build_comps(knn, positionProfile, min_comps=5, max_comps=20)
 
         self.comps = comps
 
@@ -578,7 +732,7 @@ class StatsNBA(Stats):
         latest_date = self._latest_gamelog_date()
         today = datetime.today().date()
 
-        player_df = pd.read_csv(_roster_seed_path(self.season))
+        player_df = pd.read_csv(roster_seed_path(self.season))
         player_df.Player = player_df.Player.apply(remove_accents)
         player_df.rename(
             columns={
@@ -590,7 +744,7 @@ class StatsNBA(Stats):
             inplace=True,
         )
 
-        playerBios, shotData, synergy = self._fetch_league_endpoints()
+        playerBios, shotData, synergy = self._fetch_league_endpoints(today - timedelta(days=1))
         self._build_player_profiles(player_df, playerBios, shotData, synergy)
 
         position_map = {
@@ -605,7 +759,7 @@ class StatsNBA(Stats):
             "Guard-Center": "W",
         }
         self.upcoming_games, self.upcoming_games_by_date = fetch_upcoming_games(
-            "00", self.season[:4], today
+            self.league, self.season, today
         )
 
         params = {
@@ -683,6 +837,25 @@ class StatsNBA(Stats):
             )
 
         write_gamelog("nba", self.gamelog, self.teamlog, self.players)
+        # After the write: the refresh finds the new games in the gamelog file.
+        self._refresh_absence_lists()
+
+    def _refresh_absence_lists(self) -> None:
+        """Extend this season's official absence lists, which serving's own-absence columns read.
+
+        It runs after the gamelog is written, so a refresh that fails, a changed payload included,
+        leaves the lists a run behind and must not cost NBA its board.
+        """
+        season = int(self.season[:4])
+        try:
+            game_absences.update_season(
+                "NBA",
+                season,
+                PLAYER_DATA_BASE / "NBA" / "injuries" / f"{season}.parquet",
+                budget_s=_ABSENCE_REFRESH_BUDGET_S,
+            )
+        except Exception:
+            logger.exception("NBA absence lists not refreshed this run")
 
     def _resolve_pos_from_history(self, player):
         """First valid POS for ``player`` scanning seasons newest-first, else None."""
@@ -726,11 +899,14 @@ class StatsNBA(Stats):
             latest = pd.to_datetime(self.gamelog[self.log_strings["date"]]).max().date()
         return max(latest, self.season_start)
 
-    def _fetch_league_endpoints(self):
+    def _fetch_league_endpoints(self, as_of: date):
         """Pull the season-level bio / shot-location / synergy endpoints.
 
-        Returns ``(playerBios, shotData, synergy)`` as DataFrames / a dict of
-        play-type DataFrames; on an API error every result is its empty shape.
+        Bios and shot locations count the season's games through ``as_of``
+        (:func:`nba_season_tables.read`); synergy takes no date range and reads
+        the season to date. Returns ``(playerBios, shotData, synergy)`` as
+        DataFrames / a dict of play-type DataFrames; on an API error every
+        result is empty.
         """
 
         def _synergy(play_type):
@@ -755,32 +931,18 @@ class StatsNBA(Stats):
         ]
         try:
             with tqdm(total=8, desc="NBA league endpoints", unit="endpoint", leave=False) as pbar:
-                pbar.set_postfix_str("PlayerBioStats")
-                playerBios = nba_client.fetch(
-                    nba.leaguedashplayerbiostats.LeagueDashPlayerBioStats, season=self.season
-                ).get_normalized_dict()["LeagueDashPlayerBioStats"]
-                pbar.update(1)
-                pbar.set_postfix_str("ShotLocations")
-                shotData = nba_client.fetch(
-                    nba.leaguedashplayershotlocations.LeagueDashPlayerShotLocations,
-                    season=self.season,
-                    season_type_all_star="Regular Season",
-                    distance_range="By Zone",
-                    per_mode_detailed="PerGame",
-                ).get_dict()["resultSets"]
-                pbar.update(1)
+                pbar.set_postfix_str("PlayerBioStats + ShotLocations")
+                playerBios, shotData = nba_season_tables.read(self.league, self.season, as_of)
+                pbar.update(2)
                 synergy_raw = {}
                 for name, play_type in synergy_types:
                     pbar.set_postfix_str(f"Synergy:{play_type}")
                     synergy_raw[name] = _synergy(play_type)
                     pbar.update(1)
         except NBAStatsError:
-            playerBios = []
-            shotData = {"rowSet": [], "headers": [{}, {"columnNames": []}]}
+            playerBios, shotData = pd.DataFrame(), pd.DataFrame()
             synergy_raw = {name: {"rowSet": [], "headers": []} for name, _ in synergy_types}
 
-        playerBios = pd.DataFrame(playerBios)
-        shotData = pd.DataFrame(shotData["rowSet"], columns=shotData["headers"][1]["columnNames"])
         synergy = {
             name: pd.DataFrame(raw["rowSet"], columns=raw["headers"])
             for name, raw in synergy_raw.items()
@@ -816,6 +978,14 @@ class StatsNBA(Stats):
         shotData.loc[shotData["FGA"].iloc[:, 7] < 0.5, "B3_PPP"] = 0
         return shotData.fillna(0)
 
+    @staticmethod
+    def _merge_season_tables(bios, shots, synergy):
+        """Bios beside each player's shot zones and play types, by accent-free name; blanks 0."""
+        shots = StatsNBA._enrich_shot_data(shots, synergy)
+        bios.PLAYER_NAME = bios.PLAYER_NAME.apply(remove_accents)
+        shots.PLAYER_NAME = shots.PLAYER_NAME.apply(remove_accents)
+        return bios.merge(shots, on="PLAYER_NAME", suffixes=(None, "_y"), how="outer").fillna(0)
+
     def _build_player_profiles(self, player_df, playerBios, shotData, synergy):
         """Merge bios + shot/synergy data into per-team player profiles on self.players."""
         if playerBios.empty:
@@ -826,12 +996,7 @@ class StatsNBA(Stats):
             self.players.setdefault(self.season, {})
             return
 
-        shotData = self._enrich_shot_data(shotData, synergy)
-        playerBios.PLAYER_NAME = playerBios.PLAYER_NAME.apply(remove_accents)
-        shotData.PLAYER_NAME = shotData.PLAYER_NAME.apply(remove_accents)
-        playerBios = playerBios.merge(
-            shotData, on="PLAYER_NAME", suffixes=(None, "_y"), how="outer"
-        ).fillna(0)
+        playerBios = self._merge_season_tables(playerBios, shotData, synergy)
         player_df = player_df.merge(
             playerBios, on=["PLAYER_NAME", "TEAM_ABBREVIATION"], suffixes=(None, "_x"), how="outer"
         )
@@ -861,16 +1026,7 @@ class StatsNBA(Stats):
             "AGE",
             "PLAYER_HEIGHT_INCHES",
             "PLAYER_BMI",
-            "USG_PCT",
-            "TS_PCT",
-            "ITP_PCT",
-            "ITP_PPP",
-            "MR_PCT",
-            "MR_PPP",
-            "C3_PCT",
-            "C3_PPP",
-            "B3_PCT",
-            "B3_PPP",
+            *_DATED_COMP_FIELDS,
             "POST_PCT",
             "POST_PPP",
             "HANDOFF_PCT",
@@ -951,11 +1107,12 @@ class StatsNBA(Stats):
         """Fold advanced + scoring team-log rows into the base rows in place."""
         for i, row in enumerate(teamlog):
             key = (row["TEAM_ID"], row["GAME_ID"])
+            merged = row
             if adv := adv_idx.get(key):
-                row = row | adv
+                merged = merged | adv
             if sco := sco_idx.get(key):
-                row = row | sco
-            teamlog[i] = row
+                merged = merged | sco
+            teamlog[i] = merged
 
     def _pair_team_rows(self, teamlog):
         """Pair consecutive team rows into opponent-annotated records."""
@@ -1036,15 +1193,15 @@ class StatsNBA(Stats):
         game["FTR"] = (game["FTM"] / game["FGA"]) if game["FGA"] > 0 else 0
         game["FG3_RATIO"] = (game["FG3A"] / game["FGA"]) if game["FGA"] > 0 else 0
         game["BLK_PCT"] = (game["BLK"] / game["BLKA"]) if game["BLKA"] > 0 else 0
-        game["FGA_48"] = game["FGA"] / game["MIN"] * 48
-        game["FG3A_48"] = game["FG3A"] / game["MIN"] * 48
-        game["REB_48"] = game["REB"] / game["MIN"] * 48
-        game["OREB_48"] = game["OREB"] / game["MIN"] * 48
-        game["DREB_48"] = game["DREB"] / game["MIN"] * 48
-        game["AST_48"] = game["AST"] / game["MIN"] * 48
-        game["TOV_48"] = game["TOV"] / game["MIN"] * 48
-        game["BLKA_48"] = game["BLKA"] / game["MIN"] * 48
-        game["STL_48"] = game["STL"] / game["MIN"] * 48
+        game["FGA_48"] = game["FGA"] / game["MIN"] * _REGULATION_MINUTES
+        game["FG3A_48"] = game["FG3A"] / game["MIN"] * _REGULATION_MINUTES
+        game["REB_48"] = game["REB"] / game["MIN"] * _REGULATION_MINUTES
+        game["OREB_48"] = game["OREB"] / game["MIN"] * _REGULATION_MINUTES
+        game["DREB_48"] = game["DREB"] / game["MIN"] * _REGULATION_MINUTES
+        game["AST_48"] = game["AST"] / game["MIN"] * _REGULATION_MINUTES
+        game["TOV_48"] = game["TOV"] / game["MIN"] * _REGULATION_MINUTES
+        game["BLKA_48"] = game["BLKA"] / game["MIN"] * _REGULATION_MINUTES
+        game["STL_48"] = game["STL"] / game["MIN"] * _REGULATION_MINUTES
 
     def _assemble_player_rows(self, nba_gamelog, adv_idx, usg_idx, position_map):
         """Build per-player gamelog rows, resolving POS and derived stats per game."""
@@ -1058,8 +1215,8 @@ class StatsNBA(Stats):
             included_games.add((game["PLAYER_ID"], game["GAME_ID"]))
             game["PLAYER_NAME"] = remove_accents(game["PLAYER_NAME"])
             team_abbr = game["TEAM_ABBREVIATION"]
-            adv_game = adv_idx.get((game["PLAYER_ID"], game["GAME_ID"]))
-            usg_game = usg_idx.get((game["PLAYER_ID"], game["GAME_ID"]))
+            adv_game = adv_idx.get((game["PLAYER_ID"], game["GAME_ID"]), {})
+            usg_game = usg_idx.get((game["PLAYER_ID"], game["GAME_ID"]), {})
 
             self.players[self.season].setdefault(team_abbr, {})
             existing_pos = (
@@ -1082,21 +1239,17 @@ class StatsNBA(Stats):
                     game["OPP"] = team
 
             self._compute_derived_player_stats(game)
-            if adv_game:
-                game.update(adv_game)
-            if usg_game:
-                game.update(usg_game)
+            # The Advanced and Usage rows carry the raw name; offers and the roster key by this one.
+            game.update({**adv_game, **usg_game, "PLAYER_NAME": game["PLAYER_NAME"]})
             nba_df.append(game)
         return nba_df
 
     def _canonicalize_team_abbrevs(self, df):
-        """Map alternate team codes (UTAH/NOP/GS/NY/SA) to their canonical forms."""
-        fixups = {"UTAH": "UTA", "NOP": "NO", "GS": "GSW", "NY": "NYK", "SA": "SAS"}
         team, opp = self.log_strings["team"], self.log_strings["opponent"]
-        df[team] = df[team].replace(fixups)
-        df[opp] = df[opp].replace(fixups)
+        df[team] = df[team].replace(TEAM_ABBR_FIXUPS)
+        df[opp] = df[opp].replace(TEAM_ABBR_FIXUPS)
 
-    def get_volume_stats(self, offers, date=datetime.today().date()):
+    def get_volume_stats(self, offers, date):
         """Predict minutes and normalize projections against the team-game minute budget.
 
         Scores each player in ``offers`` with the trained MIN model, then rescales
@@ -1105,8 +1258,8 @@ class StatsNBA(Stats):
         in place.
         """
         market = "MIN"
-        if not self.load_volume_model_params(offers, market, date):
-            return []
+        if not load_volume_model_params(self, offers, market, date):
+            return
 
         # Budget parameters derived from historical gamelogs (methodology in
         # scale_team_volume_to_budget docstring):
@@ -1154,7 +1307,6 @@ class StatsNBA(Stats):
         # pylint: enable=duplicate-code
 
         self.playerProfile.fillna(0, inplace=True)
-        return None
 
     def _fantasy_combo_spec(self, market, player):
         if market in ("fantasy points prizepicks", "fantasy points underdog"):
@@ -1164,7 +1316,7 @@ class StatsNBA(Stats):
             )
         return None
 
-    def check_combo_markets(self, market, player, date=datetime.today().date()):
+    def check_combo_markets(self, market, player, date):
         """Return an EV estimate for derived markets (combo, OREB/DREB split, fantasy) from archive."""
         player_games = self.short_gamelog.loc[
             self.short_gamelog[self.log_strings["player"]] == player
@@ -1188,15 +1340,7 @@ class StatsNBA(Stats):
         elif "fantasy" in market:
             ev = 0
             book_odds = False
-            fantasy_props = [
-                ("PTS", 1),
-                ("REB", 1.2),
-                ("AST", 1.5),
-                ("BLK", 3),
-                ("STL", 3),
-                ("TOV", -1),
-            ]
-            for submarket, weight in fantasy_props:
+            for submarket, weight in NBA_FANTASY_WEIGHTS:
                 v, subline, sub_cv, sub_dist = self._submarket_ev(submarket, date, player, dist, cv)
                 contribution, from_book = self._fantasy_default_contribution(
                     submarket, weight, v, subline, sub_cv, sub_dist, player_games

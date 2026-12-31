@@ -12,8 +12,11 @@ import pandas as pd
 from sportstradamus.helpers.training_quotes import (
     AUTHENTIC,
     AUTHENTICITY_VALUES,
+    DERIVED,
     PICKEM,
+    PRICED_AUTHENTICITY,
     PROVENANCE_COLUMNS,
+    SYNTHETIC,
     archive_ev_is_runaway,
 )
 from sportstradamus.stats.nhl_position_policy import allowed_nhl_position_codes
@@ -143,12 +146,12 @@ def audit_matrix(path: Path) -> dict[str, object]:
         authentic = authenticity.eq(AUTHENTIC)
         # TrainingQuote.archived: a pick'em row is a directly priced line like an authentic
         # one and owes the same invariants; only the authentic rows are book evidence.
-        direct = authenticity.isin((AUTHENTIC, PICKEM))
+        direct = authenticity.isin(PRICED_AUTHENTICITY)
         report["quote_counts"] = {
             "authentic": int(authentic.sum()),
-            "pickem": int((authenticity == "pickem").sum()),
-            "synthetic": int((authenticity == "synthetic").sum()),
-            "derived": int((authenticity == "derived").sum()),
+            "pickem": int((authenticity == PICKEM).sum()),
+            "synthetic": int((authenticity == SYNTHETIC).sum()),
+            "derived": int((authenticity == DERIVED).sum()),
             "bookless": int((frame["QuoteBookCount"] == 0).sum()),
             "archive_coverage": float(direct.mean()) if len(frame) else 0.0,
         }

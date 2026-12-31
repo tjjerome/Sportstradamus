@@ -1,6 +1,6 @@
 """Nested-CV fit body for the affine strategy.
 
-Moved verbatim from the affine calibrator: a five-fold Player-grouped outer CV
+A five-fold Player-grouped outer CV
 that fits the affine mean correction and per-position maps, then the line-only
 temperature and Brier-optimal book pool, scoring the honest out-of-fold arrays.
 Group codes are discovered from the position column and persisted as the
@@ -13,6 +13,7 @@ import numpy as np
 from sklearn.model_selection import GroupKFold
 
 from sportstradamus.helpers.distributions import apply_temperature
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.training.group_conditional_cdf._affine import (
     apply_affine,
     fit_affine_mean,
@@ -21,12 +22,10 @@ from sportstradamus.training.group_conditional_cdf._affine import (
     mapped_over,
     subset_predictive,
 )
-from sportstradamus.training.group_conditional_cdf._config import StrategyConfig
 from sportstradamus.training.group_conditional_cdf._contracts import (
+    AFFINE_SCHEMA_VERSION,
     MARGINAL_MEAN_FLOOR,
     PLAYER_CV_FOLDS,
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
     TEMPERATURE_BOUNDS,
     AffineCalibrationBlob,
     AffineCalibrationFit,
@@ -43,10 +42,10 @@ from sportstradamus.training.group_conditional_cdf.probability_pool import (
     validate_probability_pool_weights,
 )
 from sportstradamus.training.labels import over_label
+from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
 
 def fit_affine(
-    config: StrategyConfig,
     predictive,
     result,
     line,
@@ -186,8 +185,8 @@ def fit_affine(
         over_result[final_pool_rows],
     )
     blob: AffineCalibrationBlob = {
-        "kind": config.candidate_name,
-        "schema_version": config.schema_version,
+        "kind": AFFINE_STRATEGY,
+        "schema_version": AFFINE_SCHEMA_VERSION,
         "line_probability_only": True,
         "affine": {
             "kind": "affine_marginal_mean",

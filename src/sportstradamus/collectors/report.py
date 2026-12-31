@@ -59,7 +59,6 @@ class RunResult:
     error_message: str | None = None
     http_status: int | None = None
     response_preview: str | None = None
-    request_body: dict | list | None = None
 
 
 def write_run_report(

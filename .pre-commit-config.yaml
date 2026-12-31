@@ -1,20 +1,34 @@
 # Pre-commit hooks for Sportstradamus.
 # See docs/STYLE_GUIDE.md §19 for rationale.
 #
-# Setup: `poetry install && poetry run pre-commit install`
+# Setup: `poetry install && poetry run pre-commit install --hook-type pre-commit --hook-type pre-push`
 # Run on the whole tree: `poetry run pre-commit run --all-files`
+
+# The pre-commit-hooks manifest lists its own stages, so default_stages misses
+# them; the three that also claim pre-push are pinned below.
+default_stages: [pre-commit]
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0
     hooks:
       - id: end-of-file-fixer
+        stages: [pre-commit]
       - id: trailing-whitespace
+        stages: [pre-commit]
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+        stages: [pre-commit]
+
+  # Secret detection on the staged diff; CI scans the pushed commits. Known history-only
+  # findings are baselined in .gitleaksignore.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.8    # keep == pyproject ruff pin
@@ -22,17 +36,6 @@ repos:
       - id: ruff
         args: ["--fix"]
       - id: ruff-format
-
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.3.1
-    hooks:
-      - id: mypy
-        # Advisory only — see pyproject.toml [tool.mypy].
-        files: ^src/sportstradamus/
-        additional_dependencies: []
-        # Skip on commit so slow type checks don't block local iteration;
-        # CI runs the same check and surfaces warnings there.
-        stages: [manual]
 
   - repo: local
     hooks:
@@ -45,15 +48,21 @@ repos:
         entry: python scripts/check_defensive_except.py
         language: system
         types: [python]
-        exclude: '^src/deprecated/'
 
-      # Smoke test: confer/meditate/prophecize wired through fixtures + stubs.
-      # Forced into fake-API mode so the hook never hits the network. Live-API
-      # mode (`SPORTSTRADAMUS_INTEGRATION_REAL_APIS=1`) is opt-in for manual
-      # runs only.
-      - id: integration-smoke
-        name: integration smoke (no APIs)
-        entry: env -u SPORTSTRADAMUS_INTEGRATION_REAL_APIS poetry run pytest tests/integration/ -m integration -n0 -q
+      # STYLE_GUIDE §10 ratchet on the functions a commit touches; the same script is a
+      # Claude Code edit hook, so every agent and human hits one gate.
+      - id: complexity-gate
+        name: complexity ratchet (STYLE_GUIDE §10)
+        entry: python3 .claude/hooks/complexity-gate.py
+        language: system
+        types: [python]
+        files: ^src/sportstradamus/
+
+      # The push gate. Install with --hook-type pre-push (see the header).
+      - id: check-full
+        name: scripts/check.sh --full
+        entry: scripts/check.sh --full
         language: system
         pass_filenames: false
-        stages: [pre-commit]
+        always_run: true
+        stages: [pre-push]

@@ -31,9 +31,9 @@ _AUTH_PROMPT_SEPARATOR_WIDTH = 60
 def dispatch_capturing_errors(source, client, spec, *, log, **context):
     """Return ``(body, None)`` or ``(None, err_dict)`` for one spec.
 
-    ``context`` is the resolved run context (``season`` / ``week`` / ``mode``
-    / ``use_cache``, plus any source-specific switch) and is forwarded to
-    the source's dispatch verbatim.
+    ``context`` is the resolved run context (``season`` / ``week`` / ``mode``,
+    plus any source-specific switch) and is forwarded to the source's
+    dispatch verbatim.
 
     On 401/403 the credential is renewed once and the call retried — from
     the source's stored login where it has one (so cron recovers on its
@@ -57,8 +57,10 @@ def dispatch_capturing_errors(source, client, spec, *, log, **context):
             if attempt == _AUTH_MAX_ATTEMPTS:
                 return None, exc_to_err_dict(exc)
             _refresh_auth(source, client)
+        # One endpoint's failure, whatever it is, is recorded in the run report and must not
+        # stop the walk: the run still exits non-zero on it (runner.collect_results).
         except Exception as exc:
-            log.error("fetch failed", extra={"endpoint": spec.name, "error": str(exc)})
+            log.exception("fetch failed", extra={"endpoint": spec.name, "error": str(exc)})
             return None, exc_to_err_dict(exc)
     return None, {"error_class": "Unknown", "error_message": "retries exhausted"}
 
@@ -78,6 +80,8 @@ def _refresh_auth(source, client) -> None:
     if source.renew_auth is not None:
         try:
             client.refresh_credentials(cookie=source.renew_auth())
+        # Whatever the renewal raised, the pasted curl is still worth a try; the error is
+        # kept and re-raised below as the cause when that fails too.
         except Exception as exc:
             renewal_error = exc
             click.echo(f"Could not renew the session automatically: {exc}", err=True)
@@ -90,7 +94,7 @@ def _refresh_auth(source, client) -> None:
         f"the stored login was rejected — {renewal_error}"
         if renewal_error is not None
         else "the stored credential is expired and no replacement was supplied"
-    )
+    ) from renewal_error
 
 
 def _refresh_auth_interactively(source, client) -> bool:

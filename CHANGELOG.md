@@ -5,23 +5,45 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ## [Unreleased]
 
-### Security
-- Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;
-  dev virtualenv 21.14, filelock 4.2, tornado 6.6, Mako 1.4.3. streamlit 1.62 → 1.66.1, its
-  first release that allows Pillow 13.
+## [5.0.0] - 2026-12-28
 
-### Changed
-- A withheld cell's props that a sportsbook quotes serve the book consensus instead of leaving
-  the board (`prediction/scoring.py::match_offers`).
-- Gate 1's ship CI resamples game dates; the row bootstrap's interval decides when its upper
-  bound is higher.
-- `trim_matrix` reads the line, never the outcome: the `Result` band and the over/under
-  balancing that cut stars' big games from book-less cells are gone (lever T, branch `lever-t`).
-- Training's SkewNormal push probabilities use the cell's `step`, as serving does.
+A cleanup release: nine review passes over the whole codebase and new permanent gates. Major
+because imports move (the five largest modules are split, with no re-export bridges), three
+`Stats` methods now require `date`, and several failures that passed quietly now raise.
+Model outputs are unchanged: the training, scorecard, sweep and stats parity harnesses
+reproduce the pre-release results.
 
 ### Added
-- `odds-backfill` cron job: buys odds history with the credit cycle's leftover, newest
-  date first. `odds_budget.backfill_allowance` grants it on the cycle's last day only
+- `scripts/check.sh --full` gates on mypy (every module outside the ratchet list in `pyproject.toml`), vulture dead code and ruff's security rules; CI adds gitleaks, pip-audit and a pinned skip list (`tests/ci_skips.txt`).
+- A `DeprecationWarning` or `FutureWarning` raised from our own modules fails the test that reaches it.
+- `[tool.mutmut]` and CONTRIBUTING "Mutation runs": the payout and entry-pricing arithmetic, 964 of 1,050 mutants killed.
+- Two guard tests: the package imports only modules the main dependency group declares, and no module reaches another module's underscore name.
+- `/deep-clean`: the owner's code and UI checklists as a whole-repo sweep to run before a major version (`.claude/skills/deep-clean/`); `/tidy` stays the pass over one diff.
+- Closed-form tests for flex contributions, void repricing and Combo quotes, and each distribution family's price against scipy.
+- Constellation stars sit on their drawing: a busy game's extra stars trace its lines, and 80 templates' line-work was redrawn to follow the art.
+- Entries holding a game line carry an EV at the app's posted prices, in the search and on the slip, so one can be a game's best entry.
+- The slip shelf's Float slips toggle floats a locked slip's summary over the Underdog or Sleeper app in a picture-in-picture window.
+- `meditate --sync` pulls from prod, trains and pushes; in a terminal `meditate` draws a live view of the run with an ETA.
+- NHL first-period and MLB first-inning and first-five game lines settle from play-by-play.
+- Full-game forecasts, simulated early lines, and quote-based game-line and Combo pricing for Underdog and Sleeper.
+- Underdog game-price captures include alternate spreads and totals with their observation times.
+- Nightly game replay grades each pillar with shared Brier and pooled weekly top-decile returns by market.
+- Team, matchup and game lines are four-point diamond stars on the constellation; the Board's phone cards and the offer-detail header show the player's headshot.
+- The Games forecast reads as a scoreboard with a win-chance bar and the Games hero no longer overlaps its glyph on a phone.
+- The nightly replay keeps each new game's simulated read of every posted pair of two players.
+- Stories read the game simulation: the case and the dek say which way the game must go, in at most 25 and 20 words with no figure, and the dashboard shows the chances beside them.
+- Each game script on the Games page loads its preset into the constellation again and its menu shows only the headline.
+- The game simulation, pillar 3 (`simulation/`): the NFL's games played 10,000 times give
+  each player offer `Sim Prob` and `Sim Mean`, weighed by the EV fit; `simulate` reports a
+  game, a slate and the validation under the league's art (the NFL's field goal).
+- Lab Diagnostics' Pillars section: each pillar graded nightly against the app's price
+  (`blend/pillar_scores.py`).
+- `ship priced` prints `deff_player`, the player design effect, beside each interval.
+- MLB pitch counts per player-game from Savant's game feed (`stats/mlb_pitch.py`), and inputs
+  built on them (`stats/mlb_profile.py`): pitch-level rates, leash, lineup spot, platoon
+  splits and the opposing lineup's rates against the pitcher's hand.
+- Odds backfill, a `reflect` stage: buys odds history with the credit cycle's leftover,
+  newest date first. `odds_budget.backfill_allowance` grants it on the cycle's last day only
   (balance above the governor's reserve and a day of broad runs);
   `backfill_historical_odds` gains `--surplus-only` / `--newest-first`.
 - `backfill_historical_odds` `--key-name` / `--dates-from` / `--props-only`: fund the paid
@@ -38,37 +60,52 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Dashboard slips price the apps' pair rules (`current_pair_modifiers.parquet`): a
   refused pair prices $0, blocks Lock it in! and crosses its stars.
 
-### Fixed
-- NFL team-weeks parsed before nflverse published their FTN charting or weekly PFR rows
-  re-parse once it does (production held zeros in those columns for every 2026 week); PFR's
-  `LA` reads as the Rams' `LAR`.
-- The withheld prune keeps volume-denominator pickles (`VOLUME_STATS`: NFL targets /
-  attempts / carries, NBA and WNBA MIN, MLB pitches thrown, NHL timeOnIce / shotsAgainst);
-  a withheld denominator still serves nothing but the league's other cells keep their
-  volume projections.
-- `inject_backfilled_odds` no longer dies on NFL (`KeyError: 'position'`): the fantasy combo
-  hook answers before reading the profile, and the repair runs `get_depth` per gameday
-  only for the two depth-quoted fantasy cells.
-- LightGBMLSS start values: a row whose player has no dispersion history (`STDYr` 0, one game
-  in the window) seeds its scale head at the batch's median dispersion instead of the `1e-6`
-  clip floor, whose gradient blew the scale head up for every row sharing its leaves (the
-  deterministic WNBA PA fit drifted from scale 6.5 to 62 over 30 rounds on 25 such rows).
-- Training matrices no longer erode on every `meditate`: `trim_matrix` applies the line
-  clip only to the rows appended since the last trim
-  (`new_rows` from `_step_load_matrix`), so a cache with no new games re-trims to itself
-  (NFL fantasy prizepicks had lost 859 rows a pass, receptions 273). The floor-bounded
-  balancing is unchanged.
-- NFL play-by-play stats resolve every skill player's id, not only the roster's: players who
-  had left the league carried all-zero pbp columns (and zero `passing first downs` /
-  `sacks taken` targets) on every past game once the depth-chart fix admitted them.
-- Past-gameday depth charts are keyed on the gamelog, not the build-day roster: unrostered
-  players no longer vanish from training history (an NFL cold rebuild's population depended
-  on its run date). NFL serve-time `Player depth` is a within-team rank again (team codes
-  were mapped to NaN; the Patriots' `NEP` roster code is mapped to `NE` so the team rescale
-  no longer raises on it), and the NFL fantasy spec reads the profile position.
-- Model Lab Modifiers page no longer crashes on a banned pair; it solves the app's quote.
-
 ### Changed
+- The five largest modules are split along their seams, outputs bit-identical on a parity harness: `training/pipeline.py` (5,251 → 807 lines, 17 stage modules), `training/scorecard.py` (3,185 → 643, gates in `training/gate_*.py`), `stats/base.py` (2,975 → 2,029), `training/model_strategy/sweep.py` (2,566 → 714, `sweep_*.py`), `stats/nfl.py` (2,083 → 1,252). No re-export bridges: a moved name is imported from its new module (`docs/ARCHITECTURE.md` §Package Map).
+- The gate functions, ship-gate thresholds and bootstrap helpers other modules import are public names (`gate6_legs`, `SHIP_GATES`, `bootstrap_mean_ci`).
+- Every name another module or a test imports is public: 277 lost their underscore, and so did eight modules (`strategies/ledger_{bankroll,selection,settlement,store}.py`, `training/group_conditional_cdf/pipeline_steps_*.py`). `training.hyperparams._BoundedResponseFn` keeps its name because saved models store it.
+- Tests drive public functions, pipeline stages and commands instead of private helpers.
+- CLI spellings: `ship graduation --model-stats` / `--live-metrics` (was `--model-stats-path` / `--live-metrics-path`), and `--out` (was `--output`) on `admin backfill-history-eras` and `admin backfill-live-metrics`. `reflect --league` takes one of the five leagues.
+- `Stats.get_stats`, `get_volume_stats` and `check_combo_markets` require `date`; `base_profile`, `profile_market` and `get_depth` read today when called, not when stats was imported.
+- Failures that passed quietly now raise: a malformed meta file, a collector source answering 1xx or 3xx, an unknown FantasyPoints file kind, a two-part frame without its row contract.
+- Time zones come from `zoneinfo`; the owner's zone is `helpers.config.OWNER_ZONE` and the game day's zone `simulation.inputs.GAME_DAY_ZONE`.
+- Ruff enforces 32 rules it ignored; the ignore list holds standing decisions only, each with its reason.
+- `lightgbm`, `optuna`, `matplotlib` and `altair` are main dependencies, since `src/` imports them; pandas' floor is 2.2.
+- Story headlines are composed from an entry's legs in each league's own stat words, teams read by nickname, and story text is plainer; a sample of stories is logged with its legs.
+- A story's most prominent player leads it on either side: the rule that an Over leads only a shootout or a blowout is gone.
+- Two players' correlation mixes the pair table with the game's simulation, by weights refit nightly on how each has done.
+- Game scripts are families of tightly correlated entries, game lines included, and load only entries worth 0.95 a unit or more.
+- The constellation gives each game-line question one star, its highest-EV side, draws strong correlations bolder, and previews on hover only the ties that help.
+- The constellation draws a line for a correlation of 0.1 or more (was 0.05) and seats its stars so the strongest lines follow the drawing.
+- A game's entry pool holds up to 4 legs a player, 24 a team and 40 a game (was 2, 12 and 24).
+- Entries show EV alone; Model EV stays on leg details and on slips saved before EV existed.
+- Story anchors, the edge line, Lab Correlations and the entry record read the fitted win chance.
+- `meditate`'s hyperparameter trials run about 13 % faster: torch shares LightGBM's 8-thread cap.
+- `vigil` no longer buys the books' alternate game-line ladders at the close, to save credits.
+- The dashboard drops its explanatory notes and hints on Games, Tonight, the Board, the slip, offer details and Receipts; empty states say only what is missing.
+- `prophecize` about half as long, same board: team lines read once a run, the offer
+  details, theses and stories built off one index a board, cached name and price inversions,
+  Underdog's scrape beside Sleeper's scoring.
+- Cron runs one job per cadence, each as named stages (`helpers/stages.py`): `prophecize`
+  hourly (20 min limit), `confer` (10 min), `reflect` nightly (3 h), `meditate` weekly by
+  hand (8 h); `close-lines` is `vigil`. A failed stage is named in the job's alert and the
+  stages after it still run. The ledger commits inside `confer` off the board run's scored
+  offers; the odds backfill, Fantasy Points, Cleaning the Glass, gate-status and headshot
+  jobs are `reflect` stages; `export-line-movement` is gone.
+- The Board's Projection is `Fit Mean`, the mean of the fit's distribution: the pillars'
+  distributions pooled by their earned weights and pinned to Win % (`blend/fit_curve.py`);
+  the detail's Model tab draws that curve.
+- `ship sweep` / `--confirm` pick a priced cell's recipe on priced rows (rule PR-1,
+  `model_strategy/priced_select.py`); `--min-model-weight` and its blend-weight floor are gone.
+- `admin backfill-nhl-gamelog` is now `admin backfill-gamelog --league NHL`; `--league MLB`
+  fills the MLB pitch columns a season at a time, resuming where a stopped run stopped.
+- A withheld cell's props that a sportsbook quotes serve the book consensus instead of leaving
+  the board (`prediction/scoring.py::match_offers`).
+- Gate 1's ship CI resamples game dates; the row bootstrap's interval decides when its upper
+  bound is higher.
+- `trim_matrix` reads the line, never the outcome: the `Result` band and the over/under
+  balancing that cut stars' big games from book-less cells are gone (lever T, branch `lever-t`).
+- Training's SkewNormal push probabilities use the cell's `step`, as serving does.
 - Gate 1 and the blend-weight fit count sportsbook quotes only: a cohort priced only by
   DFS platforms is the new `pickem` provenance class (a real line, trim-protected, not
   book evidence), so a DFS-only cell is book-less and ships on gates 2–6 at weight 1.0.
@@ -99,6 +136,95 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   multi-million-row file (43% of a warm prophecize run, line-profiled). The old
   single-file store self-migrates on the first run; parlays now share the
   history parquet's 365-day retention.
+
+### Removed
+- Dependencies nothing imported: `pytz`, `line-profiler` (and its decorators on nine production functions), `h5py`, `scrapeops-python-requests`, `protobuf`, `sphinx-pdj-theme`, `sphinx-pyproject`.
+- Dead code in every package, with the tests that covered only it: `scripts/model_calibration/test_model_weight.py`, `fit_distro`, the group-CDF `StrategyConfig` dispatcher, the `Stats.parse_game` hook, `collector_snapshots.load_asof`, unread stats attributes and training arguments.
+- Two job logs tracked by accident (`logs/2026-05-07/`).
+- CLI options that did nothing: `fetch fp run|backfill --no-cache` (and the request body behind it) and `fetch fp import-curl --response-format`.
+
+### Fixed
+- A click on a row of the desktop Board opens its offer and offers it to the slip again; it had done neither since Dec 24, when the Starts countdown joined the grid. A second click on a closed offer's row opens it again.
+- Receipts grades a settled game line on its own result and pays it at its posted price, in every table and in the strategy backtest: over the default dates the recommended legs read -8.4% (was -7.0%) and all posted sides -10.3% (was -1.5%).
+- A Tonight card opens its game in the running session, so the slip, the bankroll and the phone layout survive the click; with a slip held, the card and the Games picker open the game they name.
+- The slip saves once on a double-clicked lock, takes a leg once, and asks for a second press before a locked slip is deleted; locking, clearing, deleting and a repeated leg each say so.
+- The phone dock shows the page's own change at once, stays on a page that stops early, and shares one bankroll with the sidebar; a Combo quote reprices its bar.
+- A partial slip with no recorded payout reads a dash, not $0; a reopened slip or loaded script says how many legs it lost.
+- Every one-choice switch keeps a choice lit, and the Lab's cell filter and an offer's opponent filter survive a page change or a rerun.
+- Pages with nothing to show say what is missing, and a machine with no data tree names the missing file and the commands that write it.
+- Lab: the Modifiers rows and armed save belong to their slip, its picker lists every locked slip and saving a pair says when it fills in the unquoted direction; each ship gate states its own pass mark; Correlations loses a cell filter and a note that did nothing.
+- Keyboard and screen reader: the star map, line slider, alt-line rungs and float buttons work from the keyboard with a visible focus, headings, marks and icons carry names, reduced motion is honoured, and icon buttons have a 26-pixel target.
+- `sportstradamus dashboard` exits with Streamlit's status.
+- A bad command-line argument is a usage error that says what to pass, not a traceback: `reflect --league`, `bet kelly --bankroll`, `bet pickem --date`, `fetch fp import-curl`, `admin merge-archives`, `ship config --meta` and `fetch … verify --catalog`; `bet pickem` with no pool or board names the missing file.
+- `ship config --prune --dry-run` lists what the real run would prune; it read the file the dry run had not written.
+- The story build takes no median of a team with no total, so prophecize logs no `Mean of empty slice` warning.
+- `simulate game AWAY@HOME` with no `--date` reads today in the game day's zone, not off the box's clock.
+- A one-league `model_stats` send stops when a new bool or int column cannot be left empty on the other leagues' rows.
+- One Underdog alternate-line block page costs that market's rungs, not the whole board.
+- A collector source answering 1xx or 3xx raises at once instead of sleeping through its backoff into a `TypeError`.
+- A malformed snapshot or resolve meta file fails instead of reading as a job that has not run; the resolve summary and the modifier configs are written whole.
+- The live-window scorecard reads each league's own player column: NBA and WNBA scored no rows.
+- The confirm walk treats a blank Gate 4 as no retry instead of raising.
+- The meditate supervisor closes its log handles when a child fails to start; the odds backfill closes its archive connection when a query fails.
+- A board with no fitted chance is unpriced at every size with a float EV column, where pandas 3 would raise.
+- The odds fetch reads the clock when called, not when the module was imported, and takes today from the owner's zone: a box on another zone read an evening's live run as a historical one and fetched nothing.
+- The entry search and two training functions no longer switch off warnings for the whole process.
+- An NFL offer past its team's next game reads its own game's side, weekday and playoff flag; MLB reads its own playoff flag and series round.
+- A slip, a story's lead, the Games page and the Modifiers lab read a game by league, date and matchup, so two leagues sharing a game label, or a matchup on two dates, no longer read each other's correlations, refused pairs or stories; the Games picker names the league.
+- Game lines price at what each app posts (Underdog's displayed payout, Sleeper's ask plus fee), so they reach the board and history; hand-entered game quotes are removed.
+- A game line no fit row covers prices at its app's fair price and reaches the board and the history, so the first lines of a kind can earn the fit that validates them; prophecize logs a level whose scored lines all miss the board.
+- Simulation total alignment damps oscillations around the sportsbook line.
+- NBA simulation follows the opening tip for regulation quarter starts and rebounds only the last free throw of a trip.
+- NFL simulation resolves terminal tries, kickoffs and postseason overtime possessions under the game clock.
+- Sleeper GETs read for 120 s and try 3 times (`books/sleeper.py`): the games feed's origin took
+  4-113 s on a CDN miss, so the one 60 s read failed `prophecize` and `ledger-commit`.
+- `HurdleZINB` caps its count stage's mean at the largest positive training count: fit on the
+  positive rows only, it read ~480 goals for some NHL low scorers (MLB home runs test MSE +698 %).
+  P(Y = 0) is unchanged; pickles fit before the cap predict as before.
+- Atomic writes (`helpers/io._atomic_tmp`, now also the keys, odds-ledger and `stat_meta` writers)
+  each stage to their own temp file, removed on failure; a shared `<path>.tmp` let parallel MLB
+  re-quotes corrupt `game_starts.parquet`.
+- MLB cells drop rows that cannot settle: a hitter with no plate appearance (1.4 % of hits)
+  or a pitcher who faced no batter (walks allowed held 131 hitters).
+- MLB profiles stop seeding the team, age, position z, defense position and defense comps
+  columns, which read 0 on every row.
+- NFL team-weeks parsed before nflverse published their FTN charting or weekly PFR rows
+  re-parse once it does (production held zeros in those columns for every 2026 week); PFR's
+  `LA` reads as the Rams' `LAR`.
+- The withheld prune keeps volume-denominator pickles (`VOLUME_STATS`: NFL targets /
+  attempts / carries, NBA and WNBA MIN, MLB pitches thrown, NHL timeOnIce / shotsAgainst);
+  a withheld denominator still serves nothing but the league's other cells keep their
+  volume projections.
+- `inject_backfilled_odds` no longer dies on NFL (`KeyError: 'position'`): the fantasy combo
+  hook answers before reading the profile, and the repair runs `get_depth` per gameday
+  only for the two depth-quoted fantasy cells.
+- LightGBMLSS start values: a row whose player has no dispersion history (`STDYr` 0, one game
+  in the window) seeds its scale head at the batch's median dispersion instead of the `1e-6`
+  clip floor, whose gradient blew the scale head up for every row sharing its leaves (the
+  deterministic WNBA PA fit drifted from scale 6.5 to 62 over 30 rounds on 25 such rows).
+- Training matrices no longer erode on every `meditate`: `trim_matrix` applies the line
+  clip only to the rows appended since the last trim
+  (`new_rows` from `_step_load_matrix`), so a cache with no new games re-trims to itself
+  (NFL fantasy prizepicks had lost 859 rows a pass, receptions 273). The floor-bounded
+  balancing is unchanged.
+- NFL play-by-play stats resolve every skill player's id, not only the roster's: players who
+  had left the league carried all-zero pbp columns (and zero `passing first downs` /
+  `sacks taken` targets) on every past game once the depth-chart fix admitted them.
+- Past-gameday depth charts are keyed on the gamelog, not the build-day roster: unrostered
+  players no longer vanish from training history (an NFL cold rebuild's population depended
+  on its run date). NFL serve-time `Player depth` is a within-team rank again (team codes
+  were mapped to NaN; the Patriots' `NEP` roster code is mapped to `NE` so the team rescale
+  no longer raises on it), and the NFL fantasy spec reads the profile position.
+- Model Lab Modifiers page no longer crashes on a banned pair; it solves the app's quote.
+
+### Security
+- The sync scripts take the production address from a gitignored `.prod.env` and stop without it; TLS key and certificate files are ignored.
+- gitleaks scans each commit and each CI push (30 history findings baselined by fingerprint in `.gitleaksignore`); pip-audit checks the lockfile in CI and weekly; Dependabot groups minor and patch bumps.
+- API keys are masked in a failed request's error text and blanked in the body `run_job.sh` sends to healthchecks; the Odds API key is no longer loaded into the config module.
+- ruff's security rules are enforced; md5 and sha1 fingerprints are marked not-for-security; bumps filelock 4.7.0, tornado 6.6.2, pylint 4.2.1.
+- Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;
+  dev virtualenv 21.14, filelock 4.2, tornado 6.6, Mako 1.4.3. streamlit 1.62 → 1.66.1, its
+  first release that allows Pillow 13.
 
 ## [4.2.0] - 2026-08-09
 

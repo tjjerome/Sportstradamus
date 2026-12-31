@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -38,6 +39,37 @@ _PARTY = re.compile(r"st\.(balloons|snow)\s*\(")
 def _theme() -> dict:
     with _CONFIG.open("rb") as fh:
         return tomllib.load(fh)["theme"]
+
+
+def _stylesheets() -> dict[str, str]:
+    """Every stylesheet the dashboard ships: ``theme.APP_CSS`` and each JS component's own."""
+    from sportstradamus.dashboard import theme
+
+    sheets = {"theme.APP_CSS": theme.APP_CSS}
+    for page in sorted((_SRC / "dashboard/components").glob("*_component/build/index.html")):
+        style = re.search(r"<style>(.*?)</style>", page.read_text(encoding="utf-8"), re.S)
+        assert style is not None, page
+        sheets[page.parent.parent.name] = style.group(1)
+    return sheets
+
+
+def _css_rules(css: str, media: str = "") -> Iterator[tuple[str, str, str]]:
+    """``(media query, selector, declarations)`` per style rule; ``@keyframes`` are skipped."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    pos = 0
+    while (opened := css.find("{", pos)) != -1:
+        # An @import ahead of the first rule ends in ";" and is no part of its selector.
+        prelude = css[pos:opened].rsplit(";", 1)[-1].strip()
+        depth, end = 1, opened + 1
+        while depth:
+            depth += {"{": 1, "}": -1}.get(css[end], 0)
+            end += 1
+        body = css[opened + 1 : end - 1]
+        if prelude.startswith("@media"):
+            yield from _css_rules(body, prelude)
+        elif not prelude.startswith("@"):
+            yield media, " ".join(prelude.split()), body
+        pos = end
 
 
 def _dashboard_files() -> list[Path]:
@@ -67,6 +99,34 @@ def test_diverging_ramp_mirrors_config() -> None:
     assert _theme()["chartDivergingColors"] == DIVERGING_COLORS, (
         "dashboard/theme.DIVERGING_COLORS drifted from config.toml chartDivergingColors"
     )
+
+
+# DESIGN.md §6: the sanctioned faces and nothing else, so no named system font as a fallback.
+_SANCTIONED_FACES = {"Spectral", "Cinzel", "Cormorant Garamond", "IBM Plex Mono"}
+_GENERIC_FACES = {"serif", "monospace", "inherit"}
+
+
+def test_stylesheets_and_component_pages_name_only_the_sanctioned_faces() -> None:
+    """The constellation's hover card was set in IBM Plex Sans over a system-ui fallback: a
+    face outside the set, in an iframe the config.toml fonts never reach."""
+    pages = sorted((_SRC / "dashboard/components").glob("*_component/build/index.html"))
+    sources = _stylesheets() | {
+        f"{page.parent.parent.name} page": page.read_text(encoding="utf-8") for page in pages
+    }
+    for name, text in sources.items():
+        values = re.findall(r"font-family\s*:\s*([^;}]+)", text)
+        values += re.findall(r'font-family="([^"]+)"', text)
+        named = {
+            face.strip(" '\"\n")
+            for value in values
+            for face in value.replace("!important", "").split(",")
+        }
+        loaded = {
+            family.split(":")[0].replace("+", " ")
+            for family in re.findall(r"family=([^&'\"]+)", text)
+        }
+        assert named <= _SANCTIONED_FACES | _GENERIC_FACES, f"{name}: {sorted(named)}"
+        assert loaded <= _SANCTIONED_FACES, f"{name}: {sorted(loaded)}"
 
 
 def test_design_md_present_with_rules() -> None:
@@ -162,6 +222,117 @@ def test_semantic_colors_mirror_config() -> None:
     assert t["orangeColor"] == theme.ORANGE, "theme.ORANGE drifted from config.toml orangeColor"
 
 
+def _tokens() -> dict[str, str]:
+    """The colour tokens by the short names the JS components' CSS variables use."""
+    from sportstradamus.dashboard import theme
+
+    t = _theme()
+    return {
+        "bg": t["backgroundColor"],
+        "surface": t["secondaryBackgroundColor"],
+        "border": t["borderColor"],
+        "text": t["textColor"],
+        "gray": t["grayColor"],
+        "primary": t["primaryColor"],
+        "green": t["greenColor"],
+        "red": t["redColor"],
+        "orange": t["orangeColor"],
+        "gold": theme.GOLD,
+    }
+
+
+def test_neutral_colors_mirror_config() -> None:
+    """theme's background, surface, primary, text, border and gray are config.toml's, like the semantic
+    three above: glyphs and chart code reach them from theme.py without a TOML read."""
+    from sportstradamus.dashboard import theme
+
+    tokens = _tokens()
+    mirrored = {
+        "bg": theme.BACKGROUND,
+        "surface": theme.SURFACE,
+        "primary": theme.PRIMARY,
+        "text": theme.TEXT,
+        "border": theme.BORDER,
+        "gray": theme.GRAY,
+    }
+    assert mirrored == {name: tokens[name] for name in mirrored}
+
+
+def test_glyphs_and_component_pages_reach_tokens_by_name() -> None:
+    """A token's hex is spelled once: in theme.py for Python, and in a component page's
+    ``:root`` block (an iframe can't read config.toml), which must mirror the token it names."""
+    tokens = _tokens()
+    glyphs = (_SRC / "dashboard/components/glyphs.py").read_text(encoding="utf-8")
+    for name, value in tokens.items():
+        assert value.lower() not in glyphs.lower(), f"glyphs.py spells {name} as {value}"
+    for page in sorted((_SRC / "dashboard/components").glob("*_component/build/index.html")):
+        markup = page.read_text(encoding="utf-8")
+        root = re.search(r":root\s*\{(.*?)\}", markup, re.S)
+        assert root is not None, page
+        for name, value in re.findall(r"--(\w+):\s*(#[0-9a-fA-F]{6})", root.group(1)):
+            assert value.upper() == tokens[name], f"{page}: --{name} drifted from the token"
+        rest = markup.replace(root.group(0), "").lower()
+        for name, value in tokens.items():
+            assert value.lower() not in rest, f"{page} spells {name} as {value}"
+
+
+# WCAG 2.2 AA: body text, and a mark or control edge that has to be told from its ground.
+_TEXT_CONTRAST = 4.5
+_MARK_CONTRAST = 3.0
+# Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Three it
+# draws do not, and the tokens are FIXED: red text on the surface, a face disc's gray initials
+# on the border token, and the border token as a control's edge.
+_CONTRAST_PAIRS = (
+    *(
+        (ink, ground, _TEXT_CONTRAST)
+        for ink in ("text", "gray", "gold", "green", "orange", "link")
+        for ground in ("bg", "surface")
+    ),
+    ("red", "bg", _TEXT_CONTRAST),
+    ("red", "surface", _MARK_CONTRAST),
+    ("button", "primary", _TEXT_CONTRAST),
+    # A selected segment or tag: gold on its own 13% wash (theme.APP_CSS).
+    ("gold", "gold wash on bg", _TEXT_CONTRAST),
+    ("gold", "gold wash on surface", _TEXT_CONTRAST),
+    ("primary", "bg", _MARK_CONTRAST),
+    ("primary", "surface", _MARK_CONTRAST),
+)
+_SELECTED_WASH = 0.13
+
+
+def _rgb(color: str) -> list[float]:
+    return [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+
+
+def _contrast(ink: list[float], ground: list[float]) -> float:
+    """The WCAG contrast ratio of two sRGB colours."""
+
+    def luminance(rgb: list[float]) -> float:
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    dark, light = sorted((luminance(ink), luminance(ground)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_token_pairs_in_use_clear_wcag_aa() -> None:
+    """DESIGN.md §8: the dark tokens clear AA, computed here so a palette edit can't lose it."""
+    from sportstradamus.dashboard import theme
+
+    assert f"background:rgba(201,162,39,{_SELECTED_WASH:.2f}".replace("0.", ".") in theme.APP_CSS
+    colors = {name: _rgb(value) for name, value in _tokens().items()}
+    colors["link"] = _rgb(_theme()["linkColor"])
+    colors["button"] = _rgb("#FFFFFF")  # Streamlit's primary-button text, and .cst-btn's
+    for ground in ("bg", "surface"):
+        colors[f"gold wash on {ground}"] = [
+            gold * _SELECTED_WASH + under * (1 - _SELECTED_WASH)
+            for gold, under in zip(colors["gold"], colors[ground], strict=True)
+        ]
+    for ink, ground, floor in _CONTRAST_PAIRS:
+        ratio = _contrast(colors[ink], colors[ground])
+        assert ratio >= floor, f"{ink} on {ground} is {ratio:.2f}:1, under {floor}:1"
+
+
 def test_sequential_ramp_mirrors_config() -> None:
     """theme.SEQUENTIAL_COLORS is the non-Streamlit mirror of config.toml chartSequentialColors."""
     from sportstradamus.dashboard.theme import SEQUENTIAL_COLORS
@@ -193,3 +364,131 @@ def test_mobile_media_block_present_and_resolved() -> None:
     assert f"@media (max-width: {theme.MOBILE_MAX_PX}px)" in theme.APP_CSS
     assert "__MOBILE_MAX__" not in theme.APP_CSS
     assert "__STARFIELD_DUST__" not in theme.APP_CSS
+
+
+_MOVES = re.compile(r"(?<![\w-])(transition|animation(?:-name)?)\s*:\s*(?!none)")
+
+
+def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
+    """A transition or animation is declared for a reader who has not asked for less motion,
+    or the sheet switches that property off for one who has (the astrolabe's blanket rule)."""
+    for name, css in _stylesheets().items():
+        rules = list(_css_rules(css))
+        switched_off = {
+            prop
+            for media, selector, body in rules
+            if "prefers-reduced-motion: reduce" in media and selector == "*"
+            for prop in re.findall(r"(transition|animation)\s*:\s*none", body)
+        }
+        for media, selector, body in rules:
+            moving = _MOVES.search(body)
+            if moving is None or "prefers-reduced-motion: no-preference" in media:
+                continue
+            assert moving.group(1).split("-")[0] in switched_off, f"{name}: {selector}"
+
+
+# Focusable controls whose frame clips at its own edge (an iframe body or a container with
+# overflow hidden), so a ring drawn outside the control would be cut off.
+_CLIPPED_CONTROLS = {
+    "constellation_component": "#chart:focus-visible",
+    "line_slider_component": ".rung:focus-visible",
+    "slip_float_component": ".app:focus-visible",
+}
+
+
+def test_no_stylesheet_hides_keyboard_focus() -> None:
+    """``outline: none`` stands only where the sheet marks focus on a part of that element
+    instead, and a control in a clipping frame draws its ring inside its own box."""
+    sheets = {name: list(_css_rules(css)) for name, css in _stylesheets().items()}
+    for name, rules in sheets.items():
+        selectors = [selector for _, selector, _ in rules]
+        for _, selector, body in rules:
+            if re.search(r"outline\s*:\s*none", body):
+                assert any(other.startswith(selector + " ") for other in selectors), (
+                    f"{name}: {selector} hides focus and marks it nowhere"
+                )
+    for name, control in _CLIPPED_CONTROLS.items():
+        (body,) = [body for _, selector, body in sheets[name] if selector == control]
+        assert re.search(r"outline\s*:\s*\d+px solid var\(--\w+\)", body), control
+        assert re.search(r"outline-offset\s*:\s*-\d+px", body), control
+
+
+# The Streamlit call that renders each widget theme.APP_CSS styles by its data-testid. A hook
+# with no entry is one every page has (the app container, a layout wrapper).
+_WIDGET_CALLS = {
+    "stMetric": (".metric(",),
+    "stDataFrame": (".dataframe(",),
+    "stDialog": ("st.dialog(",),
+    "stTab": (".tabs(",),
+    "stRadioOption": (".radio(",),
+    "stCheckbox": (".checkbox(", ".toggle("),
+    "stMultiSelectTagsContainer": (".multiselect(",),
+    "stNumberInput": (".number_input(",),
+}
+
+
+def test_app_css_styles_no_widget_the_dashboard_never_renders() -> None:
+    """A rule for a widget no page calls is dead: the ``st.metric`` type rules outlived the
+    last metric row, which ``hero.stat_strip`` replaced."""
+    from sportstradamus.dashboard import theme
+
+    source = "".join(path.read_text(encoding="utf-8") for path in _dashboard_files())
+    for hook in sorted(set(re.findall(r'data-testid="(\w+)"', theme.APP_CSS))):
+        for widget, calls in _WIDGET_CALLS.items():
+            if hook.startswith(widget):
+                assert any(call in source for call in calls), f"{hook}: no page renders it"
+
+
+def test_number_inputs_type_in_plex_mono() -> None:
+    """DESIGN.md §6: a numeral is never set in the body serif, which config.toml's one body
+    font gives every widget; the bankroll and the quote fields are numerals alone."""
+    import streamlit
+
+    from sportstradamus.dashboard import theme
+
+    hook = 'input[data-testid="stNumberInputField"]'
+    bodies = [body for _, selector, body in _css_rules(theme.APP_CSS) if selector == hook]
+    assert bodies == ["font-family:'IBM Plex Mono',monospace"]
+    scripts = (Path(streamlit.__file__).parent / "static").rglob("*.js")
+    assert any("stNumberInputField" in path.read_text(encoding="utf-8") for path in scripts)
+
+
+def test_component_pages_declare_no_token_they_never_read() -> None:
+    """Each JS component restates the tokens it needs as CSS variables (its iframe can't read
+    config.toml); one that nothing reads is a mirror kept for nothing."""
+    for page in sorted((_SRC / "dashboard/components").glob("*_component/build/index.html")):
+        markup = page.read_text(encoding="utf-8")
+        script = (page.parent / "main.js").read_text(encoding="utf-8")
+        root = re.search(r":root\s*\{(.*?)\}", markup, re.S)
+        assert root is not None, page
+        for token in re.findall(r"(--[\w-]+)\s*:", root.group(1)):
+            assert f"var({token})" in markup or f'"{token}"' in script, f"{page}: {token}"
+
+
+# The gold selected-state rules in theme.APP_CSS ride Streamlit-internal hooks (testids,
+# react-aria classes and data attributes). A Streamlit bump that renames one leaves its rule
+# dead with no error -- the 1.58 segmented_controlActive testid vanished that way and every
+# selected segment went blue -- so each hook must exist in the installed frontend bundle.
+_SELECTED_STATE_HOOKS = (
+    "stMultiSelectTagsContainer",
+    "react-aria-SelectionIndicator",
+    "stRadioOption",
+    "stCheckbox",
+    "data-variant",
+    "segmented_control",
+    "data-tag",
+)
+
+
+def test_selected_state_selectors_exist_in_streamlit_bundle() -> None:
+    import streamlit
+
+    from sportstradamus.dashboard import theme
+
+    bundle = "".join(
+        path.read_text(encoding="utf-8", errors="ignore")
+        for path in (Path(streamlit.__file__).parent / "static").rglob("*.js")
+    )
+    for hook in _SELECTED_STATE_HOOKS:
+        assert hook in theme.APP_CSS, hook
+        assert hook in bundle, f"Streamlit no longer emits {hook}: re-probe the gold rule"

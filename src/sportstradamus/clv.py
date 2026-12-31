@@ -9,7 +9,7 @@ none, and 20:00 UTC on the game date where there is none to borrow
 (:func:`commence_times`).
 
 ``Market Prob``, ``Win Prob``, and ``Close Market Prob`` are all already
-expressed on the bet side (``prediction/offer_records.py`` flips an Under
+expressed on the bet side (``model/offer_records.py`` flips an Under
 row's book price before either column is derived), so CLV is a plain
 difference for either side, in no-vig probability units:
 
@@ -19,14 +19,11 @@ difference for either side, in no-vig probability units:
 
 from __future__ import annotations
 
-import importlib.resources as pkg_resources
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from sportstradamus import data as _data_pkg
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.config import book_skewnormal_shape
 from sportstradamus.helpers.distributions import get_odds
@@ -43,10 +40,6 @@ CLV_SEGMENT_MIN_N = 20
 _COMMENCE_DEFAULT_OFFSET = timedelta(hours=20)
 
 _OVER_BETS = {"Over", "Higher", "over", "higher"}
-
-
-def _segments_parquet_path() -> Path:
-    return Path(str(pkg_resources.files(_data_pkg) / "runtime" / "clv_segments.parquet"))
 
 
 def _fill_offer_rows(history: pd.DataFrame, idx, close_under: float) -> None:
@@ -89,12 +82,12 @@ def _fetch_close_ev_or_composite(
     date regardless of how many distinct offer lines the group's rows quote — so this
     runs once per group, not once per line.
 
-    Returns ``(nan, False)`` when the lookup misses.
+    The value is NaN when the lookup misses: the archive's own answer for an entry no
+    book quoted, and for a date that does not parse.
     """
     if pd.isna(dist) or pd.isna(cv):
-        composite = _safe_get_composite_under_prob(archive, league, market, date_str, player, at=at)
-        return composite, True
-    return _safe_get_ev(archive, league, market, date_str, player, at=at), False
+        return archive.get_composite_under_prob(league, market, date_str, player, at=at), True
+    return archive.get_ev(league, market, date_str, player, at=at), False
 
 
 def _close_prob_at_line(
@@ -111,7 +104,7 @@ def _close_prob_at_line(
     """Convert one group's fetched archive value into a probability at ``offer_line``.
 
     Mirrors the book-EV-to-probability conversion the live pipeline already runs at
-    open (:func:`sportstradamus.prediction.model_prob._book_over_prob`): a book
+    open (:func:`sportstradamus.model.offer_records.book_over_prob`): a book
     stat-mean must be inverted through ``get_odds`` at the offer's own line under the
     prediction's stored ``(Dist, CV)``. When ``fetched`` is already the composite
     under-probability (NaN-Dist/CV fallback), it's returned as-is — line-invariant by
@@ -157,13 +150,13 @@ def _fill_one_group(history: pd.DataFrame, archive, key, idx, commence_time) -> 
     conversion (:func:`_close_prob_at_line`) depends on the line, so it re-runs once per
     distinct ``Line`` in the group, each writing only its own matching subset of rows.
 
-    No-op (leaves a row NaN) when the key isn't a real (league, market) pair, the
+    No-op (leaves a row NaN) when the key isn't a real (player, league, market), the
     archive lookup misses, or the resolved probability falls outside ``[0, 1]`` — the
     last case is a clamp-to-NaN quarantine. A bad conversion at one line does not
     blank out other lines in the same group that resolved fine.
     """
     player, league, date, market = key
-    if not (isinstance(league, str) and isinstance(market, str)):
+    if not all(isinstance(part, str) for part in (player, league, market)):
         return
     # The archive and the cell's fitted book shape go by the league's own market name,
     # not the one the platform's stat_map gave history's rows.
@@ -197,31 +190,39 @@ def _fill_one_group(history: pd.DataFrame, archive, key, idx, commence_time) -> 
         _fill_offer_rows(history, line_idx, close_under)
 
 
-def commence_times(history: pd.DataFrame) -> pd.Series:
-    """Each row's kickoff: the instant its close is gated on and read as of.
+def known_commence_times(history: pd.DataFrame) -> pd.Series:
+    """Each row's kickoff where the frame holds one, NaT elsewhere.
 
     Naive UTC, the convention of the archive's ``observed_at``. A row's own ``Commence``
     where it parses, else the latest kickoff among the rows of its (League, Date, Team),
     since Sleeper posts none. The rows of one ``PREDICTION_KEY`` group then share the
-    latest kickoff any of them holds, so a group is read from the archive once, at one
-    instant, however its rows differ (a doubleheader, a row filed under another team).
-    A group with no kickoff at all, and every row of a frame without a ``Commence``
-    column, gets :data:`_COMMENCE_DEFAULT_OFFSET` past its game date: NaT where that
-    date does not parse.
+    latest kickoff any of them holds (a doubleheader, a row filed under another team).
     """
-    stand_in = (
-        pd.to_datetime(history["Date"], format="%Y-%m-%d", errors="coerce")
-        + _COMMENCE_DEFAULT_OFFSET
-    )
     if "Commence" not in history.columns:
-        return stand_in
+        return pd.Series(pd.NaT, index=history.index)
     kickoff = pd.to_datetime(
         history["Commence"], format="ISO8601", utc=True, errors="coerce"
     ).dt.tz_localize(None)
     team_day = kickoff.groupby([history[col] for col in ("League", "Date", "Team")])
     kickoff = kickoff.fillna(team_day.transform("max"))
     prediction = kickoff.groupby([history[col] for col in PREDICTION_KEY], dropna=False)
-    return prediction.transform("max").fillna(stand_in)
+    return prediction.transform("max")
+
+
+def commence_times(history: pd.DataFrame) -> pd.Series:
+    """Each row's kickoff: the instant its close is gated on and read as of.
+
+    The :func:`known_commence_times` kickoff where the frame holds one, else a stand-in: a
+    group with no kickoff at all, and every row of a frame without a ``Commence`` column,
+    gets :data:`_COMMENCE_DEFAULT_OFFSET` past its game date (NaT where that date does not
+    parse). The rows of a ``PREDICTION_KEY`` group share one instant, so the archive is read
+    once per group however its rows differ.
+    """
+    stand_in = (
+        pd.to_datetime(history["Date"], format="%Y-%m-%d", errors="coerce")
+        + _COMMENCE_DEFAULT_OFFSET
+    )
+    return known_commence_times(history).fillna(stand_in)
 
 
 def fill_from_archive(
@@ -240,7 +241,7 @@ def fill_from_archive(
     read and the instant it must be past to carry a close: the read is reproducible only
     from then on, and before it returns the newest quote so far. So a row whose kickoff
     is still ahead of ``now`` is left unfilled, and one that already carries a close
-    loses its closing trio: ``prediction.cli._upsert_history`` lets a closed row beat
+    loses its closing trio: ``prediction.cli.upserted_history`` lets a closed row beat
     every later scoring of the same offer, so a row closed early stops updating before
     its game. A row with neither a kickoff nor a parseable date has nothing to wait for
     and is filled whenever it is pending.
@@ -284,62 +285,17 @@ def fill_from_archive(
     return history
 
 
-def _row_movement(archive, league_val, market_val, date_val, player_val, until, movement_cache):
-    if archive is None or not date_val or not isinstance(player_val, str):
-        return None
-    cache_key = (league_val, market_val, date_val, player_val)
-    if cache_key not in movement_cache:
-        try:
-            movement_cache[cache_key] = archive.get_movement(
-                league_val,
-                archive_market(league_val, market_val),
-                date_val,
-                player_val,
-                until=None if pd.isna(until) else until,
-            )
-        except (KeyError, ValueError, TypeError):
-            movement_cache[cache_key] = None
-    return movement_cache[cache_key]
+def summarize(history: pd.DataFrame) -> dict:
+    """Return aggregate CLV stats for the Receipts page.
 
-
-def _offer_to_leg(row, movement) -> dict | None:
-    close_p = row.get("Close Market Prob")
-    market_clv = row.get("Market CLV")
-    if pd.isna(close_p) or pd.isna(market_clv):
-        return None
-    model_clv = row.get("Model CLV")
-    aligned = _movement_alignment(movement, row.get("Win Prob"), row.get("Bet"))
-    return {
-        "League": row.get("League"),
-        "Market": row.get("Market"),
-        "Platform": row.get("Platform"),
-        "Market CLV": float(market_clv),
-        "Model CLV": float(model_clv) if not pd.isna(model_clv) else np.nan,
-        "MoveAligned": aligned,
-    }
-
-
-def _collect_clv_legs(history: pd.DataFrame, archive) -> list[dict]:
-    legs: list[dict] = []
-    movement_cache: dict = {}
-    # A line's movement runs up to its close, so it ends at the instant the close is read at.
-    untils = commence_times(history) if archive is not None else [None] * len(history)
-    for (_, row), until in zip(history.iterrows(), untils, strict=True):
-        league_val = row.get("League")
-        market_val = row.get("Market")
-        date_val = _normalize_date(row.get("Date"))
-        player_val = row.get("Player")
-        movement = _row_movement(
-            archive, league_val, market_val, date_val, player_val, until, movement_cache
-        )
-        leg = _offer_to_leg(row, movement)
-        if leg is not None:
-            legs.append(leg)
-    return legs
-
-
-def _aggregate_clv_segments(legs: list[dict], archive) -> dict:
-    if not legs:
+    Computes overall n / mean Market CLV / mean Model CLV / fraction of legs
+    that beat the close, and the same per (League, Market, Platform) segment of
+    at least ``CLV_SEGMENT_MIN_N`` legs. Drops legs with NaN closing values
+    from the count.
+    """
+    closed = history["Close Market Prob"].notna() & history["Market CLV"].notna()
+    df = history.loc[closed, ["League", "Market", "Platform", "Market CLV", "Model CLV"]]
+    if df.empty:
         return {
             "n": 0,
             "market_clv_mean": np.nan,
@@ -348,22 +304,20 @@ def _aggregate_clv_segments(legs: list[dict], archive) -> dict:
             "segments": pd.DataFrame(),
         }
 
-    df = pd.DataFrame(legs)
     market_mean = float(df["Market CLV"].mean())
     model_series = df["Model CLV"].dropna()
     model_mean = float(model_series.mean()) if not model_series.empty else np.nan
     frac_beat = float((df["Market CLV"] > 0).mean())
 
-    df["_beat"] = (df["Market CLV"] > 0).astype(float)
-    agg_dict: dict = {
-        "n": ("Market CLV", "count"),
-        "market_clv": ("Market CLV", "mean"),
-        "frac_beat_close": ("_beat", "mean"),
-    }
-    if archive is not None:
-        agg_dict["frac_lines_moved_toward_model"] = ("MoveAligned", "mean")
     grouped = (
-        df.groupby(["League", "Market", "Platform"], dropna=False).agg(**agg_dict).reset_index()
+        df.assign(_beat=(df["Market CLV"] > 0).astype(float))
+        .groupby(["League", "Market", "Platform"], dropna=False)
+        .agg(
+            n=("Market CLV", "count"),
+            market_clv=("Market CLV", "mean"),
+            frac_beat_close=("_beat", "mean"),
+        )
+        .reset_index()
     )
     segments = grouped.loc[grouped["n"] >= CLV_SEGMENT_MIN_N].sort_values(
         "market_clv", ascending=False
@@ -375,69 +329,7 @@ def _aggregate_clv_segments(legs: list[dict], archive) -> dict:
         "model_clv_mean": model_mean,
         "frac_beat_close": frac_beat,
         "segments": segments,
-        "all_segments": grouped,
     }
-
-
-def summarize(history: pd.DataFrame, archive=None) -> dict:
-    """Return aggregate CLV stats for logging by ``reflect``.
-
-    Iterates offer rows and computes overall n / mean Market CLV / mean
-    Model CLV / fraction of legs that beat the close. Drops legs with NaN
-    closing values from the count.
-
-    When ``archive`` is supplied, augments segments with
-    ``frac_lines_moved_toward_model`` — fraction of legs where the line
-    movement direction matches the model's lean (model_p vs 0.5 × bet
-    direction). Looked up per row via :meth:`Archive.get_movement` and
-    reused across all offers on the row.
-    """
-    legs = _collect_clv_legs(history, archive)
-    return _aggregate_clv_segments(legs, archive)
-
-
-def persist_segments(grouped: pd.DataFrame) -> None:
-    """Write the full per-segment frame to ``data/runtime/clv_segments.parquet``.
-
-    All segments are persisted (not just the reportable ones) so the Kelly
-    shrinkage getter can reason about sample size for low-n segments too.
-    Called explicitly from ``reflect`` after :func:`summarize`.
-    """
-    if grouped is None or grouped.empty:
-        return
-    path = _segments_parquet_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    grouped.to_parquet(path, index=False)
-
-
-def get_segment_calibration(league: str, market: str) -> tuple[float, int]:
-    """Return ``(shrinkage, n)`` for one ``(league, market)`` segment.
-
-    Reads ``data/runtime/clv_segments.parquet`` (written by :func:`persist_segments`).
-    The shrinkage weight is ``frac_beat_close`` linearly remapped from
-    ``[0.5, 1.0]`` onto ``[0.0, 1.0]`` and clamped — a segment that beats
-    the close 50% of the time gets no credit; one that beats it every
-    time gets full credit. ``n`` is the number of resolved legs in the
-    segment, surfaced for the Kelly blending ramp.
-
-    The shrinkage is NaN — what ``kelly.resolve_shrinkage`` reads as "no live
-    evidence" — when no parquet exists, the segment is absent (``n`` is 0) or it
-    holds fewer than :data:`CLV_SEGMENT_MIN_N` legs (``n`` is that count). Never
-    ``1.0`` there: that reads as full trust in exactly the cells nothing has measured.
-    """
-    try:
-        seg_df = pd.read_parquet(_segments_parquet_path())
-    except (OSError, ValueError):
-        return np.nan, 0
-    rows = seg_df.loc[(seg_df["League"] == league) & (seg_df["Market"] == market)]
-    if rows.empty:
-        return np.nan, 0
-    n = int(rows["n"].sum())
-    if n < CLV_SEGMENT_MIN_N:
-        return np.nan, n
-    weighted_beat = float((rows["frac_beat_close"] * rows["n"]).sum() / n)
-    shrinkage = float(np.clip(2.0 * (weighted_beat - 0.5), 0.0, 1.0))
-    return shrinkage, n
 
 
 def _normalize_date(date) -> str:
@@ -447,65 +339,5 @@ def _normalize_date(date) -> str:
         return date
     try:
         return pd.to_datetime(date).strftime("%Y-%m-%d")
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError):
         return ""
-
-
-def _safe_get_ev(
-    archive,
-    league: str,
-    market: str,
-    date: str,
-    player,
-    *,
-    at: datetime | None = None,
-) -> float:
-    """Wrap ``archive.get_ev`` so any lookup miss surfaces as NaN."""
-    if not date or not isinstance(player, str):
-        return np.nan
-    try:
-        return float(archive.get_ev(league, market, date, player, at=at))
-    except (KeyError, ValueError, TypeError):
-        return np.nan
-
-
-def _safe_get_composite_under_prob(
-    archive,
-    league: str,
-    market: str,
-    date: str,
-    player,
-    *,
-    at: datetime | None = None,
-) -> float:
-    """Wrap ``archive.get_composite_under_prob`` so any lookup miss surfaces as NaN."""
-    if not date or not isinstance(player, str):
-        return np.nan
-    try:
-        return float(archive.get_composite_under_prob(league, market, date, player, at=at))
-    except (KeyError, ValueError, TypeError):
-        return np.nan
-
-
-def _movement_alignment(movement: dict | None, model_p, bet) -> float:
-    """Return 1.0 if line moved toward the model's lean, 0.0 if away, NaN when undefined.
-
-    "Toward the model" = sign(close_line − open_line) matches the
-    direction the model implicitly predicts via ``(model_p − 0.5) × sign(bet)``.
-    """
-    if not movement:
-        return np.nan
-    open_line = movement.get("open_line")
-    close_line = movement.get("close_line")
-    if pd.isna(open_line) or pd.isna(close_line):
-        return np.nan
-    if pd.isna(model_p):
-        return np.nan
-    line_delta = float(close_line) - float(open_line)
-    if line_delta == 0:
-        return np.nan
-    bet_sign = 1.0 if bet in _OVER_BETS else -1.0
-    model_lean = (float(model_p) - 0.5) * bet_sign  # >0 = model thinks line is too low
-    if model_lean == 0:
-        return np.nan
-    return 1.0 if (line_delta > 0) == (model_lean > 0) else 0.0

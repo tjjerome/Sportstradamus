@@ -18,8 +18,8 @@ BANNED_MODS = {"MLB": {"team": {"B.hits & B.runs": [0.0, 0.0]}, "opponent": {}}}
 RAKE_3 = 0.962
 
 
-def leg(game, team, key, higher=True, mult=1.5):
-    return Leg(game, team, "MLB", key, higher, mult)
+def leg(game, team, key, higher=True, mult=1.5, league="MLB", date="2026-07-04"):
+    return Leg((league, date, game), team, league, key, higher, mult)
 
 
 def expected_quote(legs, pairs, rake):
@@ -46,6 +46,15 @@ def test_slip_pairs_classifies_relation_slot_and_lookup():
     assert pairs[0].group_key() == ("MLB", "team", "B.hits & B.runs", 1)
     assert [p.legs for p in pairs] == [(0, 1), (0, 2), (1, 2)]
     assert pairs[1].value is None
+
+
+def test_slip_pairs_reads_a_game_in_its_own_league_and_date():
+    legs = [
+        leg("HOU/PHI", "HOU", "points", league="NBA", date="2026-12-23"),
+        leg("HOU/PHI", "HOU", "passing yards", league="NFL", date="2026-12-24"),
+        leg("HOU/PHI", "PHI", "points", league="NBA", date="2026-12-25"),
+    ]
+    assert slip_pairs(legs, {}) == []
 
 
 def test_solves_unknown_pair_from_actual_quote():

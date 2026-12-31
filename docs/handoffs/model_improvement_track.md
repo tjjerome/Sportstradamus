@@ -32,13 +32,21 @@ against consensus, live, with calibrated full predictive distributions.** This i
 calibrated distributions are the input every decision engine consumes, and Gate-4 PIT-KS
 calibration *is* alt-line pricing accuracy — the alt-line/Ladders/Rivals surfaces where the
 profit concentrates. The six offline ship gates (g1–g6 in
-[`training/scorecard.py`](../../src/sportstradamus/training/scorecard.py)) certify
+[`training/gate_rows.py`](../../src/sportstradamus/training/gate_rows.py)) certify
 **deployable**; the live Gate-2 soak certifies **profitable**; the live evidence says the
 deployable→profitable gap — selection, sizing, benchmark alignment — is now the binding
 constraint (§3.3, §6.10). Breadth stays instrumented (targets below) because breadth is the
 number of +EV opportunities per slate and the D3/D5 gate input — but it is an input, not the
 goal. Work is ordered by payoff-to-effort per the §6 workstream table; individual levers are
 expected to fail, and every workstream carries pre-written escalation branches.
+
+**What model work is aimed at.** Lower error at posted lines has not moved the money, so above
+the priced-population floor a change is judged by the information weight its rows carry beyond
+the app's own price, and by its play's return. The profit-engine lane's brief holds that
+scoreboard, the keep rule and the four steps that order the work (use the books raw, translate
+a book's price to another line, price what no book quotes, model the app's price):
+[`profit-engine.md`](profit-engine.md) §5.2 and §7. The six gates and Brier stay the test for
+serving a price.
 
 Breadth targets (D3/D5 inputs; MLB and NHL have none — see below):
 
@@ -112,7 +120,7 @@ than the line alone. A tie passes — that is the entire point. It follows that:
 | Research verdicts, citations, commit refs | [`../operation_ship_references.md`](../operation_ship_references.md) |
 | Program index, other lanes, decision gates D1–D7, deferred register | [`../sportstradamus_roadmap_v3.md`](../sportstradamus_roadmap_v3.md) |
 | Ship mechanics how-to, package map | [`../MODEL_LIFECYCLE.md`](../MODEL_LIFECYCLE.md) §1–§5; [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §Package Map |
-| Session law (gates, subagents, hard rules) | `CLAUDE.md` |
+| Session law (gates, hard rules, boundaries) | `AGENTS.md` |
 
 ## 3. Verify before you trust
 
@@ -179,7 +187,7 @@ con = duckdb.connect('archive/archive.duckdb', read_only=True)
 print(con.execute('select league, min(game_date), max(game_date), count(*) from odds group by league').fetchall())"
 ```
 
-Column dictionary for `model_stats.csv` / `.parquet`: CLAUDE.md §Training stats.
+Column dictionary for `model_stats.csv` / `.parquet`: `docs/ship_gate.md`.
 
 ### Volatile product assumptions
 
@@ -206,7 +214,7 @@ that fails a gate today is failing on real model quality, not a scorer bug:
 |---|---|---|
 | G4 IQR ratio (orig) | Sharpness-vs-calibration category error + decode/EV artifacts | **Retired** — replaced by PIT-KS; survives as report-only `g4_iqr_ratio` |
 | G5 equal-mass ECE | Positively biased at finite N (false-fails up to 44% of calibrated NFL-N cells) | **Fixed** — Monte-Carlo null-bias offset; gate reads `g5_ece_debiased` |
-| G2/G3 bias gates | ZINB/ZAGamma stored base-distribution μ vs zero-inclusive mean, overstating by `1/(1−π)` | **Fixed** — `_zero_inflated_mean`; gates score the fused `Blended_EV` |
+| G2/G3 bias gates | ZINB/ZAGamma stored base-distribution μ vs zero-inclusive mean, overstating by `1/(1−π)` | **Fixed** — `zero_inflated_mean`; gates score the fused `Blended_EV` |
 | G1 strict-superiority | Over-specified ("at least as good as the book") | **Reframed** — non-inferiority `ci_hi < 0.005`; strict superiority survives as reported `g1_has_edge` |
 | G1 selection-gate proposal | Precision-on-value-picks gate = multiplicity trap (0/6 NFL cells survive Bonferroni) | **KEEP g1 as-is.** Standing rule: never gate on a model-conditioned statistic |
 | G1 −0.0 rounding | Sign-bit preserved; genuinely-negative CI bound in (−5e-5, 0) false-failed | **Fixed** — `np.signbit` |
@@ -226,6 +234,24 @@ The **same repair ran for MLB and NHL before they shipped** (§6.7, WS-2): their
 rows were purged and the missing history re-bought from the Odds API (2.39M credits, 2026-07-09/10
 — [`mlb-nhl-activation.md`](../archive/mlb-nhl-activation.md) §10), so their g1 verdicts also
 grade against an honest book.
+
+**Two defects the I6d brief found (2026-10-27).** The honest book above holds for natively written
+rows only. The WS1 shape-free migration (`377972ce`, 06-28) decoded every older row's stored `ev`
+under the 06-28 family, cv and gate, and its round-trip check passes for any shape, so every 00:00
+row and the 06-02 NFL backfill's 01:00 rows carry a wrong `under_prob` (the right value is still
+recoverable from `ev`; NBA's current matrices hold no native row). Separately, the prop writer
+priced a book's doubled same-side quote at exactly .5 (williamhill_us MLB home runs, betrivers NHL
+goals). The repair is a training-time re-read, not an archive edit (§8.2 #0f). The MLB replication
+sized the home-run case on the 2026 block
+(`~/backups/sportstradamus/2026-10-21-live-gap-2/research/information_audit_reads/mlb_rep/VERDICT.md`):
+35,366 of williamhill_us's 71,189 2026 home-run rows carry the placeholder (`under_prob` .500, `ev`
+.698 at line 0.5; 40–58 % of its rows each month), its priced rows' `ev` runs 0.82–1.46 from July,
+and the block's price slope flattens to 0.40 (2025: 1.19), so about half of the 2026 home-run props
+read .26–.46 where the over rate is .14–.16; serving-side consequences are unread. The owner's rule
+(2026-11-11): the training read drops williamhill_us's exact-.500 home-run rows at line 0.5 observed
+before the writer fix (`036db647`, 2026-10-27) and keeps its priced rows, since a true .500 at 0.5
+cannot happen for a home run; a model-build lane task, due before the 2027 MLB retrain. betrivers'
+NHL goals rows carry the same bug and need their own read.
 
 ### 3.3 Diagnosis — two-sided: offline shape and live alignment
 
@@ -294,7 +320,7 @@ width fix is fit to a calibration target and guard-railed on g1/g5 (§6.1 go/no-
 
 | Lever | Verdict | Evidence |
 |---|---|---|
-| Strategy sweep + confirm engine (`model_strategy/sweep.py` + `model_strategy/confirm.py`) | **Alive, registry-driven, identity-bound** — `sportstradamus ship sweep --confirm` ranks exact signed base corners by min-gate slack under a budgeted conditional-TPE study, scored holdout-blind; confirm walks each cell's nominees (top-K + seeds + incumbent) at full HPO, exact-checks model/CSV/model_stats, and keeps the first all-six-gate ship or restores the prior cell. Deterministic ranks, real-HPO ships (§6); generic selector and serving validation landed. Final gate audit is recorded in §6 | §6 + R4 brief |
+| Strategy sweep + confirm engine (`model_strategy/sweep.py` + `model_strategy/confirm.py`) | **Alive, registry-driven, identity-bound** — `sportstradamus ship sweep --confirm` ranks exact signed base corners by min-gate slack (a priced cell by its shrunk priced contrast, rule PR-1 in `docs/ship_gate.md`) under a budgeted conditional-TPE study, scored holdout-blind; confirm runs each cell's nominees (top-K + seeds + incumbent) blind at full HPO on the board's cross-fit half, refits only the cell's pick canonically with its ranked booster (`meditate --params-from`), exact-checks model/CSV/model_stats and reads the test half once; a failure restores the prior cell and ends its walk. Deterministic ranks the board, blind full HPO ranks the nominees, the test half decides once (§6); generic selector and serving validation landed. Final gate audit is recorded in §6 | §6 + R4 brief |
 | Forceable distribution family (`dist` via `stat_meta.json`) | **Alive** — `_resolve_dist` reads the cell's `dist` as authoritative input (SkewNormal / ZINB / NegBin); makes family a one-line sweep axis, no code edit per cell. The data-driven mean≥2 / zero-rate rule is now only the fallback | `[[dist_selection_forceable_via_stat_meta]]` |
 | Centered-target normalization (`centered_additive_mean10`) | **Alive & shipping** — out-calibrates `ratio_meanyr` on Gate 4 for several cells the scalar width fix can't reach (run the §3 shipped-counts block; several cells carry it in `stat_meta.json` today). The old P1 "dead" call judged it as a *mean-compression* fix under the pre-PIT-KS gate — superseded | refs §3 + sweep board |
 | Calibrated HP-selection search-gate (Lever-1, `--hpo-selection calibrated`) | **Alive, rebuilt as v3** — raw CV loss objective + OOF PIT-KS as a TPE feasibility constraint, 1-SE final pick (§6.1 Lever 1); ship-deciding knobs persist per-cell so cron re-fits reproduce them | `[[calibration_hp_selection_lever]]` |
@@ -309,13 +335,21 @@ width fix is fit to a calibration target and guard-railed on g1/g5 (§6.1 go/no-
 | Post-hoc scale/dispersion (joint `(c, skew_cal)` vs PIT-KS) | **Shipped** — route 1a-hybrid; Levi closed-form σ-scaling is a dead end (diverges 5–7000× on skewed cells) | §6.1 Rung B |
 | Player-level features (expanding-mean, EB-shrunk, opp-defense) | **Alive, unbuilt — narrowed** (§6.3 M-1). Pilots WNBA STL + NBA PF; NFL volume cells are **not** feature-starved (485 candidate cols) — their negative BSS is target-shape, not features, so NFL runs 1–2 falsification pilots only, routing the rest to §6.6/§6.1 | `[[nfl_volume_cells_feature_mature]]` |
 | Per-position model split (NFL, T11) | **Alive, on the table** — a live lever now, not held for Ship-90 | refs §9 |
-| TabPFN / tabular foundation model | **Deferred backlog** — potential prior-data-fit alternative to per-cell GBDT; not researched, not scheduled; parked until the family and live-alignment lanes resolve | roadmap deferred register |
+| TabPFN / tabular foundation model | **Deferred backlog** — potential prior-data-fit alternative to per-cell GBDT; not run in X1 (2026-10-30: no CatBoost signal to justify it, the learner-class row below), not scheduled; parked until the family and live-alignment lanes resolve | roadmap deferred register |
 | Shaped-book leg in the served blend (WS2) | **Split verdict** — GO as a **book-only fallback** leg (shipped, WS1/WS3/WS4 kept), NO-GO **inside the served blend** (co-fit drives the shape weight to the floor; worsens g4). Never re-add to the blend without new evidence | `[[ws2_settling_split_verdict]]`, `[[book_skew_shape_borrow_refuted]]` |
 | Whole-CDF isotonic-PIT recal on count cells (Rung-C-on-count) | **Dead** — the monotone CDF map degrades low-mean count cells; Rung C ships on continuous cells only (PA), count residual routes to §6.6 | `[[rung_c_whole_cdf_recal]]` |
 | Context-conditioned book `cv` scale law | **Refuted** — 0% OOS book-PIT-KS gain (45/45; slope fits to 0). Book CDF is mis-shaped but decoupled from the served gate at `w≈0.90` ⇒ standalone book rebuild NO-GO | `[[book_distribution_audit_nogo]]`; refs |
 | Pooling-half blend rebuild (BLP + decoupled location/shape) | **Refuted (this cohort)** — decoupled (A) ill-posed, BLP (B) a wash (OOS ΔKS≈0); at `w≈0.90` nothing for the wrapper to repair; over-wide cells are family/shape-bound → §6.6. Re-probe per cohort; design in §6.5 | `[[pooling_half_blp_nogo]]`; refs |
 | Selection-aware trust layer (R1, `prediction/trust.py`, post-argmax `Trust Prob`) | **Dead — KILL 2026-10-04** — the pre-registered ablation fires: dropping served p costs no out-of-sample log-loss (logistic +0.00038 nats, p = .07; GBM p = .75), so the layer's honest probability is market-anchored, i.e. the model-free engine the owner ruled out; Tier B 0 of 12 after Holm. The selection fix routes to model information (I6, honest-receipts lane §6); the standing monitor is Receipts' "edge captured" column (λ_sel) | [`archive/researcher_trust_layer.md`](../archive/researcher_trust_layer.md) |
 | Train/serve skew and tail-calibration repairs as the selected-tail fix (R3) | **Dead as a gap lever (2026-10-04); alive as correctness** — post-fix recommended legs read 12.5 pp above their hit rate; calibration-chain and quote skews together are worth ≤ 0.7 pp, price-blind or distance-conditional recalibration ≤ 1.2 pp; 89 % is selection on model–market disagreement where the served mean carries little at-market information. The lever is model information: serve-time feature log + parity monitor, the version-age test, as-of training inputs, NFL information research ([honest-receipts.md](honest-receipts.md) §6, I6a–I6g). The instrument is the tail scorecard (`sportstradamus admin tail-scorecard`), a diagnostic and never a gate | [`archive/researcher_train_serve_skew.md`](../archive/researcher_train_serve_skew.md) |
+| Book-leg levelling (I6d step 1) | **Adopted (owner 2026-10-27) and built: a provenance-keyed re-read at training read time** — a producer class per archived book-row (same-observation ladder row, or the WS1 writer's deploy boundary), the ladder price for the .5 rows, and per-block re-decode, keep or demote of migrated rows under a frozen prices-only test (\|mean diff\| ≤ .01, MAD ≤ .03); the archive stays raw; re-inject and one retrain per league. **Killed with it:** a per-cell, per-era logit shift on the book leg (outcome-fitted, and it cannot undo a gate floor or a .5 point mass), the 23:00 close as the training book leg (post-decision), repairing archive rows in place (`merge_archives` keeps `MAX(under_prob)`), dropping the migrated era on its own (NBA keeps no authentic row), re-buying the quotes (~26k credits against ~1k). A per-cell book-CITL column ships report-only | [`archive/researcher_i6d_book_leg_levelling.md`](../archive/researcher_i6d_book_leg_levelling.md); §8.2 #0f |
+| Lead-time-conditional blend weight or temperature (live-gap-2 item 3.2) | **Dead — KILL 2026-10-29** — early NFL picks win no less (recommended gap +.109 first scored 24 h+ out against +.121 on game day, difference −.012 [−.068, +.026]; same prop, line and version Brier difference −.0006 [−.0018, +.0009]); the book improves toward kickoff by only .0006–.0013 Brier and stays calibrated; the Brier-optimal pull toward the model is larger early (λ* .32 against .16) but both sit far below the served 1, so a per-lead weight gains 3.5 × 10⁻⁵ Brier in-sample and nothing walk-forward (±6 × 10⁻⁵), and weighing the book less early (λ = 1.25) worsens Brier .003–.004; training's book read is already a median 24 h before kickoff, so the fitted w is an early-book weight. Killed with it: T(lead), an earlier-cutoff refit, WS-1's time-decay discount. Alive: the level of w at every lead (I6d), a report-only λ* read beside M3 (11-24, §8.2 #0f), first-scoring probabilities in history (owner's call). Re-open only on post-I6d versions with those columns: same-version Δλ lower bound above .38 by game date over 8+ Sundays and 8,000 pairs, then a walk-forward Brier gain ≥ 5 × 10⁻⁴; not before January 2027 | [`archive/researcher_lead_time_blend.md`](../archive/researcher_lead_time_blend.md) |
+| DFS-line centre anchor on posted main-line legs (live-gap-2 §5 item 5, lever L4) | **Dead — KILL 2026-10-29** — a learned pull of the fused centre toward the DFS line is the market-anchored layer #0d forbids (model-free in disguise); with NBA's at-market encompassing β −.11 [−.29, +.11] it fits to near-full strength, which is abstention by another name, and a mean anchor on a right-skewed family leans Under (the even-money line is a median). Alive in its place after the 10-29 briefs: an offline realized-money replay that must prove representative against the live record before any release gate reads it (owner 2026-10-30; live-gap-2 §5 item 5) and L2 as a league-level report-only column; L3 `w_ne` is dead (next rows). Reopen only if the owner reverses the 10-04 rule and a cell's market-median β lower bound clears .40 | [`archive/researcher_market_centre_anchor.md`](../archive/researcher_market_centre_anchor.md) |
+| Importance weighting of the pooled test set toward the live posting distribution (lever L5) | **Dead — KILL 2026-10-29** — the miss sits in P(hit \| q, line type) at the same features, a concept shift that reweighting P(x) cannot move; the weights would be extreme (277 near-even sportsbook rows among 7,375 NBA October test rows). Replaced by L2, which conditions on information known at forecast time (line type and price band) | same brief |
+| Near-even blend weight `w_ne` and a pick'em shrink λ_DFS / T_pickem (live-gap-2 L3, Part 5 item 2); the per-cell L2 screen | **Dead — KILL 2026-10-29** — `w_ne` fails its pre-registered acceptance in both test-set generations (near-even Brier improves in 0 of 3, then 1 of 3 leagues; the NBA tail gap closes .030 / .044 against the .04 bar) and on the levelled matrices the fitted weight is abstention (216 → 5 NBA legs); λ_DFS removes 320 of 320 NBA + NFL pick'em-only recommended legs (the #0d class) and is a no-op in NHL; the per-cell L2 screen ranks the losing cells no better than chance (ρ −.47 in its own convention, τ = 0 at 1.83): no offline statistic ranks them, so L2 survives only as a league-level gap-form column. The gates themselves hold: debiased ECE ≤ .024 on every served cell; the loss is confined to the recommended slice at market lines, where the model is over-confident (optimizer's curse), and the gates' confident bins are 78–93 % the pipeline's own or book-agreeing lines against 80–98 % market lines live | [`archive/researcher_gates_vs_pickem_profit.md`](../archive/researcher_gates_vs_pickem_profit.md) |
+| Learner-class swap, projection-pool widening, restart (owner's question 10-29) | **Dead — KILL 2026-10-29; X1 KILL (owner 2026-11-11) and X3 ACCEPT live / shots and assists, goals killed under the hurdle design (2026-10-30, post-I6f read 2026-11-06; shots and assists carry the knob since 2026-11-11); X2 closed (owner 2026-11-11) after look 1's kill by construction** — the ceiling is information, not the learner: an oracle on each player's true mean would hit .601 NBA / .612 WNBA / .549 NFL at the line and ≈ .500 in NHL and MLB (shots and blocked shots excepted), and the model captures 0–7 % of that room; same-data pool members sit inside the book's price, a context-gated stacker is the killed trust layer, projections have no point-in-time archive; a restart re-buys nothing (the learner surface is ~0.9k lines; the archive since 2023 and the live ledger cannot be re-bought). X1, the learner-and-information audit on five cells (NBA AST / PRA / FG3M, NFL receptions, NHL shots; CatBoost and market-residual arms against the incumbent; accept = incremental R² lower bound ≥ the incumbent's point + .005 and β lower bound > 0 and above the incumbent's, in ≥ 2 of 3 NBA cells; kill = every arm interval covers the incumbent's point; `~/backups/sportstradamus/2026-10-21-live-gap-2/research/model_class_reads/x1/VERDICT.md`): no arm reaches the accept condition in any cell — CatBoost's point incremental R² sits above the incumbent's in all five cells by ≤ .009 inside intervals that overlap almost entirely, every incremental R² is ≤ .018 and every arm's lower bound ≤ .001, and the residual arm adds nothing anywhere; the literal kill rule is blocked only by NBA FG3M's residual-arm β interval [−.29, +.27] sitting entirely below the incumbent's .435 (worse, not better), so the verdict is NEITHER as written and KILL under a one-sided reading (no interval sits above the incumbent); the owner took the one-sided reading (2026-11-11): KILL, no learner lane, and TabPFN / TabM were not run (they waited on a CatBoost signal). X3, the NHL book leg from sportsbook rungs (`book_leg: "rung"` in `stat_meta.json`, inert until a cell carries it; bar and per-cell table in `~/backups/sportstradamus/2026-10-21-live-gap-2/research/model_class_reads/x3/VERDICT.md`): the live replay ACCEPTS — rung − served Brier −0.0033 [−0.0059, −0.0009] on 727 re-legged NHL even-pick legs over 22 dates since 2026-10-05, the gain on Under legs (−0.0059 [−0.0097, −0.0025]; Overs flat) because the served decode leans Under .455–.47 where the rungs sit at .50; the offline fused arm per cell, on the post-I6f read of 2026-11-06 (the kept read): shots ACCEPT (−0.0005 [−0.0008, −0.0002] on 681 qualified rows, no gate flip; live −0.0056), assists ACCEPT (−0.0020 [−0.0034, −0.0006] on 1,073 rows, no gate flip; live −0.0054 [−0.0097, −0.0012]; open on the pre-I6f read), points OPEN (upper bound +0.0001 on 1,301 qualified rows, under the 1,500-row kill floor; rerun about late November), goals KILL (+0.0022 [+0.0005, +0.0036] on 2,597 rows: the hurdle branch solves the rung into a gate at r = 1/cv against a model gate fit at R ≈ 100 with the book's pull on the mean removed — "one rung is one equation" chose the wrong half for that cell; the VERDICT names untested alternatives), blocked / hits / both fantasy cells untestable (no sportsbook rung at any qualified line), shotsAgainst / sogBS / timeOnIce excluded (no DFS ladder). The owner flipped the two cells, NHL shots and assists (`book_leg: "rung"`, 2026-11-11, `35d4fd60`); every other cell keeps the decode (code from push III, 2026-11-06). Carried as open items, not verdicts: every sportsbook ladder in the live window is a single rung (alternate markets exist only in close-layer backfills), so in production the leg is the mean exact-line price across the books whose main line equals the offered line and the interpolation path never fires; and the reader caps nothing on a book's latest poll before the decision (median 19 min old, up to 20 h), a staleness question no read has taken (X2's `fresh` arm would have; X2 is closed). X2, the paper test of the books' raw-rung lean ≥ .55 at the posted line (model-free, so the owner's and report-only; `admin books-lean`, push III): look 1 (2026-11-01, 6,604 picks over 18 dates) kills on every stratum but Sleeper/other, by construction — the pre-registered population is every settled leg at any multiplier, and on it the lean's side is the discounted side on 100 % of shaded Underdog rungs (median payout 1.464, break-even .683, above the .65 lean cap) while the books lean on 14 of 1,964 even rungs; the read says the apps' shade covers the books' lean, not whether the even line lags, so the owner closed X2 on X3's live evidence (2026-11-11; on even-pick legs alone the books lean about 14 times in 19 days, a population that never reaches the 1,000-leg floor): look 1 stands as that finding, there is no look 2, and `admin books-lean` was deleted on 2026-12-01 (git history holds it). `Market Prob` is a decode, not a price: on 597 legs where it leans ≥ .05 while the raw rungs sit within .03 of even its side hits .516, so every "market agrees" read uses the raw rungs at the pick'em line | [`archive/researcher_model_class_and_edge.md`](../archive/researcher_model_class_and_edge.md) |
+| Game-day information the pipeline does not read (availability, weather, officials, market movement, other platforms; owner's question 10-29) | **No breakthrough (2026-10-29): one grade-B input, accepted at point-in-time 2026-10-30; the rest hygiene or dead** — NBA/WNBA availability is priced at decision time (beyond-price −.001 logit, SE .022; the r12 tail replay −2.4..+2.8 pp with ±5 intervals) → hygiene, not edge; NFL injury report / inactives, NHL goalie GSAx and scratches, NBA/WNBA stored movement and dispersion KILLED (≤ 1 pp per SD or within 1 SE of 0); predict-the-close KILLED as a breakthrough (backfill paths are two stale points, so their slope is regression to the mean a coin matches; live net slopes −.018..+.10; NHL-only CLV monitor); the pre-decision fade (31.6 % of recommended legs, hit .493 against .568 when the price moved our way) is #0e's price-path face and a market-observable selection rule (#0d), so a diagnostic only. NFL game wind (passing Overs −12.5 pp against the book price at ≥ 15 mph vs calm in 2024–25 and −14.6 pp on the 2022–23 holdout, receiving −5.6, on game-time actuals) passed its point-in-time forecast pre-test 2026-10-30 — ACCEPT; the collector and the decision-time feature are a new lane (§6.6 D-4). The MLB umpire / park-weather replication on 2026 is a KILL (§6.6 D-5). Forward capture of what the polls already see is live from push II (81c1ed33, 2026-11-06; §6.4 item 3; §6.10 T2a / T2b) and since 2026-11-11 rides every prophecize run, stamped with the run's Scored At: Underdog line states, match and per-line entry counts, MLB and NHL lineups; the NBA lineups join it after the owner's go (2026-11-11, #0h item 8), which also approved weather (NFL, MLB) and every league's injuries (from ESPN) as the next collectors | [`archive/researcher_information_audit.md`](../archive/researcher_information_audit.md) |
+| Over-probability temperature at alternate lines (live-gap-2 Part C; NFL attempts' T at its cap of 10, completions 5.84) | **Adopted 2026-11-22: reference-anchored at serving and in the replay, no training change** — T and the PROB_STAGE post-hoc are fit at each validation row's own line, where a model with no skill at the market line pushes T high, and they used to act at every rung, flattening alternate lines toward .5. Now an offer whose line differs from its authentic sportsbook quote line is priced off that line's served probability by the model's own logit gap (`helpers/distributions.anchor_to_reference`); P at the quote line, and on rows with no authentic quote, is unchanged (a DFS main line never anchors, owner 10-04). Same pickles, `ship priced` P2 dBrier ×10⁻⁴ on the test half: NFL candidate −162 [−183, −131] and control −158 (attempts −599, completions −429), dev NFL −239, NBA −33 [−47, −21], NHL −2.9 [−3.7, −2.1], MLB −0.2 ns, WNBA −28 (17 dates, NEUTRAL); P1 0 by construction; no cell KILL. **Killed with it** (cross-fit by ISO week; each gains at the rungs but worsens NFL P1 by +6 to +47): T = 1, one T fit on many thresholds or on real rungs, T capped at 1.5 or 2, a P-only two-regime map; a distance-dependent T and a fitted lean removal kill NFL receptions on P1 (the lean removal also NHL and MLB). **Open** (research-first): a shape fix (Rung C or a shape temperature) for cells whose rungs want T > 1 (NHL hits, fantasy points); whether the 1.83 legs the anchor creates where the DFS line sits off the sportsbook line win; retiring `prob_recal_isotonic` and NBA PRA's Platt map, each on its own read; whether `TEMPERATURE_BOUNDS` should stay | [`archive/researcher_temperature_rungs.md`](../archive/researcher_temperature_rungs.md) |
 
 ## 4. Locked decisions
 
@@ -337,7 +371,7 @@ width fix is fit to a calibration target and guard-railed on g1/g5 (§6.1 go/no-
 - 2026-07-07 — research for this rework was done by Fable and folded in before the doc edits;
   standing research-first still binds every distribution-family / dispersion build (§7, §8.2).
 
-**Conflict order:** command output > `CLAUDE.md` / `CONTRIBUTING.md` > this doc > roadmap v3.
+**Conflict order:** command output > `AGENTS.md` / `CONTRIBUTING.md` > this doc > roadmap v3.
 If command output contradicts prose here, the output wins — fix the doc in place (minor) or stop
 and ask (material).
 
@@ -364,7 +398,7 @@ A served predictive is built in four independently-swappable stages,
 
 | Axis | Values | Executable today | Unbuilt |
 |---|---|---|---|
-| **Normalization** (retrain) | `ratio_meanyr`, `centered_additive_mean10`, `centered_additive_eb_meanyr_k10`, `ratio_projvol` | 3 of 4 carry a Gate-4 SkewNormal decode (`scorecard._decode_sn_loc_scale`; EB off the dumped `GlobalMean`) | `ratio_projvol` refuted → §6.9 count offset (§6.2) |
+| **Normalization** (retrain) | `ratio_meanyr`, `centered_additive_mean10`, `centered_additive_eb_meanyr_k10`, `ratio_projvol` | 3 of 4 carry a Gate-4 SkewNormal decode (`predictive.decode_sn_loc_scale`; EB off the dumped `GlobalMean`) | `ratio_projvol` refuted → §6.9 count offset (§6.2) |
 | **Model/loss** (retrain) | dist-loss `nll`/`crps`; variance / soft-cal regularizer; calibration-constrained HP selection; σ-head stabilization | dist-loss via `--dist-training-loss`; HP selection via `--hpo-selection calibrated`; stabilization via `--stabilization MAD\|L2` (§6.1) | in-training PIT regularizer / decoupled-σ fit (§6.5) |
 | **Blend** (retrain weight + research-gated structure) | blend-loss `nll`/`crps`; `fused_loc` pool; book recovery; BLP wrapper; p_book noise | blend-loss via `--blending-loss-fn` (`fit_model_weight_crps` built); current `fused_loc` pool | density-LOP fix, power de-vig, book recovery, p_book noise, free post-hoc `w`-refit (§6.5); **BLP + decoupled blend probed NO-GO** (§3.4, §10 2026-06-26) |
 | **Calibration** (auto-fit, not searched) | location (`roe_mean`/`isotonic_mean`); scale+shape (`dispersion_cal` + joint `skew_cal`; count PIT-KS retarget); full-CDF (isotonic-PIT / IDR) | location + scale+shape shipped; count PIT-KS retarget via `--count-dispersion-objective pit_ks` (§6.1 Rung B′); whole-CDF isotonic-PIT recal shipped on **continuous** cells (§6.1 Rung C — PA ships, `[[rung_c_whole_cdf_recal]]`) | Rung-C-on-**count** dead (`[[rung_c_whole_cdf_recal]]`); IDR variant unbuilt |
@@ -410,7 +444,7 @@ A served predictive is built in four independently-swappable stages,
 - Each corner is scored **holdout-blind**: `--holdout-blind` drops the ship gate's rows from the run
   entirely and cross-fits the calibration head out-of-fold, player-disjoint, over the validation
   frame, so selection never adapts against the rows the ship decision uses. The ranker calls
-  `scorecard.gate_row` on the dump, the same code production ships on (no test re-fit; that oversold
+  `gate_rows.gate_row` on the dump, the same code production ships on (no test re-fit; that oversold
   the screen and was removed in `4d80f603`). Rows carry `eval_split = crossfit_validation`; the
   older holdout-scored rows carry `<NA>` and are inert to both the resume cache and confirm's
   nomination lane. The objective is negative **min-gate slack**: one scalar, positive iff
@@ -423,12 +457,22 @@ A served predictive is built in four independently-swappable stages,
   two-part and rushing-yards affine corners.
 - `--confirm` requires the selected spec to expose `confirm`, `full_hpo`, `score`, and `serve`; a
   research-only family such as Mixture cannot slip through. It rejects noncanonical controls or
-  stale corner/matrix/split identity, persists the exact controls (a structural method persists
-  as its `posthoc` slug), and launches full HPO on that persisted recipe, forwarding any control
-  that does not persist. It then exact-compares the pickle, test
-  CSV, and `model_stats.parquet` identities before accepting the official scorecard verdict. An
-  all-six-gate pass keeps `withheld → devel`; any failure auto-reverts the cell's config and
-  artifacts. `--yes` runs it unattended.
+  stale corner/matrix/split identity. Each undecided nominee then trains at full HPO in a research
+  sandbox (`meditate --holdout-blind --artifact-output`, every control as a flag, `stat_meta.json`
+  untouched) and is scored by the board's own scorer on the cross-fit validation half; a g4-only
+  miss earns one blind rerun under `hpo_selection: calibrated`, which ranks in its place. A
+  withheld cell's pick is the blind six-gate passer with the most slack; on a live cell a
+  contender must also pass S1–S3 against the incumbent recipe's own blind run. Only the pick is
+  persisted (a structural method persists as its `posthoc` slug) and refit canonically with
+  `--params-from <its sandbox pickle>`, so the booster that ships is the one that ranked; the
+  pickle, test CSV, and `model_stats.parquet` identities are exact-compared before the official
+  scorecard verdict, read once. An all-six-gate pass keeps `withheld → devel` (a live cell also
+  needs S1–S3 on the test half and the promote prompt); any failure auto-reverts the cell's
+  config and artifacts and ends its walk, so no second nominee is read on the test half. Each
+  blind row and the one test row land in the nominee ledger with their `eval_split`
+  (`crossfit_validation` / `test`); the board's discounts, P(ship) table and timing estimate read
+  the blind rows only. Known limits are in `confirm.py`'s module docstring. `--yes` runs it
+  unattended.
 
 **Registered-corner reproducibility rule.** Every swept control, including
 `dist_training_loss`, either persists in `stat_meta.json` or is forwarded explicitly to full HPO.
@@ -454,7 +498,7 @@ identity; a structural adapter dispatches only from that validated selector. Ide
 base-family legacy artifacts remain compatible, but a legacy structural blob without generic
 identity fails closed. A cell that fails any of those checks is skipped with a warning and serves
 nothing, rather than raising — an unservable pickle is a known state, not a crash, so it warns
-without the traceback `_match_league_offers`' per-market bulkhead logs for a real failure. The
+without the traceback `model.serve.score_league`'s per-market bulkhead logs for a real failure. The
 signed recipe is also checked against every independently persisted
 runtime field (distribution, normalization/normalized semantics, SN parameterization, ZINB mode,
 and fixed posthoc settings). Live supersession requires the fresh candidate-bound `model_stats`
@@ -499,7 +543,7 @@ machinery exists (`blending_loss_fn` carried `crps` before `fit_model_weight_crp
 
 ### The operating loop — three manual residues on top of the engine
 
-`--confirm` automates the persist → full-HPO → keep-on-all-six-gates / auto-revert loop. Three judgment
+`--confirm` automates the blind full-HPO ranking → persist and refit the pick → keep-on-all-six-gates / auto-revert loop. Three judgment
 calls the automation cannot fully encode still need an operator:
 
 1. **Near-miss walks.** Confirm the reproducible top-K (2–3), including corners that *fail* the
@@ -524,9 +568,10 @@ calls the automation cannot fully encode still need an operator:
    re-confirm: PR shipped *only* under calibrated, g4 0.0516 → 0.0423, and carries the persisted
    field; PA was a calibrated no-op — fallback fired, g4 ≈ 0.058 either way — and DREB a 0.0508
    near-miss, both held.) The loss→calibrated direction is now automated in the walk: a nominee
-   failing ship on a g4-only near-miss is retried once under `calibrated` and a shipping retry
-   persists the pin (`confirm._retrain_with_calibrated_retry`); the calibrated-*first* doctrine
-   above stays manual — automating it would double every SkewNormal nominee's cost. The weekly
+   whose blind run misses on g4 alone is rerun blind once under `calibrated`, the retry ranks in
+   its place, and a chosen retry persists the pin with its recipe (`confirm_runs.measure_blind`);
+   the calibrated-*first* doctrine above stays manual — automating it would double every SkewNormal
+   nominee's cost. The weekly
    `meditate` never retries; it trains each cell once with the persisted knob. **The Experiment-2
    sunset path is dead:** the calibrated-everywhere default flip was killed by its pre-registered
    criteria (§6.1 Lever 1 — 1/4 failing cells improved, MLB g1 breach), so the retry machinery
@@ -569,7 +614,7 @@ free-passer sweep below; NFL candidates first (the binding league, §6.9). **Sco
 running sweep OWNS `stat_meta.json` — never `meditate` or hand-edit it while one runs (the §3
 concurrency probe). **Counts:** always re-derive from the §3 board-rollup and shipped-counts
 blocks; this section never restates them. Ships flow through the deterministic-ranks / real-HPO-
-ships law and the devel-ship-curator PR.
+ships law and the devel rule (AGENTS.md "Boundaries").
 
 Entry: none — this recurs.
 
@@ -578,7 +623,7 @@ Entry: none — this recurs.
    (the 2026-06 sweep found three WNBA cells, since promoted). After any lever or data change
    and at least monthly, `sportstradamus ship config` reports `ship == True` rows still
    `shipped: "withheld"` (`graduation.free_passer_cells`, report-only on both branches, so the
-   monthly `gate-status` cron logs them as `FREE-PASSER` lines); re-confirm each on the official
+   monthly `gate status` stage logs them as `FREE-PASSER` lines); re-confirm each on the official
    scorecard and flip it by hand. The flip stays manual: if the official scorecard disagrees with
    a sweep pass, that disagreement is a scorer bug to chase before anything else ships.
    *Acceptance:* no `ship == True ∧ withheld` rows older than a month.
@@ -646,14 +691,14 @@ Entry: cell fails g4 (either direction) or g2/g3.
   reuses the `platt` blob so serving is unchanged.
 - **Rung B — scale + shape (joint `(c, skew_cal)`, shipped).** Per-cell scale `c` fit so the
   served predictive PIT is Uniform, inside
-  [`pipeline._step_calibrate_dispersion`](../../src/sportstradamus/training/pipeline.py) with
-  objective `scorecard._randomized_pit_ks`, applied via
-  [`model_prob._dispersion_calibrate`](../../src/sportstradamus/prediction/model_prob.py). The
+  [`dispersion.step_calibrate_dispersion`](../../src/sportstradamus/training/dispersion.py) with
+  objective `gate_shape.randomized_pit_ks`, applied via
+  [`model_prob.dispersion_calibrate`](../../src/sportstradamus/model/model_prob.py). The
   additive skew `skew_cal` on the served SkewNormal `alpha` is fit *jointly* with `c` against
   the same PIT-KS — additive not multiplicative because the direct parameterization has a
   Fisher-information singularity at `alpha = 0` (Hallin & Ley 2014), so `alpha × k` injects no
   skew; joint strictly dominates sequential on the binding under-skew cells. Fit in
-  centered-skewness space (clamp `|s| ≤ 8`, `_DISPERSION_SKEW_BOUNDS`, widened from ±3 on
+  centered-skewness space (clamp `|s| ≤ 8`, `DISPERSION_SKEW_BOUNDS`, widened from ±3 on
   2026-08-26), warm-started from the scale-only `c` at each of s ∈ {−1.5, 0, 1.5, 3, 6}
   (`_DISPERSION_SKEW_STARTS`), ship at val
   `pit_ks < 0.040` (val→test discount +0.008–0.010). Fit, dump, and gate all act on the *served*
@@ -671,8 +716,8 @@ Entry: cell fails g4 (either direction) or g2/g3.
   The count-branch `dispersion_cal` minimizes CRPS while the gate scores PIT-KS, so re-targeting
   the fit at the gate's own statistic is the obvious move; minimizing CRPS does not guarantee a
   calibrated PIT. Built as
-  [`pipeline._dispersion_pit_ks_loss`](../../src/sportstradamus/training/pipeline.py) (mirrors
-  `_dispersion_crps_loss`, swaps the objective for `scorecard._randomized_pit_ks`), selected by
+  [`dispersion.dispersion_pit_ks_loss`](../../src/sportstradamus/training/dispersion.py) (mirrors
+  `_dispersion_crps_loss`, swaps the objective for `gate_shape.randomized_pit_ks`), selected by
   `meditate --count-dispersion-objective pit_ks`; default `crps` keeps production. **Exp-3
   verdict — default flip NOT adopted:** directionally right, an order of magnitude too small to
   matter. A 44-cell offline replay (6 seeded half-splits, base shape recovered by dividing out
@@ -735,7 +780,7 @@ upstream of the polish. Both default to current production.
   the marginal residual SD is homoscedastically calibrated "for free." The fix is the *selection
   mechanism*, not the loss — v3 (brief `researcher_lever1_v3`): the Optuna objective is
   the **raw CV loss** and each trial's served PIT-KS — measured **out-of-fold** from the fold
-  boosters `model.cv` already trains (`pipeline.predict_cv_oof_params`; explicit contiguous
+  boosters `model.cv` already trains (`calibrated_search.predict_cv_oof_params`; explicit contiguous
   folds; no per-trial refit; ~4.7× the validation rows ⇒ 2.16× tighter KS) — reaches the sampler
   as a **feasibility constraint** (`TPESampler(constraints_func=…)`, optuna 4.9.0, Deb rule).
   This retires the v2 `CRPS + 10·max(0, KS − τ)` hinge, which was lexicographic whenever
@@ -746,12 +791,12 @@ upstream of the polish. Both default to current production.
   subject to calibration"; ESL §7.10 one-SE rule). Built across
   [`hyperparams.run_hyper_opt(calibration_penalty=…)`](../../src/sportstradamus/training/hyperparams.py)
   and the per-trial evaluator
-  [`pipeline._calibration_penalty`](../../src/sportstradamus/training/pipeline.py). The measure
+  [`calibrated_search.build_calibration_penalty`](../../src/sportstradamus/training/calibrated_search.py). The measure
   fits the gate's joint `(c, s)` (the v2 c-only closure's `s = 0` blindfold was worth 0.03–0.04
   KS on the NFL SN cells), and the SkewNormal statistic is the **max over two book-blended
   frames** — the OOF pool and the validation split, the latter predicted refit-free by averaging
-  the fold boosters' raw margins (`pipeline.predict_cv_ensemble_params`;
-  `pipeline._blend_oof_skewnormal` mirrors `_fuse_skewnormal` on both). Both legs are mandatory,
+  the fold boosters' raw margins (`calibrated_search.predict_cv_ensemble_params`;
+  `calibrated_search._blend_oof_skewnormal` mirrors `_fuse_skewnormal` on both). Both legs are mandatory,
   not optional fidelity, and each was forced by a live failure mode Exp-2 exposed on MLB hits
   allowed (model_weight ≈ 0.12): a **model-only** measure Goodharts on book-dominated cells (the
   static ladder's ≤0.004 blend gap on *fixed* artifacts inverted under search pressure — 280
@@ -801,7 +846,7 @@ upstream of the polish. Both default to current production.
 
 **Acceptance (per cell, on validation, before ship):** `pit_ks` below `max(0.05, 1.358/√n)`
 **and** g1 Brier-skill drop ≤ 0.01 **and** g5 ECE < 0.075. Any served calibration object
-(scale, skew, Rung-C map) must be written to the test-CSV dump (`_step_persist_artifacts`) and
+(scale, skew, Rung-C map) must be written to the test-CSV dump (`step_persist_artifacts`) and
 applied identically at inference — pickle key + legacy fallback + byte-identical round-trip test
 (§7.3).
 
@@ -883,8 +928,8 @@ dead columns.
    their `gametime`/`own rest`/`opp rest` inputs never backfilled; see the §10 ledger).
 3. **QW-5 / A-1 — harvest more from the existing comp pool (NBA/WNBA/NFL/NHL).** The pool
    already computes pairs + distances (`_comp_pairs`, cached); emitting more aggregates is
-   near-free. In `_apply_comp_features` / `_nonmlb_comp_features` add: distance-weighted comp
-   **std**, comp **trend** (weighted mean of comps' `growth`), opponent-conditional comp mean on
+   near-free. In `apply_comp_features` / `nonmlb_comp_features` (`stats/comp_features.py`) add:
+   distance-weighted comp **std**, comp **trend** (weighted mean of comps' `growth`), opponent-conditional comp mean on
    the **raw scale** (today only the z-score is emitted), recency weighting of comp outcomes in
    the opponent merge. Evidence: `comps z` is a stable top-15 feature at ~10% importance —
    informative and under-harvested.
@@ -932,10 +977,18 @@ booms), Johnson SU as a LightGBMLSS default (not in the pinned 0.6.1), and ZINB-
 2. **M-3 / B-4 — schedule-derived fatigue.** B2B, 3-in-4, opponent-rest differential,
    travel/timezone — zero-scrape derivables from schedules already fetched + one new static
    stadium lat/lon/dome table under `src/sportstradamus/data/`. Order: NBA/WNBA/NHL first
-   (schedule density), then NFL/MLB. The stadium table is also D-4's dependency.
+   (schedule density), then NFL/MLB. The stadium table now has a tested consumer, NFL game wind
+   (§6.6 D-4): it must carry neutral and international sites and the per-game status of
+   retractable roofs.
 3. **M-4 / D-3 — NBA/WNBA starter flag.** nba_api boxscores carry `START_POSITION`
-   historically, so it backfills leakage-clean; emit starter flag + "starters missing" count.
-   Both leagues in one PR.
+   historically, but it is an actual, not a point-in-time fact: starters are confirmed only
+   ~0–60 min before tip and the daily-lineups history keeps the final state (stamps −46 to
+   +163 min from tip), so a backfilled flag leaks for any leg scored before confirmation and
+   for training's noon-UTC read (2026-10-29 audit). Build it from forward capture of the
+   Expected / Confirmed lineup states (§6.10 T2a) or restrict it to decisions inside the
+   confirmation window (the official injury-report PDFs are out: owner 2026-11-11, §8.2 #0h item 8); emit starter flag + "starters missing" count.
+   Both leagues in one PR. Expect hygiene, not edge: availability is priced at decision time
+   (§3.4).
 4. **M-5 / A-2 — comp-weight re-optimization with the stability gate.** Idle tooling exists:
    [`comp_feature_stability.py`](../../src/sportstradamus/scripts/comp_feature_stability.py)
    (YoY keep/transform/drop),
@@ -1102,7 +1155,7 @@ indefinitely** (density embeds t-CDF; torch lacks `betainc`; SHASH δ<1 covers t
 or g1 BSS drop >0.01 / g5 ≥0.075 = no-ship; 0/2 pilots ⇒ cohort → SHASH. Stacking: centered-SN
 supersedes `skew_cal`'s role but the joint (c, s) stays as residual polisher; never carry a Rung-C
 blob across a family swap; per cell max = parametric (c,s) **or** one monotone CDF map, never both
-(enforced in `pipeline._step_calibrate_dispersion`).
+(enforced in `dispersion.step_calibrate_dispersion`).
 
 **Count — exact-normalized Double Poisson (R1 verdict; ~3 build sessions + 1 pilot).** A repo-local
 custom LightGBMLSS distribution mirroring `skew_normal.py` (torch `Distribution` + ~70-line
@@ -1160,9 +1213,9 @@ global multi-task pooling across cells is the horizon item, not this push.
 S1 *evidence-gated*: drop the dominated joint-ZINB sweep axis once the W1 boards confirm it never
 wins a cell (ZINB grid 8→4 corners; the mode stays supported for pinned cells). Evidence through
 the NBA + NHL boards: 132 joint corners on the board, 0 shipping, best slack −0.166 — MLB/WNBA
-boards are the last word before landing. S2: retire
-`count_family_screen.py` to `src/deprecated/` post-campaign (verdict delivered; labels proved
-weak per-cell predictors). S3 *guard*: a knob-contract golden asserting stat_meta knob ↔ pickle
+boards are the last word before landing. S2 DONE
+(2026-12-01): `count_family_screen.py` and its admin command deleted (verdict delivered; labels
+proved weak per-cell predictors). S3 *guard*: a knob-contract golden asserting stat_meta knob ↔ pickle
 filedict ↔ serve-side seed parity — the offset_mode / sn_param drift class, caught by hand twice.
 S4 **BUILT** (2026-07-19, commit 8c33d1f5): `dist_training_loss` persists per cell (stat_meta
 field + meditate per-cell knob resolution); every swept axis now ships, so the ranks-only-corner
@@ -1196,7 +1249,7 @@ six-gate heldout, not a favorable validation screen.
 
 **Structured integer follow-on — research-only, owner-blocked.** An exact pure kernel now exists
 in `src/sportstradamus/helpers/integer_distribution.py`, with goldens in
-`tests/golden/test_integer_distribution.py`: it owns integer endpoints `F(y−1), F(y)`, seeded
+`tests/golden/test_distributions.py`: it owns integer endpoints `F(y−1), F(y)`, seeded
 randomized PIT, and mutually exclusive whole-/half-line `(under, push, over)` settlement. It is
 deliberately **not production-wired** into training, scorecard, or serving. The owner must first
 select one book/score contract: the recommended push-void conditional binary comparison with a
@@ -1229,8 +1282,8 @@ applicability, so the board sweep can now search the method on all 43 continuous
 ships without the six gates. Serving (`model_prob`) resolves each cell's role spec with
 `role_spec_for(league, market)` and fails loud only on a cell with no registered spec or a
 non-SkewNormal one, so a non-NFL ship needs no serve-side change. The two structural heads share
-one config-driven engine in `training/group_conditional_cdf/` (`TWO_PART_CONFIG` /
-`AFFINE_CONFIG` → `fit_group_conditional_cdf`); the pickle carries the fit under
+one engine in `training/group_conditional_cdf/` (`fit_two_part_groupcdf` /
+`fit_affine_groupcdf`); the pickle carries the fit under
 `structural_calibration`.
 
 **Small-sample / hierarchical layer (the NFL wall), cheapest-first.** Partial pooling dominates at
@@ -1244,11 +1297,49 @@ try before the full hierarchical build; GBDTs stay the backbone. (c) **Hierarchi
 (rushing-yards QB ~19 vs RB ~37); selective, min-row guard + pooled fallback. **Monotone priors**
 (`monotone_priors.json`) for NFL small-n volume cells — only priors with mechanical meaning.
 
-**Research-brief-flagged feature items** (brief settles the leakage / information boundary before
-build): **C-3** line-movement & book-disagreement (`get_movement`/`get_ev_history` exist, resolve at
-`target_at`); **B-5** missing-value semantics (both `fillna(0)` sites, one PR — parity rule); **L-3**
-injuries/inactives + usage vacuum (report-timestamp leakage); **D-4** weather (Open-Meteo, needs the
-M-3 stadium table); **D-5** referee/umpire (lowest priority).
+**Research-brief-flagged feature items — settled by the 2026-10-29 information audit**
+([`archive/researcher_information_audit.md`](../archive/researcher_information_audit.md); the §8.2
+research-first trigger is discharged for C-3, L-3, D-4 and D-5). **C-3** line-movement &
+book-disagreement: NBA/WNBA KILLED (−.056 logit (.095) / −.021 (.375); calibration flat across
+dispersion); NHL research only (era mismatch: backfill paths are two stale points, full paths only
+from 2026-07); the NFL few-book overconfidence of the consensus (calibration slope .40 / .48 / .69 /
+.96 at 1–2 / 3–4 / 5–7 / 8+ books) routes to the I6d book leg. **B-5** missing-value semantics (both
+`fillna(0)` sites, one PR — parity rule) is not an information source and stays open. **L-3**
+injuries/inactives + usage vacuum: NBA/WNBA hygiene, not edge (priced at decision time; the leakage
+boundary is in §6.4 item 3; WNBA forward-only from May 2027); NFL KILLED. **D-4** weather: NFL game
+wind is the one grade-B input, and it passed the one-day point-in-time pre-test 2026-10-30
+(`~/backups/sportstradamus/2026-10-21-live-gap-2/research/wind_pit_reads/VERDICT.md`: Open-Meteo
+forecasts at the outdoor 2022–25 games, residuals built as the audit's r09b / r09c with only `wind`
+changed; one-sided, windy = forecast ≥ 15 mph averaged over the kickoff hour and the next three)
+against the pre-registered bar of passing ≤ −6 pp and passing + receiving ≤ −3 pp at p < .05 (kill
+at > −3 pp or p > .20): the short-lead arm pooled 2022–25 reads passing −14.2 pp (Welch p .034, 23
+windy / 744 calm games), passing + receiving −7.7 pp (p .005) and dose-response ρ −.084 (p .010);
+the day-1 arm 2024–25, the decision-time-honest read for picks placed the day before, reads −21.7 pp
+(p .003) and −9.3 pp (p .007) and clears the bar on its own. The build is a new lane, not
+live-gap-2: a 2–3 day build (the M-3 stadium table, for which `wind_pit_reads/stadiums.csv` spells
+the 31 outdoor / open sites as nflverse 2022–25 does while the 2026 rows rename seven — Highmark
+Stadium, EverBank Stadium, Huntington Bank Field, Northwest Stadium, Tottenham Hotspur Stadium,
+Estadio Banorte, Maracana Stadium; a `weather` collector snapshot per prophecize run; the feature
+carries the continuous forecast wind as of strictly before the decision, not a ≥ 15 mph flag,
+because the 4-hour grid mean selects stronger systems than nflverse's single reading and the
+dose-response holds on both arms; dome → 0, missing → NaN) and the NFL rebuild. Live acceptance Nov
+2026–Jan 2027 needs no code (both APIs return the as-of forecast afterwards): passing and receiving
+Unders at ≥ 15 mph ≥ .546 with a game-clustered 90 % lower bound > .50 after ≥ 10 windy games and a
+residual against Underdog's close ≤ −3 pp; kill at ≤ .50 or > −1 pp. Plan on half the measured
+effect and 15–20 games a season. Open-Meteo confirmed 2026-11-11 that the
+owner's use fits its free tier (no licence under the call cap), and the owner approved the
+collector that day for every outdoor and retractable-roof NFL and MLB venue: every prophecize
+run, forecasts at least four days out, and the archives for training (§8.2 #0h item 8). MLB
+weather is priced, and the 2026 replication kills the wind-out term
+(`~/backups/sportstradamus/2026-10-21-live-gap-2/research/information_audit_reads/mlb_rep/VERDICT.md`:
+home runs +0.48 pp per 5 mph out at date-clustered p .349 on 21,335 props / 138 dates, against
+2025's +.64 pp, z 2.0; temperature was n.s. in 2025 and reads +0.87 pp per 10 °F at p .029 in 2026
+on game-time actuals with no pre-registered bar, so any temperature read needs its own bar on an
+unseen season); indoor leagues n/a. **D-5** referee/umpire: the MLB umpire strikeout tendency (grade
+C on 2024: batter K +.68 pp per SD, z 2.1; pitcher K +0.044 (0.032) logit per SD = +1.10 pp at p =
+.5, z 1.4, n.s.) fails its 2026 replication — pitcher K −1.08 pp per SD at clustered p .254 on 3,259
+props / 143 dates — so with both pre-registered terms above p = .20 the verdict is KILL: no umpire /
+park-weather feature build for the 2027 MLB cells; referees elsewhere parked.
 
 ### §6.7 WS-2 — MLB + NHL post-GO grind
 
@@ -1258,7 +1349,8 @@ normal gates; the per-league activation detail stays in
 
 **Reality (re-derive counts from §3).** Both leagues are live and the league-activation guard is
 empty (§6), so their withheld cells walk the §6 operating loop like any other. Their book-honesty
-repair is done (§3.2), so a g1 failure there grades against a real book.
+repair is done (§3.2), so a g1 failure there grades against a real book, bar the .5-priced rows
+of §8.2 #0f.
 
 MLB/NHL are also not "efficient cells with nothing to learn" — they are starved of inputs (raw
 `stat_types`: MLB 13, NHL 14, vs NBA 138; ~100–120 matrix columns vs ~460–480). Closing that
@@ -1276,12 +1368,15 @@ input gap is the parity build:
 2. **QW-3 / C-1 — MLB batting order reaches the matrix (S).** Today it cannot: the gamelog
    stores `battingOrder` and `starting batter` per row, but `_join_defense_and_parks` overwrites
    `Player depth` with `Player position` for MLB before `get_stats` returns, so no MLB model
-   carries batting order — `tests/golden/test_mlb_batting_order_not_a_feature.py` pins that. The
-   lever adds batting order as its own column (keeping the position flag) and replaces that pin.
+   carries batting order. The lever adds batting order as its own column (keeping the position
+   flag).
    Document the skew: training sees the realized same-day lineup, live sees announced-or-mode.
-3. **A-3 / L-2 — time-gated MLB comps (depends on L-1).** The one documented open comp leakage
-   (`TODO(comp-leakage-mlb)` in `_ensure_comps`): MLB reuses today-state Savant affinity CSVs
-   across every training gameday. Build MLB comp profiles from as-of statcast aggregates, add an
+3. **A-3 / L-2 — time-gated MLB comps (depends on L-1).** The one documented open comp leakage.
+   Every other league's `_compute_comps` bounds its pool by `target_game_date`; `StatsMLB` has no
+   override and reads the Savant affinity CSVs `StatsMLB.load` loads
+   (`affinity_pitchersBySHV_matchScores.csv`, `affinity_hittersByHittingProfile_matchScores.csv`),
+   which are current-state only, so `Stats._ensure_comps` hands every training gameday the same
+   today-state pool. The fix needs historical baseballsavant exports. Build MLB comp profiles from as-of statcast aggregates, add an
    MLB block to `playerCompStats.json`, retire the affinity CSVs to cold-start fallback; extend
    the comp week-gating tests.
 4. **M-9 / D-2 — NHL foundation: goalie quality + xG breadth (greenfield).** The scraping
@@ -1290,7 +1385,10 @@ input gap is the parity build:
    into the matrix and widening skater/team `stat_types` with MoneyPuck xG aggregates. Validate
    NHL comps (machinery + `playerCompStats.json[NHL]` exist). **Greenfield rule: start lean** —
    there is no incumbent baseline, the first scorecard IS the baseline; do not import NFL-width
-   column counts without SHAP evidence.
+   column counts without SHAP evidence. **Goalie half deprioritized (2026-10-29 audit):**
+   opposing-goalie GSAx is worth at most 0.7 pp per SD against the model and −0.4 pp (SE 0.3)
+   beyond the decision price even with the actual-starter leak, the NHL API publishes no projected
+   starter, and vacated time on ice from scratches reads ≈ 0; the xG half is untested.
 
 Anti-drift guard: foundation leagues have slower feedback while refinement leagues confirm fast —
 hold the equal-effort budget (§4) so effort does not silently flow to wherever feedback is
@@ -1317,7 +1415,7 @@ most axes. The session's job at this stage is the **D5 decision packet** for the
 3. **Live-drift readiness.** By D5 the Gate-2 soak archive should hold months of live per-cell
    metrics (`data/runtime/live_metrics_per_market.parquet`, 7d/30d windows) — report whether
    drift/regime detection (e.g., league-wide 3PA trends) is signal-worthy yet.
-4. **Branch-ladder question.** Ship-75 ships per-cell from research → devel via the curator. If
+4. **Branch-ladder question.** Ship-75 ships per-cell from research → devel via a worktree branch. If
    Ship-90's tightened gates need a more disciplined staging pipeline, the `devel-foundation`
    buffer branch is the named option — owner decides.
 5. **Inference-cost check.** Per-cell calibration objects accrete (pickle keys: `temperature`,
@@ -1400,15 +1498,16 @@ snapshot.
   rushing-tds, receiving-tds): the 2026-09-29 owner decision superseded the coin-flip ruling —
   Gate 1 scores sportsbook quotes only, a DFS-only cohort is the `pickem` class, and a cell
   with no sportsbook rows is book-less (Gate 1 blank ⇒ pass, gates 2–6 decide);
-  (b) synthetic and `pickem` rows never enter Gate 1 (`scorecard._priced_rows` scores
+  (b) synthetic and `pickem` rows never enter Gate 1 (`gate_probability._priced_rows` scores
   `QuoteAuthenticity == authentic` only); (c) **tds ev-clamp bug — FIXED**:
   the population zi (0.777) refutes every quoted-star tds price (selection: books quote likely
   scorers), so `get_ev` clamped and confer persisted ev = 5×line on all 20,840 rows since
   2026-06. Fix: the moneylines parser stores a NULL ev + shape-free quote for gate-refuted
-  prices (`_event_player_props`; both live confer and close-lines route through it; the DFS
+  prices (`_event_player_props`; both live confer and vigil route through it; the DFS
   clamp semantics stay pinned); the poisoned evs are NULLed in the archive (quotes kept) and
   the tds matrix purged pending regen; (d) count-cell book decode round-trips ev→odds through
-  drifting cv/zi — the matrix build should read the WS-1 `under_prob` column directly. Seed-row
+  drifting cv/zi — the matrix build should read the WS-1 `under_prob` column directly (true for
+  native rows only: a migrated row's `under_prob` carries the 06-28 decode, §8.2 #0f). Seed-row
   cleanup applied + matrices swapped from `staging_nfl_book_repair/` (`[[breadth75_campaign]]`).
 - **At-market information (R3, honest-receipts lane).** Within cell, the NFL models carry no
   information beyond the market: logistic encompassing b_model is .03 (.04) offline, ≈ 0 at every
@@ -1446,7 +1545,7 @@ decision packet, never a session edit.
 1. **Era-aware profitability read.** Never aggregate the whole history (it mixes model
    generations). Segment by model era and read recent windows. Era attribution comes from the
    model-version stamp (`model_version = yyyymmdd.norm-slug.sha8`, set at train time by
-   `pipeline._model_version` and written onto every scored offer as `Model Version`, so it reaches
+   `model_pickle._model_version` and written onto every scored offer as `Model Version`, so it reaches
    `history.parquet`). Rows from before the stamp (2026-07-09) carry none: approximate their era
    with the per-cell **calibration fingerprint** `(Dist, CV, Temperature, Disp Cal, Step)` +
    `stat_meta.json` git flip dates (one-shot `sportstradamus admin backfill-history-eras` →
@@ -1461,13 +1560,24 @@ decision packet, never a session edit.
 3. **Selection/sizing fixes, replay-validated first.** Validate every change in
    `strategies/profit_sim.py` (replay over resolved history) **before** touching code: an EV
    threshold by decile, selection-aware shrinkage in `strategies/kelly.py`, a CLV / time-decay
-   discount. Ship the config change through refactoring-specialist + the devel-ship-curator PR.
+   discount. Ship the config change through `/tidy` + a worktree branch fast-forwarded to `devel`.
 
 **Where this stands (honest-receipts lane).** Step 1's era-aware read is `realized.py`: posted
 sides at the platform payout, split by Model Version. Of step 3's candidates, shrink-to-book and the
 selection-aware trust layer are both killed (§3.4). What remains of the selected-tail gap is
 selection on disagreement, not sizing (§8.2 #0e), so judge any further change on the tail scorecard
-and the Receipts recommended cohort, at like version ages.
+and the Receipts recommended cohort, at like version ages. Post-decision line movement does not cause
+the live gap (2026-10-29 audit; 1,182 recommended 1.83 legs since 10-09: platform −0.34 pp [−0.50,
+−0.21], books −0.14 [−0.44, +0.08], 84–99 % of legs unmoved); the pre-decision fade (−1.01 pp, a third
+of legs, hit .493 against .568 when the price had moved our way) is #0e's price-path face and stays a
+report-only diagnostic. Two pre-registered WS-1 monitors wait on the forward capture of §6.4 item 3:
+**T2a**, the news guard — recommended legs whose game saw an Underdog suspension or a teammate's move
+to Out / Doubtful within 3 h before the decision, against the rest; read at ≥ 300 flagged legs (about
+2027-01-15); accept a hit difference ≤ −4 pp with a 90 % date-clustered interval below 0, which yields
+an abstention proposal for the owner, not a session change; re-read at 600, kill if not accepted —
+and **T2b**, popularity: outcome ~ logit of Underdog's implied p + lobby `entry_count` z,
+date-clustered, ≥ 5,000 legs; accept |coefficient| ≥ 2 pp per SD at p < .01 with the same sign in
+both halves; expected to fail.
 
 **Kill:** replay too confounded to adjudicate → a pre-registered **live A/B via the sim-bettor
 ledger** (roadmap D6). A serving-side *mechanism* implicated (not just sizing) → `research-analyst`
@@ -1487,7 +1597,8 @@ Copula research is **done** (R3 brief
   / pitcher strikeouts), NBA 4.2M (PTS/REB/AST/FG3M alternates, 2024-10→2026-06), NHL 3.5M (7
   markets, 2023-10→2026-06), NFL 523k (yardage + receptions alternates, two seasons), WNBA 314k.
   MLB/NHL additionally carry a **close-layer dual snapshot** (`observed_at` 23:00,
-  evaluation-only vs the 01:00 feature layer) over their core windows — open→close movement and
+  beside the 01:00 feature layer; training reads it for games starting at or after 00:00 UTC under
+  the start-minus-1-h quote rule, 2026-11-20) over their core windows — open→close movement and
   CLV are computable per slot (C-3's raw material; the feature build stays §8.2-gated). The
   standing tail read on `g4_tail_pit_ks` + central50/80 is runnable at scale, and the
   §6.5-deferred ladder-lift re-test (book-CDF fit on real rungs, previously blocked on an empty
@@ -1506,7 +1617,7 @@ Copula research is **done** (R3 brief
   tails AND pooled pseudo-MLE with one ν per league gives ΔAIC≥10, ν̂≤15 — never per-pair ν). EB
   shrinkage is **two-level hierarchical in Fisher-z** (team → pair-type mean → 0), not the
   incumbent's shrink-thin-pairs-toward-zero (a bias against the lane's own edge). Reuse
-  `correlate.py` (`_residualize_gamelog`, the cache, matmul Spearman, `2·sin(πρ_S/6)` remap,
+  `correlate.py` (`residualize_gamelog`, the cache, matmul Spearman, `2·sin(πρ_S/6)` remap,
   `_nearest_psd`). **Census script** `census_parlay_pairs.py` (read-only Sonnet task over the
   `{LEAGUE}_corr.parquet` caches); **kill rule: a league is viable iff ≥15 fit-eligible pair-types
   reach N≥300.** PIT source = re-score holdout rows through the production pickle + serving decode
@@ -1550,20 +1661,24 @@ CRPS reliability decomposition (Arnold et al. 2024).
 (one-line `stat_meta.json` edit; production tracks devel) → live Gate-2 soak over the 30-day
 graduation window → `sportstradamus ship graduation` classifies {not-shipped, in-test, graduated,
 demoted} → the monthly
-`gate-status` cron promotes graduates to `main` via PR. Demotions flow back the same way — but a
+`gate status` stage of `reflect` promotes graduates to `main` via PR. Demotions flow back the same way — but a
 Gate-2 **demotion is a §6.10 (WS-1) input, not automatically a routing verdict**: the soak keys on
 sharp-book BSS while the money is the app line, and the two disagree (§3.3), so reconcile a
 demotion in WS-1 before it reorders a queue. The Gate-2 thresholds in `graduation.py` are
 **owner-only** — a reconciliation becomes a decision packet, never a session edit.
 
 **Supersession (Tier 1).** A *baselined* (already-shipped) cell never re-ships on a fresh 6/6 —
-the candidate must beat the incumbent via `scorecard.supersede_verdict(baseline, candidate)`:
+the candidate must beat the incumbent via `supersede.supersede_verdict(baseline, candidate)`:
 **S1** candidate clears the 6 gates standalone, **S2** paired Brier CI lower-bound > 0, **S3**
 paired Kelly-Sharpe Memmel-z > min. All three → SUPERSEDE (swap the strategy in
 `stat_meta.json`); any fail → HOLD. The S2/S3 asymmetry is deliberate — it stops strategy-churn
 on noise. First-ships use Tier-0 absolute gates only. CLI:
 `sportstradamus ship scorecard --baseline … --candidate …` (both sides full-HPO,
-row-aligned test dumps).
+row-aligned test dumps). That bar now holds only tier-U cells: a cell with 20 game dates of
+priced validation rows picks its recipe, first ship or supersession, by rule PR-1 (gates as
+eligibility, a shrunk priced contrast with the incumbent or the book, a margin, a test-half harm
+guard; [`../ship_gate.md`](../ship_gate.md), "Recipe choice on priced rows"). The blend-weight
+floor is retired with it.
 
 ### §7.2 Feature validation protocol (every §6.3/§6.4/§6.7 item)
 
@@ -1573,7 +1688,7 @@ row-aligned test dumps).
    is reconstructable from data observable at `game_time − TRAINING_LOOKBACK`.
 2. **Train/live parity test per batch** (the §6.0.4 harness). Paired surfaces change in one PR —
    the two fill sites, any new context column's historical + upcoming branches.
-3. **Regen + deterministic A/B.** Two verified `pipeline.py` facts force the ordering:
+3. **Regen + deterministic A/B.** Two verified facts of `training/matrix.py` and `training/artifacts.py` force the ordering:
    `--deterministic` **never rebuilds the matrix** (cache-only load; parquet write skipped), and
    a **plain `meditate` publishes production artifacts** (only `--deterministic` redirects to
    the sandbox). So a new feature is invisible until the cache parquet is rebuilt, and the
@@ -1620,7 +1735,7 @@ poetry run python - <<'EOF'
 from sportstradamus.stats import StatsNFL
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import MATRIX_TRIM_SEED
-from sportstradamus.training.pipeline import _MATRIX_TRIM_FLOOR
+from sportstradamus.training.matrix import _MATRIX_TRIM_FLOOR
 s = StatsNFL(); s.load(); s.update()   # update(): gamelog must be current
 M = trim_matrix(s.get_training_matrix("carries"), _MATRIX_TRIM_FLOOR, seed=MATRIX_TRIM_SEED)
 M.to_parquet("src/sportstradamus/data/training_data/NFL_carries.parquet",
@@ -1653,8 +1768,8 @@ change into the test window; this checklist makes the window safe.
 | Change type | Inference-side work | Precedent |
 |---|---|---|
 | Training-only (loss change, monotone constraint, per-parameter Optuna, reweighting) | None — output schema unchanged | Stage B1 ZTNB attempt |
-| New target / baseline strategy | Inverse decode via `baselines.get_target_normalization(slug).decode_loc/decode_scale` (serve: `baselines.decode_model_params`, which `model_prob._decode_skewnormal` calls); matching `*_Ratio` feature in `get_stats`; `target_normalization` + `offset_meta` keys round-trip | P1 `centered_additive_*` |
-| New distribution head (SHASH, CMP, MZINB, PGBM, MEGB, gbex) | (a) decode block in `model_prob.py`; (b) `get_ev` / `get_odds` / `fused_loc` / `set_model_start_values` accept the new `dist`; (c) `dist` in `_build_filedict` + legacy fallback; (d) live-path test mirroring [`test_zinb_hurdle_live_path.py`](../../tests/integration/test_zinb_hurdle_live_path.py) | P2.B HurdleZINB |
+| New target / baseline strategy | Inverse decode via `baselines.get_target_normalization(slug).decode_loc/decode_scale` (serve: `baselines.decode_model_params`, which `model_prob.decode_skewnormal` calls); matching `*_Ratio` feature in `get_stats`; `target_normalization` + `offset_meta` keys round-trip | P1 `centered_additive_*` |
+| New distribution head (SHASH, CMP, MZINB, PGBM, MEGB, gbex) | (a) decode block in `model_prob.py`; (b) `get_ev` / `get_odds` / `fused_loc` / `set_model_start_values` accept the new `dist`; (c) `dist` in `build_filedict` + legacy fallback; (d) live-path test mirroring [`test_zinb_hurdle_live_path.py`](../../tests/integration/test_zinb_hurdle_live_path.py) | P2.B HurdleZINB |
 | Post-hoc calibration object (Rung-C map, CQR, `bias_correction`) | Pickle as a new key; load in `model_prob`, apply after decode (before/after `fused_loc` per what's calibrated); byte-identical round-trip test | `temperature` field |
 | New player-level feature | Column in BOTH `get_training_matrix` and `get_stats`, computed identically, leakage-safe; same dtype/index; `feature_filter.json` registration | `MeanYr` / `Mean10` / `*_Ratio` |
 | Multi-head factorization | N pickles/market, Monte-Carlo combine, multi-output blend — **largest inference-side change in plan**; T5 is killed, so only relevant if a future factorization survives a brief | none in-repo |
@@ -1665,7 +1780,7 @@ integration test under `tests/integration/` before promotion.
 
 **Pickle-schema discipline:** every new field needs (1) a reader site in `model_prob.py`, (2) a
 legacy default fallback (`filedict.get("new_key", default)`), (3) a round-trip test asserting
-byte-identical predictions. Fields written by `_build_filedict` as of the consolidation:
+byte-identical predictions. Fields written by `build_filedict` as of the consolidation:
 `model`, `step`, `stats`, `metrics`, `diagnostics`, `params`, `distribution`, `cv`, `std`,
 `temperature`, `dispersion_cal`, `weight`, `r_book`, `hist_gate`, `shape_ceiling`, `normalized`,
 `offset_meta`, `target_strategy`, `zinb_mode`, `is_hurdle`, `expected_columns` — verify against
@@ -1700,19 +1815,23 @@ the code before relying on the list.
     information itself falls in September. Estimate with cell fixed effects, an intercept,
     model-only probabilities and the decision-time market reference; a pooled or through-origin
     estimate credits cross-cell levels ([honest-receipts.md](honest-receipts.md) §7).
+11. Weather matters only for outdoor and open-roof NFL games: MLB weather is priced into its lines
+    and NBA/WNBA/NHL are indoor. The WNBA has no injury-report archive. NFL yardage props price
+    near .5, so "beyond the price" ≈ "beyond the line" there. Sportsbook line paths before
+    2026-07 are two stale points (about 7 p.m. the evening before and 6 p.m. Central on game day),
+    so any movement or predict-the-close feature mixes eras. `statsapi` schedule calls cap at one
+    year (2026-10-29 audit).
 
 ### §7.5 Ship & session mechanics
 
 - **Ship to devel = one-line `stat_meta.json` edit** (`shipped: "withheld" → "devel"`) the human
   commits; `sportstradamus ship config --branch devel` validates + summarizes. Promotion to
-  `main` is the monthly `gate-status` cron's PR. Never train or ship on `main`; production tracks
+  `main` is the monthly `gate status` stage's PR. Never train or ship on `main`; production tracks
   `devel`.
-- **Never push `devel` directly** — the `devel-ship-curator` agent carves every devel-bound ship
-  PR and enforces the dev-only denylist (`zinb-routing-diagnostics`, `icc-diagnostics`,
-  statsmodels, /tmp harnesses never ship). Confirm its denylist covers any new research
-  scaffolding.
-- **`refactoring-specialist`** runs on every touched Python file before any push / PR / review
-  (CLAUDE.md hard rule, five triggers).
+- **Devel rule** (AGENTS.md "Boundaries"): work on a branch in a worktree, fast-forward `devel`
+  after the gates pass; a push deploys. Dev-only scaffolding (`zinb-routing-diagnostics`,
+  `icc-diagnostics`, statsmodels, /tmp harnesses) never ships.
+- **`/tidy`** runs on the session's Python diff before any push / PR / review.
 - **A running sweep OWNS `stat_meta.json`.** `sportstradamus ship sweep --confirm` persists and
   reverts per-cell strategy fields live; never `meditate`, hand-edit `stat_meta.json`, or start a
   second sweep while one runs. Check the §3 concurrency probe (`pgrep`) before any training or
@@ -1748,13 +1867,20 @@ the code before relying on the list.
 
 ### §8.2 Research holes & research-first triggers
 
-**Dispatch `research-analyst` before** (CLAUDE.md research-first; the research-gate hook
+**Dispatch `research-analyst` before** (AGENTS.md "Research first"; the research-gate hook
 enforces the file-level cases): any §6.6 family/distribution change; any §6.5 blend-structure
-change or training-time dispersion regularizer; §6.6 hierarchical/TabPFN escalation; the
-§6.6-flagged feature items C-3 / B-5 / L-3 (D-4 brief-note level); **any §6.10 (WS-1) change to a
-live serving distribution or its dispersion — not the sizing/selection config, which is a plain
-knob**; any hole below before betting the plan on it. Plain knobs (normalization slug, loss choice,
-ordinary features, Kelly/selection config) need no brief. The four 2026-07-07 rework briefs —
+change or training-time dispersion regularizer; §6.6 hierarchical/TabPFN escalation; **any §6.10
+(WS-1) change to a live serving distribution or its dispersion — not the sizing/selection config,
+which is a plain knob**; any hole below before betting the plan on it. Plain knobs (normalization
+slug, loss choice, Kelly/selection config) need no brief. **Features need none either** (owner
+2026-11-12: "The model build should have full authority to change model features to give the trees
+the best performance possible using the data we've collected."): any feature in any cell may be
+added, dropped, transformed, re-encoded, constrained or pruned for held-out performance, with
+[gbdt_feature_engineering.md](../gbdt_feature_engineering.md) as the standing brief. That covers the
+§6.6 feature items (C-3, B-5, L-3, D-4); a killed verdict closes an edge claim, not a feature. The
+grant leaves the families, dispersion, blend, book leg, serving rules, gate thresholds, `shipped`
+flips and the learner where they are. If the hook stops a feature edit, the waiver line cites the
+guide and this grant. The four 2026-07-07 rework briefs —
 `researcher_count_family` (R1), `researcher_continuous_family` (R2),
 [`researcher_copula_stage0.md`](../archive/researcher_copula_stage0.md) and
 `researcher_sweep_ux_versioning` — discharged the gate for WS-3's two families, the copula, and the
@@ -1768,14 +1894,19 @@ justification to `.claude/.state/research_waiver`.
   observables available at decision time carry all of served p's out-of-sample information on posted legs,
   so no probability consumer may anchor on a learned layer (it would be model-free in disguise). Rules that
   survive the kill for any probability consumer: abstain is the no-fit default (below 2,000 legs and 5 dates
-  per league: no recommendation, Kelly 0 — never full trust; `strategies/kelly.py::resolve_shrinkage` still
-  grants `clip(live_bss)` on 1–19 legs and owes this fix); treat a retrain as a regime change (the model's
+  per league: no recommendation, Kelly 0 — never full trust; `strategies/kelly.py::resolve_shrinkage`
+  granted `clip(live_bss)` on 1–19 legs until it was archived on 2026-11-26, when pick'em and the ledger
+  came to read the fitted number); treat a retrain as a regime change (the model's
   information share decays from 0.47–0.61 in a version's first days to 0.05–0.14 a week or two later,
   exploratory); keep the phantom gate and never persist phantom rows. Reopen trigger: the re-run (frozen
   `r1/prereg.py`, same 12-test Holm family, on the I2 decision-time columns, with an lp × version-age term
   and fallback reported separately) passes the K2 ablation AND live λ_sel's trailing-30-day CI lower bound
   clears 0. Cross-league caveat: the R1 window is 93% MLB and NFL had 5 fitted days; pooled cross-league
-  transfer failed (NFL W1/W2, WNBA W2); NBA abstains until ≥ 2,000 legs over ≥ 5 dates.
+  transfer failed (NFL W1/W2, WNBA W2); NBA abstains until ≥ 2,000 legs over ≥ 5 dates. The owner's
+  2026-10-30 reading of the rule: live realized money is too slow a signal to iterate against (every
+  fix meets a new sample), so a probability consumer may be gated on realized money only through an
+  offline replay that has proven representative of the live record; the live record then validates
+  the replay, not each change (live-gap-2 §5 item 5).
 
 - **#0e — At-market information is the selected-tail lever (R3); the version-age test is
   pre-registered.** [`archive/researcher_train_serve_skew.md`](../archive/researcher_train_serve_skew.md):
@@ -1794,6 +1925,104 @@ justification to `.claude/.state/research_waiver`.
   information decaying with distance from the training cutoff. Build order and the not-to-build
   list: [honest-receipts.md](honest-receipts.md) §6. The selected-tail instrument landed 2026-10-18 as monitor columns, never a gate
   (honest-receipts §6 E: sidecar parquet, live half, `tail_state` against the 0.05 edge floor).
+  Measured at the market median (2026-10-29, sportsbook rows within .06 of even, standalone encompassing
+  β with date-block 90 % intervals): NBA −.11 [−.29, +.11], NFL +.14 before 2026 / −.19 Jan–Sep 2026 /
+  +.33 October, NHL +.67 [+.39, +.94]; a typical recommended leg (claimed .615) breaks even at 1.83
+  only with β ≳ .40, so offline only NHL shows it and its live legs still hit .545. Open: (iv) why NHL
+  has information at the median and NBA none (features, market depth or stat shape); (v) whether the
+  platform's choice between even money and a priced lean selects against the model (NFL near-even β
+  +.46 on priced-only lines against +.18 on posted-1.83 lines; needs Boost-derived payouts before
+  October). The serving form of (ii) for quoted legs is `w_ne`, a second blend weight on near-even
+  quotes (fused near-even β NBA +.36 [+.08, +.62], NHL +.96), research first (§3.4).
+
+- **#0f — The historical book leg (I6d step 1, 2026-10-27): two defects, one adopted repair.**
+  [`archive/researcher_i6d_book_leg_levelling.md`](../archive/researcher_i6d_book_leg_levelling.md):
+  live-gap-2's H3 level error is the WS1 migration's decode shape (§3.2) plus a writer bug that
+  priced a doubled same-side quote at .5 (fixed going forward). On the NFL count test sets all
+  offline skill sits on migrated rows (tds BSS +.168 migrated against −.037 native); the .5 rows
+  carry most of MLB home runs' (+.256 → about +.017) and NHL goals' (+.044 → about +.002). Expect
+  the re-read (§3.4) to move BSS on the affected cells toward −.05…+.05 and w toward the book,
+  with Gate 1 mostly still passing (non-inferiority lets a fused probability ride a level book),
+  so I6d's encompassing test and the tail scorecard, not Gate 1, decide what skill remains. Rules
+  adopted with it: the decode bars above are frozen before the harness runs and never retuned
+  after an outcome read; a quoted cell pushed under the 10-cluster blend floor is withheld rather
+  than passing a blank Gate 1 (book-less cells keep the blank pass). The deciding read, taken
+  once before any retrain: H3's L_off over the seven NFL count cells ≤ .03 with the
+  offline-minus-live CI covering 0, and \|book CITL\| ≤ .03 per served cell with named
+  exceptions reported, not failed. Open: decoding the live-poll epochs (NBA's 00:00 and
+  pre-cutover rows; March 2026 is mixed); why NFL interceptions and passing tds decode only
+  under a continuous family although configured ZINB; the NFL carries and rushing yards 00:00
+  rows no family recovers; the one-sided longshot devig residual (+.01 to +.04 on home runs,
+  stolen bases, anytime goal and TD); a genuine offset on NFL carries, attempts and completions
+  (book lean or population); book weights fit on stored `ev`, refit after the re-read. Built
+  2026-10-28: `helpers/book_levelling.py` levels the training read, `scripts/fit_book_decode.py`
+  writes `data/config/book_decode.json` under the frozen
+  [`i6d-decode-preregistration.md`](i6d-decode-preregistration.md), and Gate 1 fails a book-thin
+  cell (`g1_book_thin`); the table is fit (2,259 blocks; the M0 checks pass) and the matrices are
+  re-injected. The deciding read (2026-10-28) passes the NFL level (L_off .018, live .019) and the
+  NHL band, and fails \|book CITL\| ≤ .03 on NBA PR, NBA REB and MLB doubles; the diagnosis traces
+  all three to the book's own level against outcomes, not to the levelling
+  ([live-gap-2.md](live-gap-2.md) §5). Owner (2026-10-28 evening): option (2), retrain NFL, NBA and
+  NHL with the three fails as post-hoc exceptions. NFL retrained and sent 10-29: 15 of 16 served
+  cells pass (tds BSS .128 to .012 and w .82 to .06, passing tds .159 to .031, receptions .041 to
+  .006, as expected); interceptions fails Gate 1 (BSS .216 to .043 on 158 authentic rows) and is
+  held. NBA retrained and sent 10-29: 8 of 14 served cells pass; AST, BLK, BLST, FG3M, REB and STL
+  fail Gate 1 as their re-decoded book leg levels (BSS .13–.15 to ±.02), as expected. NHL 11 of 11
+  (no NHL block is re-decoded). The lead-time brief ([`archive/researcher_lead_time_blend.md`](../archive/researcher_lead_time_blend.md))
+  adds the post-retrain expectation and a read: quoted-leg Brier should improve (−.006 to −.010 by
+  the common-λ proxy) and the recommended cohort shrink by a third to two thirds, not the tail's gap
+  close; λ* of served `Win Prob` against `Market Prob` on post-I6d versions (lead under 24 h,
+  game-cluster bootstrap, NFL as is, NHL without goals) reads Tue 11-24: an interval covering 1
+  closes the level question, an upper bound below 1 opens a blend-level brief, never a lead schedule.
+
+- **#0g — Instrument hazards in the live reads (2026-10-28/29).** (1) A hurdle cell's served book
+  leg is a per-version constant wherever the book's P(under .5) sits below the cell's fixed `zi`:
+  the price-to-mean decode (`get_ev`, capped at `SN_MAX_MEAN_FACTOR` × line) clamps every realistic
+  price, and the clamped mean decodes back to the same probability. NHL goals served P(under .5) =
+  .875 on 99 % of 2,540 quoted legs since 09-15 and MLB home runs .903 on all 487, so those blends
+  used no book, and every live read against `Market Prob` on them (Gate 2's book BSS, I6g, the tail
+  scorecard's live gap, M1 rule (iii)) compared the model to a strawman; the matrix `Odds` and
+  `Close Market Prob` (the archive under-prob at kickoff) stand. The X3 rung leg (`book_leg: "rung"`, push III 2026-11-06) is that fix's serving half — a
+  hurdle cell's 0.5 line priced from the rungs' P(0) solved into a per-row book gate — and it lost
+  offline on goals (+0.0022 Brier, §3.4), so the two untested alternatives in the X3 VERDICT stand
+  and the strawman reads on goals and home runs continue until one is built (live-gap-2 §7). (2) `Close Market Prob` and `Market Prob` sit .069 RMS apart even at lead 0:
+  never pair them in a lead or CLV comparison. (3) The archive stores in-play polls (3.6 % of NFL
+  rows with a known kickoff were observed 1–3 h after it; the props poll does not skip started
+  events) and rows without `Commence` take a 20:00 UTC stand-in kickoff in `clv.py`, after the 17:00
+  UTC Sunday starts, so some NFL closes are in-play. (4) The NFL serving chain lost to the book on
+  its two game days with `Standalone Prob` (+.0092 [+.0019, +.0159]) with attempts at the
+  temperature cap of 10; re-read after the I6d send. (5) An offline tail pooled across line types
+  reads calibrated because the pipeline's own lines dominate it: a row no sportsbook quoted carries
+  `max(Avg10, 0.5)` priced at .5 (4,745 of the 4,876 unposted October 2026 NBA matrix rows; none
+  carries a sportsbook quote), and there the model is graded against its own average, while on the
+  same posted player-games the standalone tail misses by −.130 at sportsbook lines and −.146 at
+  pick'em lines. Split every tail read by `QuoteAuthenticity` × price band; even the market-median
+  tail reads 4–7.5 pp above live (the grading line: the same NBA player-games miss −.090 at the noon
+  line and −.162 at Underdog's, which sits +.27 above it on average; and in-period calibration, the
+  calibrators fitted on validation rows hash-interleaved with the test rows). Brief:
+  [`archive/researcher_market_centre_anchor.md`](../archive/researcher_market_centre_anchor.md).
+
+- **#0h — Information audit (2026-10-29): the open questions.**
+  [`archive/researcher_information_audit.md`](../archive/researcher_information_audit.md). (1) NFL
+  wind survives the point-in-time forecast pre-test (ACCEPT 2026-10-30, §6.6 D-4); open in its place
+  is the collector lane under (8). (2) Does Underdog shade its lines for wind (the live acceptance
+  reads the residual against its close)? (3) The NBA/WNBA starter flag's as-of problem (§6.4 item
+  3; push II's forward captures accrue the as-of states). (4) The NHL line-movement era mismatch (two-point backfill paths before 2026-07). (5) NFL
+  few-book overconfidence of the consensus (#0f). (6) The MLB umpire / weather replication on 2026:
+  KILL (2026-10-30, §6.6 D-5). (7) Referee crews untested (official.nba.com assignments; nflverse
+  officials). (8) Licensing, settled 2026-11-11: Open-Meteo confirmed the owner's use fits its free tier (no
+  licence under the call cap), and the owner gave the go to collect for every league under the
+  sources' personal-use terms (NBA.com, stats.nba.com, statsapi; NBA.com's §9(iv) bars use "in
+  connection with any gambling activity (including legal gambling activity)", the clause the
+  nba-api training reads already sit under): the NBA lineups join the per-run
+  capture, and weather (NFL, MLB) and every league's injuries are the next collectors. The
+  owner dropped the official NBA injury-report PDF the same day: ESPN carries every league's
+  injuries, so no PDF parser. (9) The cross-league notes of §7.4 item 11. From the same day's sibling briefs: the gates'
+  calibration population (Gate 5 and the temperature are fit and scored on 40–61 % synthetic-line
+  rows; the confident bins are 78–93 % own or agreeing lines against 80–98 % market lines live), the
+  learner-class question (X1: KILL, the owner's one-sided reading 2026-11-11; §3.4) and the books'
+  raw-rung lean at the pick'em line as a model-free paper test (X2, the owner's; look 1 2026-11-01
+  killed by construction, closed 2026-11-11; §3.4).
 
 - **#0a — Mixture serve build: KILLED as scoped (2026-08-25 brief), hole superseded.**
   [`researcher_mixture_serve.md`](../archive/researcher_mixture_serve.md):
@@ -1807,14 +2036,14 @@ justification to `.claude/.state/research_waiver`.
   (2026-08-26, `docs/archive/researcher_studentt_head.md`)** for the gated right-skewed cohort —
   the t-likelihood is a redescending M-estimator whose `loc` head fits a robust centre, not
   `E[Y]` (−25% served mean on receiving yards), and on every cell where a family lever could
-  ship it is dominated by widening `_DISPERSION_SKEW_BOUNDS` to ±8 (landed 2026-08-26;
+  ship it is dominated by widening `DISPERSION_SKEW_BOUNDS` to ±8 (landed 2026-08-26;
   SkewNormal spec v2, structural v3). The brief's 4-step routing protocol governs the cohort:
   railed `skew_cal` + g4-only → the widened cap; not railed → §6.1/§6.2 axes; still bound +
   near-symmetric + un-gated → StudentT permissible as research (empirically also g1-walled);
   still bound + `zi > 0.05` right-skewed → skew-t/SHASH (SHASH is not blocked by torch's
   missing `betainc`). Full 13-item build list preserved in the brief if ever reopened.
   Hardening backlog from the same brief: fail-fast on a `stat_meta` `dist` with no serve
-  capability (`dist:"Mixture"` today crashes confer/close-lines/matrix-regen at ~8 book-leg
+  capability (`dist:"Mixture"` today crashes confer/vigil/matrix-regen at ~8 book-leg
   sites), and `baselines.serve_offset_mode` is True only for SkewNormal (offset-drift class for
   any future non-SN continuous family).
 
@@ -1833,7 +2062,7 @@ justification to `.claude/.state/research_waiver`.
   confirm-vs-board g1 shift against `posthoc: none` cells); and the seed-lane veto found by
   the 2026-08-28 repro test — `_nominees` returns empty when every board corner's
   *discounted* slack is ≤ 0, before the seed/incumbent lane attaches, so once
-  `_ledger_gate_discounts` crosses `_MIN_LEDGER_ROWS` a low-slack cell can never re-nominate
+  `ledger_gate_discounts` crosses `_MIN_LEDGER_ROWS` a low-slack cell can never re-nominate
   even a seed whose own current-signature ledger row says ship=True. Deliberate wall-clock
   trade per the docstring, but the seed lane's rationale ("independent full-HPO evidence the
   board cannot see") argues it should survive the early return; owner call before any edit. The continuous-hurdle lane is
@@ -1885,7 +2114,7 @@ justification to `.claude/.state/research_waiver`.
   under-wide-AND-mislocated NFL SkewNormal cells (attempts/carries, central-50 ≈ 0.27/0.34) are out
   of reach for any selection/post-hoc width fix — that defect is signal/family, not width; confirm
   via §6.3 features and/or the §6.9 `log(volume)` offset before spending a calibration lever on
-  them. (e) **hurdle cells bypass Optuna entirely** (`_step_select_hyperparams` short-circuits),
+  them. (e) **hurdle cells bypass Optuna entirely** (`step_select_hyperparams` short-circuits),
   so no `hpo_selection` — v3 included — reaches a hurdle cell (the §3.4 HurdleZINB row says which
   cells engage the path; a `calibrated` pin there warns as inert); whether the hurdle path needs
   its own calibrated search is open.
@@ -1937,29 +2166,62 @@ route to §6.2 normalization + §6.6 family (`[[nfl_volume_cells_feature_mature]
 **DISPATCH a subagent when:**
 
 - `research-analyst` (Opus-backed) — for the §8.2 triggers above;
-- `devel-ship-curator` — every devel-bound ship PR;
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean (incl. scorecard / gate tests).
-- `poetry run pytest -m integration -n0` clean, then `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean (incl. scorecard / gate tests and the integration suite).
   The determinism gate
   ([`test_determinism_gate.py`](../../tests/integration/test_determinism_gate.py)) must stay
   green; extend it to WNBA + NFL before any cross-league lever ship (§7.4.5). Cross-league
   testing policy: smoke (1–2 markets/league) before full verification; a smoke regression is a
   hard stop.
+- `/tidy` run on the session's Python diff.
 - Counts re-derived from the §3 blocks (shipped-counts + board rollup +
   `sportstradamus ship graduation`), never carried forward as prose — a ledger line that cites a
   count cites the command that produced it.
 - One ledger line appended to §10; status line updated if a stage boundary was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 
+- 2026-11-14 · **Part B (feature audit) push 1: the replay's `posted` scope; the feature grant in
+  §8.2.** Dumps priced at the posted rungs by their own pickle read 3.9 / 3.5 / 2.5 pp (NBA / NFL /
+  NHL) optimistic on the served held-out dumps, all cross-version (`live_same_version` 0); the
+  tolerance waits on a same-version forward read ([ship_gate.md](../ship_gate.md)).
+- 2026-11-11 · **Owner decisions on the implementation lane's asks: X1 KILL, X2 closed, NHL shots
+  and assists on the rung book leg; the forward captures ride prophecize.** X1 takes the one-sided
+  reading (no learner lane) and X2 closes on X3's live evidence with look 1 as its finding (§3.4);
+  `book_leg: "rung"` on NHL shots and assists (`35d4fd60`); williamhill_us's 2026 home-run
+  placeholders drop at training read, a model-build task before the 2027 MLB retrain (§3.2); the
+  per-line Underdog entry counts and the MLB / NHL lineups join the per-run capture, every capture
+  stamped with its run's Scored At; the NBA lineups follow on the owner's go the
+  same day, which also approved weather (NFL, MLB) and every league's injuries from ESPN, the
+  official NBA injury-report PDF dropped (§8.2 #0h item 8).
+- 2026-11-06 · **Implementation lane built (pushes I–III): replay + L2 report, forward capture,
+  X3 inert behind `book_leg`, X2 `admin books-lean`; the replay's read 1 is NOT representative.**
+  `admin realized-replay` (push I 9250c5e2, 10-31) reads 2.9 / 7.7 / 4.5 pp (NBA / NFL / NHL) more
+  optimistic than live and every live recommended hit sits below .5464, so making it read within
+  .03 of live is the model-build lane's first job (no release gate reads it); forward capture live
+  from push II (81c1ed33); X2 look 1 kills on every stratum by construction (the apps shade where
+  the books lean), population the owner's call (§3.4); X3's post-I6f read accepts assists beside
+  shots (points open, goals killed), so the owner flips both (§3.4). Hand-off prompt:
+  `~/backups/sportstradamus/2026-10-21-live-gap-2/research/MODEL_BUILD_KICKOFF.md`.
+- 2026-10-30 · **Implementation lane (live-gap-2 research round): wind pre-test ACCEPT (collector =
+  new lane), MLB replication KILL, X1 NEITHER (no build), X3 ACCEPT-live / shots.** Point-in-time
+  forecast wind passes its pre-registered bar on both arms (short-lead passing −14.2 pp, p .034;
+  day-1 −21.7 pp, p .003; §6.6 D-4); the 2026 umpire and wind-out terms sit at p .254 / .349 (§6.6
+  D-5); no learner arm clears the accept bar in any cell (§3.4); the rung book leg beats the served
+  decode live (−0.0033 Brier on 727 NHL legs) and offline on shots, goals killed under the hurdle
+  design, assists / points open at the 1,500 floor (§3.4). Replay / L2, forward capture, X2 and push
+  III pending.
+- 2026-10-29 · **Research round 2 on the live gap: the gates are not the fault; learner swap, pool
+  widening, restart and every collectable information source KILLED as breakthroughs; NFL wind the
+  one grade-B input.** Three briefs (archive: gates vs pick'em profit, model class and edge,
+  information audit; §3.4 rows, §6.6 verdicts, §8.2 #0h). The release gate is reframed by the owner
+  10-30: an offline realized-money replay must prove representative against the live record first;
+  the surviving builds (the replay, league-level L2, X1–X3, the wind pre-test, forward capture, the
+  MLB replication) move to a separate implementation lane.
 - 2026-10-03 · **NFL ship-15 campaign closed — 19/20 at ship, passing yards withheld.** Seven
   fresh-lane confirms at `--min-model-weight 0.2`: targets, yards, qb yards, sacks taken (the
   incumbent recipe, g5 0.0696), qb tds (SkewNormal → ZINB hurdle), completions (w 0.68, g1 ci_hi
@@ -1982,7 +2244,7 @@ route to §6.2 normalization + §6.6 family (`[[nfl_volume_cells_feature_mature]
   median (memory `integration_gate_red_wnba_centered_sn`), gate fully green. Details
   `docs/handoffs/nfl-ship15-recovery.md` §6.
 - 2026-09-27 · **NFL trim floor 15,000 → 20,000, six WR/RB/TE cells rebuilt + retrained — ship
-  11/20 → 12/20.** `pipeline._MATRIX_TRIM_FLOOR`; the balancing had cut a fifth of those cells'
+  11/20 → 12/20.** `matrix._MATRIX_TRIM_FLOOR`; the balancing had cut a fifth of those cells'
   unquoted rows (targets 14,548 → 18,915 rows, the other five to 19.7–19.9k, so the floor still
   binds them). Receiving yards passes 6/6 (g1 −0.0002 [−0.0024, +0.0020], g4 0.707) and is back
   to `devel` (34fbdcb4); receptions BSS .0032 → .0078; targets / yards / fantasy
@@ -2048,86 +2310,3 @@ route to §6.2 normalization + §6.6 family (`[[nfl_volume_cells_feature_mature]
   g4 pit_ks 0.0415, g1 ci_hi 0.0004, BSS +0.023 at w=0.9) on the ±8 dispersion skew cap
   (`5beb11f2`; routing protocol §8.2 #0a). Rushing yards + interceptions shipped the day
   prior; NFL 19/20, passing yards the sole withheld cell.
-- 2026-08-25 (3) · **NFL tds SHIPS — the mean corrector moved to the fused side of the pool**
-  ([mean_corrector_stage_order.md](../archive/mean_corrector_stage_order.md), lane closed). One
-  rule, no per-cell branching: fit and apply the `MEAN_STAGE` corrector on the *fused served* mean,
-  after fusion and before the dispersion and temperature fits. `posthoc.correct_fused_mean` is the
-  single entry point both training and `model_prob` call, and it corrects `(1−π)·base`, which closes
-  `[[posthoc_mean_miscontracted_on_gated]]` by construction. Full HPO on matrix `7918c1b8`:
-  `g6_citl_ci_hi` 0.8983 → **1.0956**, `g4_pit_ks` 0.0431 → **0.0242**, `g5_ece_debiased`
-  0.0179 → **0.0083**, `g1` and BSS flat, `roc_auc` 0.7119, fusion haircut 0.855 → 1.281.
-  Pinned `NegBin`/`isotonic_mean`/`crps`/`nll`, `shipped: devel`. Controls: NFL passing tds, NBA
-  BLST, NBA FG3M, WNBA FG3M all retain `ship`; the four `w = 1` cells reproduce every gate value
-  bit-identically. **MLB hits allowed drops Gate 4** (0.0323 → 0.0540) — `isotonic_mean` is a step
-  function, and post-fusion its plateaus *are* the served mean (`Blended_EV` distinct 1066 → 20),
-  which clumps the randomized PIT on a continuous family; count families discretize anyway and all
-  three improved. Re-cornered in-band. Also chased and **cleared**: the book-leg gate asymmetry
-  between the archive (native `under_prob`, `ev` its gated derivative) and `training_quotes` (which
-  inverts ungated) is not a defect — gating the training inversion clamps 90% of MLB home runs /
-  76% of NHL goals / 48% of NBA BLK quotes, because books price under-probabilities *below* the
-  population zero rate, and the residual is not a uniform `(1−π)` deflation (`Σ book_ev / Σ Result`
-  runs 0.28–1.94 across gated cells with no `(1−π)` pattern). No change made.
-- 2026-08-25 (2) · **The mean corrector is on the wrong side of the model↔book pool** — new lane
-  [mean_corrector_stage_order.md](../archive/mean_corrector_stage_order.md), research gate
-  discharged by [researcher_count_blend_location.md](../archive/researcher_count_blend_location.md).
-  `fused_loc` pools the count location *geometrically* (a log opinion pool, correct as a density
-  operator) and a LOP is not mean-preserving, so the pre-fusion `roe_mean`/`isotonic_mean`
-  correction is multiplied straight back down by `ρ^(1−w)` — 0.855 on NFL tds. Ranjan & Gneiting
-  2010 Thm 1: recalibrate the combination, not the components. Moving the corrector post-fusion is
-  measured to ship NFL tds (`g6_citl_ci_hi` 0.8527 → 1.13, `g4` 0.0463 → 0.0171, `g5` also improves;
-  independent reconstruction puts served CITL 0.7678 → 1.0121 all-row / 1.0147 star under a
-  player-disjoint cross-fit) with a blast radius of 11 enumerable cells, 4 of them exact no-ops at
-  `w = 1.0`. **§6.5 stays CLOSED** — the pool-operator change is screened and KILLED cohort-wide
-  (19/29 CITL worse, NHL hits loses `ship`). Also killed: `_MODEL_WEIGHT_MAX` as a lead (binds on 4
-  cells, discards the flagship's best ranking signal — tds' book `roc_auc` 0.7341 beats the model's
-  0.7149), and any second book-quality weight (`fit_model_weight` already is one;
-  `[[proxy_goodhart_under_search]]`). Book-leg level recalibration works and is NOT cohort-safe
-  (costs MLB home runs / MLB stolen bases / NHL hits) — owner packet, not an experiment. Framing
-  corrections: the power de-vig is dead code, and the "worse than a base rate" book count is 17/30
-  on authentic rows, not 33/48.
-- 2026-08-25 · Count Gate-4 mean lane **closed — lever real, both cells walled**
-  ([count_mean_calibration.md](../archive/count_mean_calibration.md)). Seven sandboxed full-HPO arms
-  confirm the mechanism: at fixed family and matrix a mean-stage corrector takes Gate 4 across
-  threshold on both convertible cells — NFL tds `g4_pit_ks` 0.0700 → **0.0431** (`isotonic_mean`,
-  which also beats `roe_mean` on g1/g5/BSS/`roc_auc`/g6 at once), NBA PF 0.0627 → **0.0366**.
-  Neither ships, and the walls are unrelated. **NFL tds is blend-bound on g6**: the corrector
-  reaches model CITL 0.92–0.93 but fusion carries only 0.83–0.86 through, so served tops out ≈0.86
-  against g6's 0.97 — the residual is §6.5 blend structure, not the corrector. **NBA PF is
-  posthoc-slot-bound on g1**: its entire Gate-1 cushion comes from `prob_recal_isotonic` (control
-  arm reproduces the ledger, BSS +0.345 vs −0.141 without it — a 0.49 swing), and the single-valued
-  `posthoc` field cannot hold that and a mean corrector at once; `cdf_recal_isotonic` is no escape,
-  being SkewNormal-gated in `pipeline.py` and refused by the registry on count families. **NFL
-  interceptions refuted exactly as pre-registered** — the affine collapsed to slope 0.196 and
-  `roc_auc` fell to 0.4993. Two framing corrections: the fusion haircut is **recipe-dependent, not a
-  cell property** (0.874 → 0.826 → 0.855 across three tds arms), and blend dilution is not a
-  low-mean or per-league class (48 count cells, median haircut 1.0000, Spearman vs `mean(y)`
-  −0.024). No code changed; no cell persisted.
-- 2026-08-24 · Count Gate-4 re-diagnosed: **the mean is the lever, not the zeros** — new lane
-  [count_mean_calibration.md](../archive/count_mean_calibration.md), research gate discharged by
-  [researcher_count_gate4_zeroinflation.md](../archive/researcher_count_gate4_zeroinflation.md).
-  The KS supremum sits at the bottom of the lattice on every failing count cell (cohort Spearman
-  |zero-mass gap| vs g4 = +0.607), but dropping the ZINB gate rescales the served mean by
-  `1/(1−π)`, so the gate probe was confounded: at fixed mean the gate buys 0.005–0.009, while
-  mean-only takes all four failing ZINB cells under threshold and the gate then adds ≈0.000. The
-  NFL cells serve a mean 26% below outcome — the same defect g6's CITL leg measures. Every g4
-  failure among 49 count cells is a ZINB (5/16 vs 0/33, Fisher p 0.0023) because **`posthoc:
-  roe_mean` is mis-contracted on gated families** — fit on the gate-excluded base mean against
-  zero-inclusive Result, gate reapplied downstream (simulated: NHL goals CITL 0.997→0.260) — so
-  the board correctly rejects it and gated cells never get a mean fix (adoption 1/17 ZINB vs 6/25
-  DPO; the one is withheld, nothing live harmed). Three pathologies, route on `φ̂ =
-  (Var(y)−Var(m))/mean(y)` not raw Pearson (NBA PF 0.78 vs 1.31 — opposite verdicts). Convertible
-  cells: **NFL tds and NBA PF only**; TOV/goalsAgainst g1-walled. E1 = NFL tds `--dist NegBin
-  --posthoc roe_mean`, ~35min, no new code. Also: the cross-fit board is matrix-stale on 14/15
-  cells — re-sweep before spending a confirm on any board nominee.
-- 2026-08-24 · R4 / Exp-3 verdict: count-objective default flip **NULL — stays `crps`**, brief
-  [count_dispersion_flip.md](../archive/count_dispersion_flip.md) closed. Three measurements:
-  44-cell offline replay (6 seeded half-splits, un-scaling verified against each cell's recorded
-  `g4_pit_ks`) median `pit_ks − crps` −0.0001, **zero threshold flips**, family sign unstable (DPO
-  +0.0001); 98 paired cross-fit corners median −0.0017 (82/98 better, p 4.7e-12) but `ships` 36 → 37
-  and **`g6_pass` identical on all 98** — closes §8.2 open-Q #9(b) NO-RISK; live NFL tds NegBin pair
-  at full HPO (300 trials, same frozen matrix, controls differing only in the objective) lands
-  `pit_ks` *worse* on its own statistic, g4 0.0743 vs 0.0700, both KILL. Structural read: a failing
-  cell never ships → never gets a pin → trains on the default, so blast radius == failing cohort (9
-  unpinned ZINB cells). The lever's best cells (NBA TOV −0.067, NHL goalsAgainst −0.022) are Gate-1
-  walled; the g4-only cells don't respond (NBA PF board Δ exactly 0.0000). Knob stays a swept axis +
-  opt-in pin; no code changed.

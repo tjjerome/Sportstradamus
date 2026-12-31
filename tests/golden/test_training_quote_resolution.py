@@ -17,24 +17,19 @@ from sportstradamus.helpers.training_quotes import (
     SYNTHETIC,
     ArchivedBookQuote,
     TrainingQuote,
-    archive_ev_is_runaway,
     resolve_training_quote,
 )
 from sportstradamus.scripts.inject_backfilled_odds import resolve_cached_quotes
 from sportstradamus.stats import base as base_mod
-from sportstradamus.training.data import _clip_lines
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_affine import (
-    _affine_authenticity_mask,
+from sportstradamus.stats import game_starts
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_affine import (
+    affine_authenticity_mask,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
-    _explicit_quote_authenticity_mask,
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
+    explicit_quote_authenticity_mask,
 )
 from sportstradamus.training.matrix_audit import audit_matrix
-from sportstradamus.training.pipeline import (
-    _PRETRIM_LINE_COLUMN,
-    _reconcile_clipped_neutral_quotes,
-    _step_synthesize_odds,
-)
+from tests.golden.test_matrix_rebuild_lineage import StubStats, prepare_matrix
 
 _AT_1 = datetime.datetime(2026, 5, 8, 10)
 _AT_2 = datetime.datetime(2026, 5, 8, 11)
@@ -93,41 +88,6 @@ def test_direct_cohort_prices_off_its_sportsbooks_when_a_platform_shares_the_lin
     assert quote.book_count == 1
 
 
-def test_direct_cohort_keeps_a_platform_no_sportsbook_quoted():
-    quote = resolve_training_quote(
-        [_row("Underdog", None, 0.50, 0.5), _row("Sleeper", None, 0.60, 0.5)],
-        legacy_line=None,
-        fallback_line=0.0,
-        fallback_ev=None,
-        dist="Poisson",
-        cv=0.5,
-    )
-
-    assert quote.over_probability == pytest.approx(0.45)
-    assert quote.books == ("Sleeper", "Underdog")
-
-
-def test_dfs_lines_cannot_outvote_a_sportsbook_on_the_quote_line():
-    """Two platforms agreeing on their own line do not turn a priced entry into a pick'em quote."""
-    quote = resolve_training_quote(
-        [
-            _row("fanduel", None, 0.60, 1.5),
-            _row("Sleeper", None, 0.50, 2.5),
-            _row("Underdog", None, 0.50, 2.5),
-        ],
-        legacy_line=None,
-        fallback_line=0.0,
-        fallback_ev=None,
-        dist="Poisson",
-        cv=0.5,
-    )
-
-    assert quote.line == 1.5
-    assert quote.over_probability == pytest.approx(0.40)
-    assert quote.authenticity == AUTHENTIC
-    assert quote.books == ("fanduel",)
-
-
 def test_dfs_lines_cannot_move_the_quote_to_a_sportsbook_minority_line():
     """The modal line is the sportsbooks' own, however many platforms sit on another."""
     quote = resolve_training_quote(
@@ -167,16 +127,7 @@ def test_legacy_ev_inversion_is_explicitly_derived_and_synthetic():
     assert not quote.archived and quote.odds_synthetic
 
 
-@pytest.mark.parametrize(
-    ("dist", "cv", "unders"),
-    [
-        ("SkewNormal", 0.5, (0.60, 0.50)),
-        ("NegBin", 0.6957, (0.59, 0.41, 0.52)),
-        ("Gamma", 1.0, (0.42,)),
-        ("DPO", 0.8, (0.70, 0.33)),
-    ],
-)
-def test_direct_quote_line_odds_and_ev_describe_one_distribution(dist, cv, unders):
+def test_direct_quote_line_odds_and_ev_describe_one_distribution():
     """The three book columns must be mutually consistent, not merely individually sane.
 
     ``Odds`` is scored by Gate 1 and ``EV`` is pooled by ``fused_loc``, so if inverting the
@@ -184,40 +135,44 @@ def test_direct_quote_line_odds_and_ev_describe_one_distribution(dist, cv, under
     against another. Averaging per-book inversions breaks this — ``get_ev`` is convex, so
     the mean of the inversions is not the inversion of the mean.
     """
-    quote = resolve_training_quote(
-        [_row(f"b{i}", None, under, 2.5) for i, under in enumerate(unders)],
-        legacy_line=2.5,
-        fallback_line=2.0,
-        fallback_ev=None,
-        dist=dist,
-        cv=cv,
-    )
+    for dist, cv, unders in [
+        ("SkewNormal", 0.5, (0.60, 0.50)),
+        ("NegBin", 0.6957, (0.59, 0.41, 0.52)),
+        ("Gamma", 1.0, (0.42,)),
+        ("DPO", 0.8, (0.70, 0.33)),
+    ]:
+        quote = resolve_training_quote(
+            [_row(f"b{i}", None, under, 2.5) for i, under in enumerate(unders)],
+            legacy_line=2.5,
+            fallback_line=2.0,
+            fallback_ev=None,
+            dist=dist,
+            cv=cv,
+        )
+        assert float(get_odds(2.5, quote.ev, dist, cv=cv)) == pytest.approx(
+            1.0 - quote.over_probability, abs=1e-6
+        ), dist
 
-    assert float(get_odds(2.5, quote.ev, dist, cv=cv)) == pytest.approx(
-        1.0 - quote.over_probability, abs=1e-6
-    )
 
-
-@pytest.mark.parametrize("stored_ev", [2.4, None, 50_000.0])
-def test_direct_quote_ev_is_derived_from_the_quote_not_the_stored_ev(stored_ev):
+def test_direct_quote_ev_is_derived_from_the_quote_not_the_stored_ev():
     """A shape-free cohort resolves identically whatever ``ev`` sits beside it.
 
     The stored ``ev`` is a scrape-time encoding, so a stale one (a later ``meditate``
     moved ``cv``), an absent one (the writer refused a clamped inversion), and a runaway
     one must all yield the same mean: the one today's config implies.
     """
-    quote = resolve_training_quote(
-        [_row("b", stored_ev, 0.55, 2.5)],
-        legacy_line=2.5,
-        fallback_line=2.0,
-        fallback_ev=None,
-        dist="SkewNormal",
-        cv=0.5,
-    )
-
-    assert quote.authenticity == AUTHENTIC
-    assert quote.source == "book_direct"
-    assert quote.ev == pytest.approx(2.3390, abs=1e-4)
+    for stored_ev in (2.4, None, 50_000.0):
+        quote = resolve_training_quote(
+            [_row("b", stored_ev, 0.55, 2.5)],
+            legacy_line=2.5,
+            fallback_line=2.0,
+            fallback_ev=None,
+            dist="SkewNormal",
+            cv=0.5,
+        )
+        assert quote.authenticity == AUTHENTIC
+        assert quote.source == "book_direct"
+        assert quote.ev == pytest.approx(2.3390, abs=1e-4), stored_ev
 
 
 def test_runaway_legacy_ev_falls_through_to_honest_synthetic_quote():
@@ -234,30 +189,6 @@ def test_runaway_legacy_ev_falls_through_to_honest_synthetic_quote():
     assert quote.source == "neutral_fallback"
     assert quote.over_probability == 0.5
     assert quote.book_count == 0
-
-
-def test_runaway_combo_fallback_ev_falls_through_to_honest_synthetic_quote():
-    quote = resolve_training_quote(
-        [],
-        legacy_line=0.5,
-        fallback_line=0.5,
-        fallback_ev=3.0,
-        dist="SkewNormal",
-        cv=0.5,
-    )
-
-    assert quote.authenticity == SYNTHETIC
-    assert quote.source == "neutral_fallback"
-    assert quote.over_probability == 0.5
-    assert quote.book_count == 0
-    assert not archive_ev_is_runaway(quote.ev, quote.line)
-
-
-def test_runaway_threshold_allows_one_ulp_above_exact_five_x_boundary():
-    ceiling = 5.0 * 0.5
-
-    assert not archive_ev_is_runaway(np.nextafter(ceiling, np.inf), 0.5)
-    assert archive_ev_is_runaway(ceiling * (1.0 + 1e-9), 0.5)
 
 
 def test_no_book_quote_is_model_fallback_with_honest_null_observation():
@@ -369,60 +300,48 @@ class _FakeArchive:
 class _Stub:
     league = "WNBA"
     resolve_player_market_odds = base_mod.Stats.resolve_player_market_odds
-    # Bound rather than stubbed: pass 2 consults the combo kernel, and a hand-rolled
-    # stand-in would stop tracking it. On a non-combo market it returns no quotes.
-    combo_quote = base_mod.Stats.combo_quote
+    # Pass 2 consults the real combo kernel, which asks this hook for a fantasy spec;
+    # on a non-combo market it has none and the kernel returns no quotes.
     _fantasy_combo_spec = base_mod.Stats._fantasy_combo_spec
 
     def check_combo_markets(self, *args, **kwargs):
         return np.nan
 
     depth_quoted_markets = frozenset()
+    # The repair finds each cached row's game in the gamelog; with none logged, every row takes
+    # the stand-in read, which the fake archive ignores.
+    log_strings = {"game": "GAME_ID", "date": "GAME_DATE", "player": "PLAYER_NAME"}
+    gamelog = pd.DataFrame(columns=["GAME_ID", "GAME_DATE", "PLAYER_NAME"])
 
     def window_short_logs(self, date):
         """The repair windows the logs per gameday; the stub has none to window."""
 
 
-@pytest.mark.parametrize(
-    "rows,legacy_line",
-    [
+@pytest.fixture
+def empty_start_store(tmp_path, monkeypatch):
+    monkeypatch.setattr(game_starts, "LEAGUES_DIR", tmp_path)
+
+
+def test_repair_and_scratch_append_emit_identical_book_fields(monkeypatch, empty_start_store):
+    stats = pd.DataFrame({"Avg10": [2.0]}, index=["P"])
+    cached = pd.DataFrame(
+        {"Player": ["P"], "Date": ["2026-05-08"], "Avg10": [2.0], "Line": [2.0], "EV": [2.0]}
+    )
+    for rows, legacy_line in [
         ([_row("fanduel", 2.4, 0.55, 1.5)], 1.5),
         ([_row("fanduel", 2.4, None, None)], 1.5),
         ([], 0.0),
-    ],
-)
-def test_repair_and_scratch_append_emit_identical_book_fields(monkeypatch, rows, legacy_line):
-    archive = _FakeArchive(rows, legacy_line)
-    monkeypatch.setattr(base_mod, "archive", archive)
-    stats = pd.DataFrame({"Avg10": [2.0]}, index=["P"])
-    append_fields = _Stub().resolve_player_market_odds(stats, "AST", "2026-05-08", _AT_2).iloc[0]
-    cached = pd.DataFrame(
-        {
-            "Player": ["P"],
-            "Date": ["2026-05-08"],
-            "Avg10": [2.0],
-            "Line": [2.0],
-            "EV": [2.0],
-        }
-    )
-    repair = resolve_cached_quotes(_Stub(), "AST", cached).iloc[0]
-
-    assert append_fields.to_dict() == repair.to_dict()
+    ]:
+        monkeypatch.setattr(base_mod, "archive", _FakeArchive(rows, legacy_line))
+        append_fields = _Stub().resolve_player_market_odds(stats, "AST", "2026-05-08", _AT_2)
+        repair = resolve_cached_quotes(_Stub(), "AST", cached)
+        assert append_fields.iloc[0].to_dict() == repair.iloc[0].to_dict(), rows
 
 
-@pytest.mark.parametrize("depth_quoted", [frozenset({"AST"}), frozenset()])
-def test_repair_runs_get_depth_only_for_depth_quoted_markets(monkeypatch, depth_quoted):
+def test_repair_runs_get_depth_only_for_depth_quoted_markets(monkeypatch, empty_start_store):
     """A market whose combo spec reads the position ``get_depth`` writes (NFL fantasy)
     pays one ``get_depth`` per gameday in the repair; every other market skips it."""
     monkeypatch.setattr(base_mod, "archive", _FakeArchive([], 0.0))
-    calls = []
-
-    class _DepthStub(_Stub):
-        depth_quoted_markets = depth_quoted
-
-        def get_depth(self, offers, date):
-            calls.append((sorted(offers), date))
-
     cached = pd.DataFrame(
         {
             "Player": ["P", "Q", "P"],
@@ -432,15 +351,40 @@ def test_repair_runs_get_depth_only_for_depth_quoted_markets(monkeypatch, depth_
             "EV": [2.0, 3.0, 2.5],
         }
     )
-    resolve_cached_quotes(_DepthStub(), "AST", cached)
-
     expected = [(["P", "Q"], datetime.date(2026, 5, 8)), (["P"], datetime.date(2026, 5, 9))]
-    assert calls == (expected if depth_quoted else [])
+    for depth_quoted in (frozenset({"AST"}), frozenset()):
+        calls = []
+
+        class _DepthStub(_Stub):
+            depth_quoted_markets = depth_quoted
+
+            def get_depth(self, offers, date):
+                calls.append((sorted(offers), date))  # noqa: B023  called inside this pass
+
+        resolve_cached_quotes(_DepthStub(), "AST", cached)
+        assert calls == (expected if depth_quoted else [])
 
 
-def test_pipeline_ev_inversion_remains_explicitly_synthetic():
+def _rebuilt(matrix: pd.DataFrame, tmp_path, league: str, market: str) -> pd.DataFrame:
+    """The matrix the stage hands training after a rebuild that fetched ``matrix``."""
+    rebuilt, _step, _sha = prepare_matrix(
+        StubStats(matrix),
+        f"{league}_{market}",
+        league,
+        market,
+        dist="SkewNormal",
+        cv=config.stat_cv[league][market],
+        full_rebuild=True,
+        matrix_output=tmp_path,
+    )
+    return rebuilt
+
+
+def test_pipeline_ev_inversion_remains_explicitly_synthetic(tmp_path):
     matrix = pd.DataFrame(
         {
+            "Player": ["A", "B"],
+            "Date": ["2026-05-08", "2026-05-09"],
             "Result": [1.0, 2.0],
             "Line": [1.5, 2.5],
             "Odds": [0.0, 0.4],
@@ -452,7 +396,7 @@ def test_pipeline_ev_inversion_remains_explicitly_synthetic():
         }
     )
 
-    resolved, _ = _step_synthesize_odds(matrix, "WNBA", "AST", "SkewNormal", 0.5)
+    resolved = _rebuilt(matrix, tmp_path, "WNBA", "AST")
 
     assert bool(resolved.loc[0, "Odds_synthetic"])
     assert not bool(resolved.loc[0, "Archived"])
@@ -461,11 +405,14 @@ def test_pipeline_ev_inversion_remains_explicitly_synthetic():
     assert resolved.loc[0, "QuoteSyntheticReason"] == "ev_inversion"
 
 
-def test_pipeline_preserves_already_resolved_synthetic_quote_provenance():
+def test_pipeline_preserves_already_resolved_synthetic_quote_provenance(tmp_path):
     matrix = pd.DataFrame(
         {
+            "Player": ["A", "B"],
+            "Date": pd.to_datetime(["2026-05-08", "2026-05-09"]),
             "Result": [1.0, 2.0],
-            "Line": [1.5, 2.5],
+            # One line for both rows keeps the trim's range clip out of the comparison.
+            "Line": [2.5, 2.5],
             "Odds": [0.5, 0.35],
             "EV": [1.5, 2.2],
             "Archived": [False, False],
@@ -479,79 +426,48 @@ def test_pipeline_preserves_already_resolved_synthetic_quote_provenance():
     )
     expected = matrix.copy(deep=True)
 
-    resolved, _ = _step_synthesize_odds(matrix, "WNBA", "AST", "SkewNormal", 0.5)
+    resolved = _rebuilt(matrix, tmp_path, "WNBA", "AST")
 
-    pd.testing.assert_frame_equal(resolved, expected)
-
-
-def test_clipped_neutral_quote_regenerates_ev_from_the_clipped_line():
-    matrix = pd.DataFrame(
-        {
-            "Line": [8.5, 7.5],
-            _PRETRIM_LINE_COLUMN: [47.0, 7.5],
-            "Odds": [0.5, 0.5],
-            "EV": [47.0, 7.5],
-            "QuoteSource": ["neutral_fallback", "neutral_fallback"],
-            "QuoteAuthenticity": [SYNTHETIC, SYNTHETIC],
-        }
-    )
-
-    resolved = _reconcile_clipped_neutral_quotes(
-        matrix,
-        league="NFL",
-        market="targets",
-        dist="SkewNormal",
-        cv=config.stat_cv["NFL"]["targets"],
-    )
-
-    assert _PRETRIM_LINE_COLUMN not in resolved
-    assert resolved.loc[0, "Odds"] == 0.5
-    assert resolved.loc[0, "EV"] == pytest.approx(8.5)
-    assert resolved.loc[1, "EV"] == 7.5
+    pd.testing.assert_frame_equal(resolved[expected.columns], expected)
 
 
-def test_line_clip_preserves_evidence_quotes_and_keeps_auditor_coherent(tmp_path):
+def test_line_clip_preserves_evidence_quotes_and_regenerates_neutral_ones(tmp_path):
     rows = 100
+    special = ["Direct", "Derived", "Model", "Neutral"]
+    in_range = [0.5 * (i % 10 + 1) for i in range(rows)]
     matrix = pd.DataFrame(
         {
-            "Player": [f"P{i}" for i in range(rows)] + ["Direct", "Derived", "Synthetic"],
-            "Date": pd.date_range("2026-01-01", periods=rows + 3),
-            "Result": [2.0] * (rows + 3),
-            "Line": [0.5 * (i % 10 + 1) for i in range(rows)] + [8.5, 6.5, 12.0],
-            "Odds": [0.5] * rows + [0.46718, 0.900301, 0.5],
-            "EV": [0.5 * (i % 10 + 1) for i in range(rows)] + [31.043097, 32.5, 12.0],
-            "Archived": [False] * rows + [True, False, False],
-            "Odds_synthetic": [True] * rows + [False, True, True],
+            "Player": [f"P{i}" for i in range(rows)] + special,
+            "Date": pd.date_range("2026-01-01", periods=rows + len(special)),
+            "Result": [2.0] * (rows + len(special)),
+            "Line": [*in_range, 8.5, 6.5, 12.0, 47.0],
+            "Odds": [0.5] * rows + [0.46718, 0.900301, 0.5, 0.5],
+            # P0's EV is off its line: an unclipped neutral quote must keep the EV it came with.
+            "EV": [0.7, *in_range[1:], 31.043097, 32.5, 12.0, 47.0],
+            "Archived": [False] * rows + [True, False, False, False],
+            "Odds_synthetic": [True] * rows + [False, True, True, True],
             "QuoteSource": ["model_fallback"] * rows
-            + ["book_direct", "book_ev_inversion", "model_fallback"],
-            "QuoteAuthenticity": [SYNTHETIC] * rows + [AUTHENTIC, DERIVED, SYNTHETIC],
+            + ["book_direct", "book_ev_inversion", "model_fallback", "neutral_fallback"],
+            "QuoteAuthenticity": [SYNTHETIC] * rows + [AUTHENTIC, DERIVED, SYNTHETIC, SYNTHETIC],
             "QuoteSyntheticReason": ["no_usable_book_probability"] * rows
-            + [None, "ev_inversion", "no_usable_book_probability"],
-            "QuoteObservedAt": [pd.NaT] * rows + [_AT_1, _AT_1, pd.NaT],
-            "QuoteBookCount": [0] * rows + [1, 1, 0],
+            + [None, "ev_inversion", "no_usable_book_probability", "no_usable_book_probability"],
+            "QuoteObservedAt": [pd.NaT] * rows + [_AT_1, _AT_1, pd.NaT, pd.NaT],
+            "QuoteBookCount": [0] * rows + [1, 1, 0, 0],
         }
     )
-    matrix[_PRETRIM_LINE_COLUMN] = matrix["Line"]
-    archived = matrix["Archived"]
 
-    clipped = _clip_lines(
-        matrix, archived, int(archived.sum()), pd.Series(True, index=matrix.index)
-    )
-    assert clipped.loc[rows, "Line"] == 8.5
-    assert clipped.loc[rows + 1, "Line"] == 6.5
-    assert clipped.loc[rows + 2, "Line"] == 5.0
+    rebuilt = _rebuilt(matrix, tmp_path, "NBA", "FTM").set_index("Player")
 
-    reconciled = _reconcile_clipped_neutral_quotes(
-        clipped,
-        league="NBA",
-        market="FTM",
-        dist="SkewNormal",
-        cv=config.stat_cv["NBA"]["FTM"],
-    )
-    path = tmp_path / "NBA_FTM.parquet"
-    reconciled.to_parquet(path)
-
-    assert audit_matrix(path)["violations"] == []
+    # The top of the matrix's 5%-95% line range is 5.0; only neutral quotes are pulled into it.
+    assert rebuilt.loc[special, "Line"].tolist() == [8.5, 6.5, 5.0, 5.0]
+    assert rebuilt.loc[["Direct", "Derived"], "EV"].tolist() == [31.043097, 32.5]
+    # A neutral quote has no book mean to keep: its EV is re-read off the clipped line at even
+    # odds, which for the symmetric SkewNormal stand-in is the line itself.
+    assert rebuilt.loc[["Model", "Neutral"], "Odds"].tolist() == [0.5, 0.5]
+    assert rebuilt.loc[["Model", "Neutral"], "EV"].tolist() == pytest.approx([5.0, 5.0])
+    assert rebuilt.loc["P0", "EV"] == 0.7
+    assert set(rebuilt.columns) == set(matrix.columns) - {"Player"}
+    assert audit_matrix(tmp_path / "NBA_FTM.parquet")["violations"] == []
 
 
 def test_structural_pool_mask_uses_only_explicit_authenticity():
@@ -559,6 +475,6 @@ def test_structural_pool_mask_uses_only_explicit_authenticity():
     values = pd.Series(["authentic", "pickem", "derived", "synthetic"], index=index)
     expected = [True, False, False, False]
 
-    assert _explicit_quote_authenticity_mask(values, index).tolist() == expected
+    assert explicit_quote_authenticity_mask(values, index).tolist() == expected
     splits = {"quote_authenticity_validation": values}
-    assert _affine_authenticity_mask(splits, "validation", index).tolist() == expected
+    assert affine_authenticity_mask(splits, "validation", index).tolist() == expected

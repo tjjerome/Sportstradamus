@@ -31,17 +31,17 @@ from sportstradamus import data
 from sportstradamus.helpers.config import book_count_dispersion
 from sportstradamus.helpers.distributions import get_odds
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
-from sportstradamus.prediction import book_quotes, offer_records
+from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.training import posthoc
 
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 pytestmark = pytest.mark.integration
 
 _LEAGUE, _MARKET, _PLATFORM = "NBA", "BLK", "Underdog"
 _N_OFFERS = 30
 _LINE = 1.5
-# Well below _MODEL_WEIGHT_MAX so the pool is a real pool; at w = 1 the two stage
+# Well below MODEL_WEIGHT_MAX so the pool is a real pool; at w = 1 the two stage
 # orders coincide and the test would pass vacuously.
 _MODEL_WEIGHT = 0.6
 # A book that disagrees with the model on level — rho != 1 is what makes the
@@ -71,7 +71,7 @@ class _StubArchive:
             for book in ("fanduel", "draftkings")
         ]
 
-    def get_training_quote_inputs(self, league, market, date, entities, at=None):
+    def get_training_quote_inputs(self, league, market, date, entities, at=None, levelled=False):
         return {e: (list(self._rows), _LINE) for e in entities}
 
 
@@ -104,7 +104,7 @@ def _prob_params(dist, players):
 
 
 def _filedict(dist, slug, blob):
-    # Only the keys model_prob reads — _build_prob_params is monkeypatched. temperature
+    # Only the keys model_prob reads — build_prob_params is monkeypatched. temperature
     # and dispersion_cal are neutral so the corrector is the only mean transform.
     return {
         "cv": 1.0,
@@ -137,7 +137,7 @@ def _score(monkeypatch, tmp_path, dist, slug, blob, player_stats, offers, player
     monkeypatch.setattr(mp, "stat_cv", {_LEAGUE: {_MARKET: 1.0}})
     monkeypatch.setattr(mp, "stat_dist", {_LEAGUE: {_MARKET: dist}})
     monkeypatch.setattr(mp, "stat_zi", {_LEAGUE: {_MARKET: _ZI_GATE}} if dist == "ZINB" else {})
-    monkeypatch.setattr(mp, "_build_prob_params", lambda *a, **k: _prob_params(dist, players))
+    monkeypatch.setattr(mp, "build_prob_params", lambda *a, **k: _prob_params(dist, players))
     return pd.DataFrame(
         mp.model_prob(offers, _LEAGUE, _MARKET, _PLATFORM, _StubStats(), player_stats)
     )
@@ -152,6 +152,7 @@ def _offers(players):
             "Opponent": "BOS",
             "Date": "2026-06-03",
             "Market": _MARKET,
+            "Market Level": "player",
             "Line": _LINE,
             "Boost": 1.0,
             "Boost_Over": 1.0,

@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 import click
 
 from sportstradamus.collectors.auth import (
-    _STRIPPED_CURL_HEADERS,
+    STRIPPED_CURL_HEADERS,
     parse_curl_tokens,
     tokenize_curl,
 )
@@ -40,14 +40,13 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     "--output-subdir",
     default=None,
     help="Relative output path (no extension). Required for new entries; "
-    "with ``--replace`` it defaults to the existing entry's value.",
+    "with --replace it defaults to the existing entry's value.",
 )
 @click.option(
-    "--response-format",
-    type=click.Choice(["json", "csv", "html"]),
-    default="json",
+    "--weekly/--season-long",
+    default=True,
+    help="The cadence recorded on the entry and shown by list. run fetches both kinds alike.",
 )
-@click.option("--weekly/--season-long", default=True)
 @click.option(
     "--replace",
     is_flag=True,
@@ -60,13 +59,12 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     "catalog_path",
     type=click.Path(path_type=Path, dir_okay=False),
     default=None,
+    help="Catalog to write (default: bundled config); created when absent.",
 )
-def import_curl(
-    curl_file, name, output_subdir, response_format, weekly, replace, catalog_path
-) -> None:
+def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -> None:
     """Register a new endpoint from a DevTools-copied curl command.
 
-    With ``--replace``, overwrite an existing catalog entry instead of
+    With --replace, overwrite an existing catalog entry instead of
     appending a new one — useful when a tool gains a situational filter
     that needs capturing from a working request. Every other captured
     filter is kept verbatim; only the season/week the capture happened to
@@ -79,16 +77,18 @@ def import_curl(
         raise click.ClickException(
             f"Endpoint named {name!r} already exists. Pass --replace to overwrite."
         )
-    if not replace and name not in existing_by_name and not output_subdir:
+    if name not in existing_by_name and not output_subdir:
         raise click.ClickException("--output-subdir is required when registering a new entry.")
     effective_subdir = output_subdir or existing[existing_by_name[name]].output_subdir
-    spec = parse_curl_to_spec(
-        curl_file.read_text(),
-        name=name,
-        output_subdir=effective_subdir,
-        response_format=response_format,
-        weekly=weekly,
-    )
+    try:
+        spec = parse_curl_to_spec(
+            curl_file.read_text(),
+            name=name,
+            output_subdir=effective_subdir,
+            weekly=weekly,
+        )
+    except ValueError as exc:
+        raise click.ClickException(f"{curl_file}: {exc}") from exc
     if name in existing_by_name:
         existing[existing_by_name[name]] = spec
         verb = "Replaced"
@@ -105,7 +105,6 @@ def parse_curl_to_spec(
     *,
     name: str,
     output_subdir: str,
-    response_format: str = "json",
     weekly: bool = True,
 ) -> EndpointSpec:
     """Parse a ``curl '...' ...`` invocation into an :class:`EndpointSpec`.
@@ -122,7 +121,6 @@ def parse_curl_to_spec(
         curl_text: Raw text of the curl command.
         name: Catalog name to register.
         output_subdir: Relative output path, without extension.
-        response_format: ``json``, ``csv``, or ``html``.
         weekly: Whether this endpoint refreshes weekly.
 
     Returns:
@@ -132,7 +130,7 @@ def parse_curl_to_spec(
     if parsed["url"] is None:
         raise ValueError("No URL found in curl command.")
     filtered_headers = {
-        k: v for k, v in parsed["headers"].items() if k.lower() not in _STRIPPED_CURL_HEADERS
+        k: v for k, v in parsed["headers"].items() if k.lower() not in STRIPPED_CURL_HEADERS
     }
     url_parts = urlsplit(parsed["url"])
     params = dict(parse_qsl(url_parts.query, keep_blank_values=True)) | _PERIOD_PARAM_TEMPLATES
@@ -145,7 +143,6 @@ def parse_curl_to_spec(
         params=params,
         json_body=json_body,
         extra_headers=filtered_headers or None,
-        response_format=response_format,
         output_subdir=output_subdir,
         weekly=weekly,
     )

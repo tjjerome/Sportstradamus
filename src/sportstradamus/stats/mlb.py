@@ -8,7 +8,6 @@ from bisect import bisect_left
 from datetime import datetime, timedelta
 from functools import partial
 
-import line_profiler
 import numpy as np
 import pandas as pd
 import statsapi as mlb
@@ -23,9 +22,9 @@ from sportstradamus.helpers.combined_markets import POST_RNG_SEED
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.helpers.text import ABBR_MAP, MLB_FINAL_BOX_SCORE_STATES, mlb_game_is_over
 from sportstradamus.stats.base import (
-    _SCHEDULE_LOOKAHEAD_DAYS,
     GAMELOG_RETENTION_DAYS,
-    ComboSpec,
+    MIN_PARTICIPATION_RATE,
+    SCHEDULE_LOOKAHEAD_DAYS,
     Stats,
     archive,
     earliest_game_dates,
@@ -33,6 +32,10 @@ from sportstradamus.stats.base import (
     is_mlb_pitcher_market,
     scraper,
 )
+from sportstradamus.stats.combo_quote import ComboSpec
+from sportstradamus.stats.mlb_pitch import GAME_FEED_URL, PITCH_COLUMNS, pitch_columns
+from sportstradamus.stats.mlb_profile import lineup_vs_hand, platoon, player_rates
+from sportstradamus.stats.volume import load_volume_model_params
 
 # Minimum Savant affinity match_score to include a player as a comparable.
 # Scores below this are weak matches that add noise to comp feature sets.
@@ -41,15 +44,11 @@ _COMP_MATCH_SCORE_THRESHOLD: float = 0.6
 # FIP = (13*HR + 3*(BB+HBP) - 2*K) / IP + FIP_CONSTANT, where the constant
 # normalizes the scale so FIP ≈ ERA league-wide each season.
 _FIP_CONSTANT: float = 3.2
-# Minimum hit rate for a market across a player's game log for them to be
-# included in the profiling group.  Filters out players with too few non-zero
-# occurrences to provide meaningful signal.
-_MARKET_HIT_RATE_MIN: float = 0.1
 # MLB schedule game_type codes that are postseason (Wild Card, Division Series,
 # League Championship, World Series, generic Playoff). "R" is regular season and
 # the spring/exhibition/All-Star codes (S/E/A) are filtered out before they reach
 # the gamelog, so anything in this set is a true bracket game.
-_MLB_POSTSEASON_GAME_TYPES: frozenset[str] = frozenset({"F", "D", "L", "W", "P"})
+MLB_POSTSEASON_GAME_TYPES: frozenset[str] = frozenset({"F", "D", "L", "W", "P"})
 # Wins to clinch each MLB postseason round, keyed by game_type: Wild Card best-of-3,
 # Division Series best-of-5, League Championship + World Series best-of-7. A generic
 # postseason code (P) and anything unmapped fall back to best-of-5.
@@ -57,14 +56,14 @@ _MLB_SERIES_GAMES_TO_WIN: dict[str, int] = {"F": 2, "D": 3, "L": 4, "W": 4, "P":
 _MLB_DEFAULT_SERIES_WINS: int = 3
 # statsapi's sport id for Major League Baseball; every other id is a minor or
 # foreign league whose players never reach our gamelog.
-_MLB_SPORT_ID: int = 1
+MLB_SPORT_ID: int = 1
 
 # Batting-order plate-appearance structure, measured from the backfilled ~2-season
-# MLB gamelog (scripts/measure_mlb_volume_constants.py). The batting slot fixes a
-# hitter's PA regardless of who fills it, so a missing starter's PAs go to his
-# replacement in the same slot -- no team budget redistribution is needed. Away
-# teams bat a full ninth every game; home teams skip the bottom 9th when leading,
-# so away slots carry ~0.18 PA more. Index 0 = leadoff (slot 1) .. index 8 = slot 9.
+# MLB gamelog. The batting slot fixes a hitter's PA regardless of who fills it, so a
+# missing starter's PAs go to his replacement in the same slot -- no team budget
+# redistribution is needed. Away teams bat a full ninth every game; home teams skip
+# the bottom 9th when leading, so away slots carry ~0.18 PA more. Index 0 = leadoff
+# (slot 1) .. index 8 = slot 9.
 SLOT_PA_HOME = (4.404, 4.291, 4.208, 4.110, 3.971, 3.831, 3.688, 3.533, 3.358)
 SLOT_PA_AWAY = (4.584, 4.488, 4.377, 4.284, 4.149, 4.008, 3.862, 3.705, 3.543)
 SLOT_PA_ALL = tuple((h + a) / 2 for h, a in zip(SLOT_PA_HOME, SLOT_PA_AWAY, strict=True))
@@ -88,6 +87,8 @@ OBP_ADJ_WEIGHT = 0.70
 MARKET_ADJ_WEIGHT = 0.30
 OFFENSE_ADJ_CLIP = (0.92, 1.08)
 _OBP_POLE_GUARD = 0.5  # cap expected OBP so the 1/(1-OBP) PA law stays finite
+# One update asks the schedule for at most this many days past the last logged game.
+_UPDATE_SPAN_DAYS: int = 60
 _TEAM_OBP_WINDOW = (
     10  # recent starts for opposing-starter OBP-allowed (matches teamProfile last-10)
 )
@@ -111,7 +112,7 @@ _HIT_TYPES = ("singles", "doubles", "triples", "home runs")
 # all-or-nothing admission that one gap rejects the whole player: on 45 gamedays
 # only 32.4% of hitter-fantasy rows had every component quoted. It is also the
 # only component whose omission is cheap to model — league rate 0.064 per game,
-# so a player's trailing frequency carries it (see `Stats._assumed_component`,
+# so a player's trailing frequency carries it (see `combo_quote._assumed_component`,
 # which measures the substitution against the real quote where one exists).
 _ASSUMABLE_HITTER_COMPONENTS = frozenset({"stolen bases"})
 
@@ -174,7 +175,7 @@ _SP_WIN_FIT_MIN_STARTS = 500
 _SP_WIN_P_CLIP = 0.01
 
 
-def _multinomial_split(rng, hits, shares):
+def multinomial_split(rng, hits, shares):
     """Split integer hit-count draws across the four hit types.
 
     Binomial ladder — X1 ~ Bin(H, s1), X2 ~ Bin(H - X1, s2 / (1 - s1)), ... —
@@ -219,7 +220,7 @@ def _build_hit_split_post(stats_obj, player, date, *, market):
 
     def post(draws):
         rng = np.random.default_rng(POST_RNG_SEED)
-        split = _multinomial_split(rng, np.rint(draws["hits"]).astype(np.int64), shares)
+        split = multinomial_split(rng, np.rint(draws["hits"]).astype(np.int64), shares)
         term = np.full(draws["hits"].shape, offset)
         for weight, type_counts in zip(weights, split, strict=True):
             term = term + weight * type_counts
@@ -247,22 +248,22 @@ def _build_quality_start_post(stats_obj, player, date, *, weight):
     return post
 
 
-def _mlb_team_abbr(mlb_teams, team_id):
+def mlb_team_abbr(mlb_teams, team_id):
     abbreviation = next(
         team["abbreviation"] for team in mlb_teams["teams"] if team["id"] == team_id
     )
     return ABBR_MAP.get(abbreviation, abbreviation)
 
 
-def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
+def build_mlb_upcoming_games(mlb_games, mlb_teams, today):
     mlb_upcoming_games = {}
     mlb_upcoming_games_by_date = {}
     for game in mlb_games:
         # Until it is over: the feed moves a game to "Warmup" minutes before first pitch,
         # and the board run that falls there is the last one before the game.
         if not mlb_game_is_over(game["status"]) and game["game_type"] not in ["A"]:
-            awayTeam = _mlb_team_abbr(mlb_teams, game["away_id"])
-            homeTeam = _mlb_team_abbr(mlb_teams, game["home_id"])
+            awayTeam = mlb_team_abbr(mlb_teams, game["away_id"])
+            homeTeam = mlb_team_abbr(mlb_teams, game["home_id"])
             # A later day's game is listed by date only, so the next-game map holds what
             # it did while the schedule request ended today. No lineup is posted a day
             # ahead, which saves that game's box score request.
@@ -271,10 +272,12 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
                 away_order, home_order = [], []
             else:
                 game_bs = mlb.boxscore_data(game["game_id"])
-                players = {p["id"]: p["fullName"] for p in game_bs["playerInfo"].values()}
+                players = {
+                    p["id"]: remove_accents(p["fullName"]) for p in game_bs["playerInfo"].values()
+                }
                 away_order = [players[i] for i in game_bs["away"]["battingOrder"]]
                 home_order = [players[i] for i in game_bs["home"]["battingOrder"]]
-            playoff = game["game_type"] in _MLB_POSTSEASON_GAME_TYPES
+            playoff = game["game_type"] in MLB_POSTSEASON_GAME_TYPES
             away_entry = {
                 "Pitcher": remove_accents(game["away_probable_pitcher"]),
                 "Home": False,
@@ -283,6 +286,7 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
                 "Batting Order": away_order,
                 "Playoff": playoff,
                 "game type": game["game_type"],
+                "Game ID": str(game["game_id"]),
             }
             home_entry = {
                 "Pitcher": remove_accents(game["home_probable_pitcher"]),
@@ -292,7 +296,10 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
                 "Batting Order": home_order,
                 "Playoff": playoff,
                 "game type": game["game_type"],
+                "Game ID": str(game["game_id"]),
             }
+            if start := game.get("game_datetime"):
+                away_entry["Commence"] = home_entry["Commence"] = start
             suffix = "" if game["game_num"] == 1 else str(game["game_num"])
             for team, entry in ((awayTeam + suffix, away_entry), (homeTeam + suffix, home_entry)):
                 mlb_upcoming_games_by_date[team, game["game_date"]] = entry
@@ -301,7 +308,7 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
     return mlb_upcoming_games, mlb_upcoming_games_by_date
 
 
-def _mlb_final_game_ids(mlb_games, prev_game_ids):
+def mlb_final_game_ids(mlb_games, prev_game_ids):
     return [
         game["game_id"]
         for game in mlb_games
@@ -324,21 +331,17 @@ _SAVANT_TEAM_META_COLS: frozenset[str] = frozenset()
 
 
 class StatsMLB(Stats):
-    """A class for handling and analyzing MLB statistics.
-    Inherits from the Stats parent class.
+    """MLB gamelog, profiles and features."""
 
-    Additional Attributes:
-        gameIds (list): List of game ids in gamelog.
-
-    Additional Methods:
-        None
-    """
+    # MLB fills no team, age, position z, defense position or defense comps: each read 0 on
+    # every row of every MLB matrix (docs/gbdt_feature_study.md §14 item 4). Position stays, as
+    # the MLB pickles read it, and depth with it (_join_defense_and_parks copies one to the other).
+    player_profile_seed = ("position", "depth", "z", "home", "moneyline gain", "totals gain")
+    defense_profile_seed = ("avg", "home", "moneyline gain", "totals gain")
 
     def __init__(self):
-        """Initialize the StatsMLB instance."""
         super().__init__()
         self.season_start = datetime(2026, 3, 25).date()
-        self.gameIds = []
         self.gamelog = pd.DataFrame()
         self.teamlog = pd.DataFrame()
         self.park_factors = {}
@@ -364,10 +367,14 @@ class StatsMLB(Stats):
             "win": "WL",
             "score": "runs",
         }
-        self._volume_model_cache = None
         # update() replaces this with the probable-pitcher table; empty keeps
         # quote-time team lookups safe on load()-only instances.
         self.upcoming_games = {}
+        # Where get_depth's last upcoming call took each player's slot: "posted" (his game's
+        # batting order) or "fallback" (his modal recent slot). The feature log records it, so
+        # the slot can be trained on rows whose serve-time lineup is known; it stays off
+        # playerProfile, whose columns can become model inputs.
+        self.lineup_source: dict[str, str] = {}
         self._sp_win_curve = None  # lazy (a, b) SP-win logit map; () = use the bucket table
 
     def _join_fp_player_features(self, date):
@@ -383,9 +390,37 @@ class StatsMLB(Stats):
         )
         return team, None
 
+    def _build_player_profile_stats(self, stat_types, date):
+        """Add each player's pitch-level record, leash and lineup-spot history (mlb_profile)."""
+        playerstats = super()._build_player_profile_stats(stat_types, date)
+        return playerstats.join(player_rates(self.short_gamelog, self.log_strings["player"]))
+
+    def _h2h_features(self, stats, market, opponents, pitchers):
+        """Add the handedness matchup (mlb_profile): batters' platoon splits, pitchers' lineups."""
+        super()._h2h_features(stats, market, opponents, pitchers)
+        throws = {
+            entry["name"]: entry["throws"] for entry in self.players.values() if "throws" in entry
+        }
+        if is_mlb_pitcher_market(market):
+            matchup = lineup_vs_hand(stats.index, self.short_gamelog, opponents, throws)
+        else:
+            bats = {
+                entry["name"]: entry["bats"] for entry in self.players.values() if "bats" in entry
+            }
+            matchup = platoon(
+                stats.index,
+                self.short_gamelog,
+                market,
+                pitchers,
+                bats,
+                throws,
+                self.log_strings["player"],
+            )
+        stats[matchup.columns] = matchup
+
     def parse_game(self, gameId):
         """Fetch a baseballsavant box score and append rows to gamelog and teamlog."""
-        game = scraper.get(f"https://baseballsavant.mlb.com/gf?game_pk={gameId}")
+        game = scraper.get(GAME_FEED_URL.format(game_id=gameId))
         if not game:
             return
 
@@ -452,6 +487,7 @@ class StatsMLB(Stats):
         )
 
         new_games = pd.DataFrame.from_records(away_rows + home_rows)
+        new_games[PITCH_COLUMNS] = pitch_columns(game, new_games["playerId"]).to_numpy()
         self._enrich_team_markets(new_games, date_col="gameDate", team_col="team")
         self.gamelog = pd.concat([self.gamelog, new_games], ignore_index=True)
 
@@ -909,19 +945,19 @@ class StatsMLB(Stats):
             next_day = pd.to_datetime(self.gamelog.gameDate).max().date()
         next_day = max(next_day, self.season_start)
         next_day = min(next_day, today)
-        end_date = next_day + timedelta(days=60)
-        end_date = min(end_date, today + timedelta(days=_SCHEDULE_LOOKAHEAD_DAYS - 1))
+        end_date = next_day + timedelta(days=_UPDATE_SPAN_DAYS)
+        end_date = min(end_date, today + timedelta(days=SCHEDULE_LOOKAHEAD_DAYS - 1))
         mlb_games = mlb.schedule(
             start_date=next_day.strftime("%Y-%m-%d"), end_date=end_date.strftime("%Y-%m-%d")
         )
-        mlb_teams = mlb.get("teams", {"sportId": _MLB_SPORT_ID})
-        self.upcoming_games, self.upcoming_games_by_date = _build_mlb_upcoming_games(
+        mlb_teams = mlb.get("teams", {"sportId": MLB_SPORT_ID})
+        self.upcoming_games, self.upcoming_games_by_date = build_mlb_upcoming_games(
             mlb_games, mlb_teams, today
         )
         self._refresh_handedness()
 
         prev_game_ids = [] if self.gamelog.empty else self.gamelog.gameId.unique()
-        mlb_game_ids = _mlb_final_game_ids(mlb_games, prev_game_ids)
+        mlb_game_ids = mlb_final_game_ids(mlb_games, prev_game_ids)
 
         for id in tqdm(mlb_game_ids, desc="Getting MLB Stats"):
             self.parse_game(id)
@@ -971,7 +1007,7 @@ class StatsMLB(Stats):
         feed = mlb.get(
             "sports_players",
             {
-                "sportId": _MLB_SPORT_ID,
+                "sportId": MLB_SPORT_ID,
                 "season": self.season_start.year,
                 "fields": "people,id,batSide,code,pitchHand",
             },
@@ -1001,9 +1037,9 @@ class StatsMLB(Stats):
         self.gamelog.drop_duplicates(subset=["gameId", "playerId"], keep="last", inplace=True)
         self.teamlog.drop_duplicates(subset=["gameId", "team"], keep="last", inplace=True)
 
-    def _playoff_flag(self, stats, date, teams):
-        """Flag postseason games from the stamped ``game type`` (historical) or the
-        ``Playoff`` bool on ``upcoming_games`` (upcoming). MLB game IDs carry no
+    def _playoff_flag(self, stats, date, games):
+        """Flag postseason games from the stamped ``game type`` (historical) or the ``Playoff``
+        bool of each player's own game in ``games`` (upcoming). MLB game IDs carry no
         season-type code, so the type is stamped at fetch; rows logged before the
         column existed (pre-backfill) carry no type and read as regular (0).
         """
@@ -1014,14 +1050,11 @@ class StatsMLB(Stats):
                 .set_index("playerName")
             )
             if "game type" in todays:
-                playoff = todays["game type"].reindex(stats.index).isin(_MLB_POSTSEASON_GAME_TYPES)
+                playoff = todays["game type"].reindex(stats.index).isin(MLB_POSTSEASON_GAME_TYPES)
             else:
                 playoff = pd.Series(False, index=stats.index)
         else:
-            ug = self.upcoming_games
-            playoff = pd.Series(
-                {p: bool(ug.get(teams.get(p), {}).get("Playoff")) for p in stats.index}
-            )
+            playoff = pd.Series({p: bool(games[p].get("Playoff")) for p in stats.index})
         stats["Playoff"] = playoff.astype(int)
 
     def _playoff_teamlog(self):
@@ -1030,12 +1063,12 @@ class StatsMLB(Stats):
         """
         if "game type" not in self.teamlog:
             return self.teamlog.iloc[0:0]
-        return self.teamlog.loc[self.teamlog["game type"].isin(_MLB_POSTSEASON_GAME_TYPES)]
+        return self.teamlog.loc[self.teamlog["game type"].isin(MLB_POSTSEASON_GAME_TYPES)]
 
-    def _series_games_to_win(self, playoff_teamlog, team, opp, date):
+    def _series_games_to_win(self, playoff_teamlog, team, opp, date, game):
         """Wins to clinch by MLB postseason round (Wild Card best-of-3 .. World Series
         best-of-7). The round is the matchup's ``game type`` -- read from the realized
-        teamlog row (historical) or ``upcoming_games`` (upcoming).
+        teamlog row (historical) or ``game``, the matchup's own schedule entry (upcoming).
         """
         date_col = self.log_strings["date"]
         tl_dates = pd.to_datetime(playoff_teamlog[date_col]).dt.date
@@ -1044,14 +1077,10 @@ class StatsMLB(Stats):
             & (playoff_teamlog[self.log_strings["opponent"]] == opp)
             & (tl_dates == date)
         ]
-        if not this_game.empty:
-            game_type = this_game["game type"].iloc[0]
-        else:
-            game_type = self.upcoming_games.get(team, {}).get("game type")
+        game_type = this_game["game type"].iloc[0] if not this_game.empty else game.get("game type")
         return _MLB_SERIES_GAMES_TO_WIN.get(game_type, _MLB_DEFAULT_SERIES_WINS)
 
-    @line_profiler.profile
-    def profile_market(self, market, date=datetime.today().date()):
+    def profile_market(self, market, date=None):
         date = self._begin_profile_market(market, date)
         if date is None:
             return
@@ -1069,7 +1098,7 @@ class StatsMLB(Stats):
             gamelog.groupby("playerName")
             .filter(
                 lambda x: (
-                    (x[market].clip(0, 1).mean() > _MARKET_HIT_RATE_MIN) & (x[market].count() > 1)
+                    (x[market].clip(0, 1).mean() > MIN_PARTICIPATION_RATE) & (x[market].count() > 1)
                 )
             )
             .groupby("playerName")
@@ -1107,18 +1136,24 @@ class StatsMLB(Stats):
         if np.isnan(leagueavg) or np.isnan(leaguestd):
             return
 
-        # Compute playerProfile DataFrame
+        # A group whose market mean is 0 divides by it, and one whose moneyline or total never
+        # moves has no slope to fit. Both leave NaN, which the fillna below reads as 0.
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+            warnings.simplefilter("ignore", RuntimeWarning)
+            warnings.simplefilter("ignore", np.RankWarning)
             self.playerProfile[["z", "home", "moneyline gain", "totals gain"]] = 0
             self.playerProfile["z"] = (playerGroups[market].mean() - leagueavg).div(leaguestd)
             self.playerProfile["home"] = (
-                playerGroups.apply(lambda x: x.loc[x["home"], market].mean() / x[market].mean()) - 1
+                playerGroups.apply(
+                    lambda x: x.loc[x["home"], market].mean() / x[market].mean(),
+                    include_groups=False,
+                )
+                - 1
             )
 
             leagueavg = defenseGroups[market].mean().mean()
             leaguestd = defenseGroups[market].mean().std()
-            self.defenseProfile[["avg", "z", "home", "moneyline gain", "totals gain", "comps"]] = 0
+            self.defenseProfile[["avg", "z", "home", "moneyline gain", "totals gain"]] = 0
             self.defenseProfile["avg"] = defenseGroups[market].mean().div(leagueavg) - 1
             self.defenseProfile["z"] = (defenseGroups[market].mean() - leagueavg).div(leaguestd)
             self.defenseProfile["home"] = (
@@ -1146,7 +1181,8 @@ class StatsMLB(Stats):
                     - x.moneyline.fillna(0.5).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
-                )[0]
+                )[0],
+                include_groups=False,
             )
 
             self.playerProfile["totals gain"] = playerGroups.apply(
@@ -1155,7 +1191,8 @@ class StatsMLB(Stats):
                     - x.totals.fillna(self.default_total).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
-                )[0]
+                )[0],
+                include_groups=False,
             )
 
             self.defenseProfile["moneyline gain"] = defenseGroups.apply(
@@ -1204,11 +1241,11 @@ class StatsMLB(Stats):
         self.teamProfile.fillna(0.0, inplace=True)
         self.playerProfile.fillna(0.0, inplace=True)
 
-    def get_volume_stats(self, offers, date=datetime.today().date(), pitcher=False):
+    def get_volume_stats(self, offers, date, pitcher=False):
         if not pitcher:
             self._project_plate_appearances(offers, date)
             return
-        self.load_volume_model_params(offers, "pitches thrown", date)
+        load_volume_model_params(self, offers, "pitches thrown", date)
 
     def _training_dependency_markets(self, target_market: str) -> tuple[str, ...]:
         """Hitter cells use structural plate appearances, not the pitch-count model."""
@@ -1216,7 +1253,7 @@ class StatsMLB(Stats):
             return ()
         return tuple(self.volume_stats)
 
-    def _project_plate_appearances(self, offers, date=datetime.today().date()):
+    def _project_plate_appearances(self, offers, date):
         """Structural batting-order plate-appearance projection (no trained model).
 
         ``get_depth`` resolves each hitter's slot into ``playerProfile["depth"]``
@@ -1342,7 +1379,7 @@ class StatsMLB(Stats):
         date_str = date.strftime("%Y-%m-%d") if not isinstance(date, str) else date
         return archive.get_total(self.league, date_str, team) / LG_AVG_TEAM_TOTAL
 
-    def check_combo_markets(self, market, player, date=datetime.today().date()):
+    def check_combo_markets(self, market, player, date):
         player_games = self.short_gamelog.loc[
             self.short_gamelog[self.log_strings["player"]] == player
         ]
@@ -1406,8 +1443,8 @@ class StatsMLB(Stats):
         if v_outs <= 0:
             return 0
         std = stat_cv.get("MLB", {}).get("quality start", 1) * v_outs
-        p = norm.sf(18, v_outs, std) + norm.pdf(18, v_outs, std)
-        p *= poisson.cdf(3, v_runs) if v_runs > 0 else 0.5
+        p = norm.sf(_QS_MIN_OUTS, v_outs, std) + norm.pdf(_QS_MIN_OUTS, v_outs, std)
+        p *= poisson.cdf(_QS_MAX_RUNS, v_runs) if v_runs > 0 else 0.5
         return p * weight
 
     def _mlb_hits_proportional_ev(self, submarket, date, player, dist, cv, player_games, weight):
@@ -1441,7 +1478,7 @@ class StatsMLB(Stats):
                 ev += (1 - get_odds(subline, v, sub_dist, cv=sub_cv)) * weight
             elif submarket == "quality start":
                 ev += self._mlb_quality_start_ev(v_outs, v_runs, weight)
-            elif submarket in ["singles", "doubles", "triples", "home runs"] and np.isnan(v):
+            elif submarket in _HIT_TYPES and np.isnan(v):
                 ev += self._mlb_hits_proportional_ev(
                     submarket, date, player, dist, cv, player_games, weight
                 )
@@ -1565,7 +1602,9 @@ class StatsMLB(Stats):
         fit = LogisticRegression(penalty=None).fit(x.reshape(-1, 1), won[mask].to_numpy(float) > 0)
         return float(fit.intercept_[0]), float(fit.coef_[0][0])
 
-    def get_depth(self, offers, date=datetime.today().date()):
+    def get_depth(self, offers, date=None):
+        if date is None:
+            date = datetime.today().date()
         if isinstance(offers, dict):
             players = list(offers.keys())
             teams = {k: v["Team"] for k, v in offers.items()}
@@ -1599,11 +1638,13 @@ class StatsMLB(Stats):
         else:
             dates = earliest_game_dates(offers)
             depth = {}
+            self.lineup_source = {}
             for player in list(players):
                 order = self.upcoming_game(teams[player], dates[player]).get("Batting Order", [])
 
                 if player in order:
                     depth[player] = order.index(player) + 1
+                    self.lineup_source[player] = "posted"
                 else:
                     mode = self.short_gamelog.loc[
                         self.short_gamelog["playerName"] == player, "battingOrder"
@@ -1612,5 +1653,6 @@ class StatsMLB(Stats):
                         continue
 
                     depth[player] = int(mode.iloc[-1])
+                    self.lineup_source[player] = "fallback"
 
             self.playerProfile["depth"] = depth

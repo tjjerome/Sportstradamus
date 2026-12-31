@@ -68,7 +68,7 @@ def test_nba_series_record_and_bo7_flags():
     ]
     s = _gameid_teamlog(StatsNBA, NBA_PO, rows)
     stats = _playoff(["pb", "pm"])
-    s._series_context(stats, D, {"pb": "BOS", "pm": "MIA"}, {"pb": "MIA", "pm": "BOS"})
+    s._series_context(stats, D, {"pb": "BOS", "pm": "MIA"}, {"pb": "MIA", "pm": "BOS"}, {})
     assert stats.loc["pb", ["SeriesWins", "SeriesLosses"]].tolist() == [3, 1]
     assert stats.loc["pb", "CanClinch"] == 1  # 3 wins == 4 - 1
     assert stats.loc["pb", "FacingElimination"] == 0
@@ -84,7 +84,7 @@ def test_series_window_excludes_prior_season_meeting():
     ]
     s = _gameid_teamlog(StatsNBA, NBA_PO, rows)
     stats = _playoff(["pb"])
-    s._series_context(stats, D, {"pb": "BOS"}, {"pb": "MIA"})
+    s._series_context(stats, D, {"pb": "BOS"}, {"pb": "MIA"}, {})
     assert stats.loc["pb", "SeriesWins"] == 1
 
 
@@ -93,7 +93,7 @@ def test_non_playoff_short_circuits_to_zero():
     s.teamlog = pd.DataFrame()  # never consulted on the short-circuit
     stats = pd.DataFrame(index=["p"])
     stats["Playoff"] = 0
-    s._series_context(stats, D, {"p": "BOS"}, {"p": "MIA"})
+    s._series_context(stats, D, {"p": "BOS"}, {"p": "MIA"}, {})
     assert stats.loc[
         "p", ["SeriesWins", "SeriesLosses", "FacingElimination", "CanClinch"]
     ].tolist() == [0, 0, 0, 0]
@@ -103,7 +103,7 @@ def test_nhl_bo7_facing_elimination_at_three_losses():
     rows = [("PIT", "TB", d, "L") for d in (2, 4, 6)] + [("TB", "PIT", d, "W") for d in (2, 4, 6)]
     s = _gameid_teamlog(StatsNHL, NHL_PO, rows)
     stats = _playoff(["p"])
-    s._series_context(stats, D, {"p": "PIT"}, {"p": "TB"})
+    s._series_context(stats, D, {"p": "PIT"}, {"p": "TB"}, {})
     assert stats.loc["p", "SeriesLosses"] == 3
     assert stats.loc["p", "FacingElimination"] == 1  # bo7: 3 == 4 - 1
 
@@ -113,7 +113,7 @@ def test_wnba_first_round_is_best_of_three():
     rows = [("BOS", "MIA", 2, "L"), ("MIA", "BOS", 2, "W")]
     s = _gameid_teamlog(StatsWNBA, WNBA_PO, rows)
     stats = _playoff(["pb"])
-    s._series_context(stats, D, {"pb": "BOS"}, {"pb": "MIA"})
+    s._series_context(stats, D, {"pb": "BOS"}, {"pb": "MIA"}, {})
     assert stats.loc["pb", "SeriesLosses"] == 1
     assert stats.loc["pb", "FacingElimination"] == 1  # bo3: 1 == 2 - 1
 
@@ -124,7 +124,7 @@ def test_wnba_later_round_is_best_of_five():
     base = [("BOS", "ATL", 20, "W")]  # round 1, outside the MIA series window
     one_loss = _gameid_teamlog(StatsWNBA, WNBA_PO, [*base, ("BOS", "MIA", 3, "L")])
     stats = _playoff(["pb"])
-    one_loss._series_context(stats, D, {"pb": "BOS"}, {"pb": "MIA"})
+    one_loss._series_context(stats, D, {"pb": "BOS"}, {"pb": "MIA"}, {})
     assert stats.loc["pb", "SeriesLosses"] == 1
     assert stats.loc["pb", "FacingElimination"] == 0  # bo5 needs 2
 
@@ -132,7 +132,7 @@ def test_wnba_later_round_is_best_of_five():
         StatsWNBA, WNBA_PO, [*base, ("BOS", "MIA", 5, "L"), ("BOS", "MIA", 3, "L")]
     )
     stats2 = _playoff(["pb"])
-    two_loss._series_context(stats2, D, {"pb": "BOS"}, {"pb": "MIA"})
+    two_loss._series_context(stats2, D, {"pb": "BOS"}, {"pb": "MIA"}, {})
     assert stats2.loc["pb", "SeriesLosses"] == 2
     assert stats2.loc["pb", "FacingElimination"] == 1  # bo5: 2 == 3 - 1
 
@@ -170,7 +170,7 @@ def test_mlb_wildcard_is_best_of_three():
     ]
     s = _mlb_teamlog(rows)
     stats = _playoff(["p"])
-    s._series_context(stats, D, {"p": "NYY"}, {"p": "BOS"})
+    s._series_context(stats, D, {"p": "NYY"}, {"p": "BOS"}, {})
     assert stats.loc["p", "SeriesLosses"] == 1
     assert stats.loc["p", "FacingElimination"] == 1  # Wild Card bo3: 1 == 2 - 1
 
@@ -183,7 +183,7 @@ def test_mlb_lcs_is_best_of_seven():
     ]
     s = _mlb_teamlog(rows)
     stats = _playoff(["p"])
-    s._series_context(stats, D, {"p": "NYY"}, {"p": "BOS"})
+    s._series_context(stats, D, {"p": "NYY"}, {"p": "BOS"}, {})
     assert stats.loc["p", "SeriesLosses"] == 2
     assert stats.loc["p", "FacingElimination"] == 0  # LCS bo7 needs 3
 
@@ -191,9 +191,9 @@ def test_mlb_lcs_is_best_of_seven():
 def test_mlb_serve_reads_round_from_upcoming_games():
     rows = [("NYY", "BOS", 2, "L", "F"), ("BOS", "NYY", 2, "W", "F")]
     s = _mlb_teamlog(rows, ref=FUTURE)
-    s.upcoming_games = {"NYY": {"game type": "F"}}  # no current-game teamlog row at serve time
     stats = _playoff(["p"])
-    s._series_context(stats, FUTURE, {"p": "NYY"}, {"p": "BOS"})
+    # No current-game teamlog row at serve time: the round is the offer's own game's.
+    s._series_context(stats, FUTURE, {"p": "NYY"}, {"p": "BOS"}, {"p": {"game type": "F"}})
     assert stats.loc["p", "SeriesLosses"] == 1
     assert stats.loc["p", "FacingElimination"] == 1  # bo3 from the upcoming game type
 
@@ -202,11 +202,11 @@ def test_nfl_series_collapses_onto_playoff_flag():
     s = StatsNFL()
     playoff = pd.DataFrame(index=["p"])
     playoff["Playoff"] = 1
-    s._series_context(playoff, D, {"p": "KC"}, {"p": "BUF"})
+    s._series_context(playoff, D, {"p": "KC"}, {"p": "BUF"}, {})
     assert playoff.loc["p", ["FacingElimination", "CanClinch"]].tolist() == [1, 1]
     assert playoff.loc["p", ["SeriesWins", "SeriesLosses"]].tolist() == [0, 0]
 
     regular = pd.DataFrame(index=["p"])
     regular["Playoff"] = 0
-    s._series_context(regular, D, {"p": "KC"}, {"p": "BUF"})
+    s._series_context(regular, D, {"p": "KC"}, {"p": "BUF"}, {})
     assert regular.loc["p", ["FacingElimination", "CanClinch"]].tolist() == [0, 0]

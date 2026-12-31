@@ -57,13 +57,12 @@ is Date ≥ 2026-08-31; the evidence is the R2 brief
    path (`_PUSH_MC_SAMPLES`, `expected_payout_with_pushes`) lives in
    `prediction/payouts.py`; beam search stays in `prediction/parlay.py`.
 5. `src/sportstradamus/prediction/correlation.py` — how Σ is assembled today:
-   `find_correlation` reads the stratified `corr_same_team` / `corr_opposing`
-   parquets → `_build_game_corr_map` → per-leg-pair sums in
-   `_build_correlation_matrices`.
+   `find_correlation` reads a game's pair correlations from the league's pair table
+   (`prediction/pair_correlation.py`; [pair-correlation.md](pair-correlation.md)) →
+   `_model_corr_map`; then per-leg-pair sums in `_build_correlation_matrices`.
 6. `src/sportstradamus/training/correlate.py` — the residual machinery to
-   REUSE: `_residualize_gamelog` rolling residualization
-   (`ROLLING_WINDOW_GAMES` = 8), stratified same-team/opposing matrices
-   (`_stratify_team_pairs`), Spearman→Pearson remap `2·sin(πρ_s/6)` (in
+   REUSE: `residualize_gamelog` rolling residualization
+   (`ROLLING_WINDOW_GAMES` = 8), Spearman→Pearson remap `2·sin(πρ_s/6)` (in
    `_correlate_teams`), linear overlap-credibility shrinkage
    (`_shrink_correlations`, `MIN_OVERLAP_FOR_FULL_WEIGHT`).
 7. `src/sportstradamus/scripts/audit_parlay_calibration.py` — the calibration
@@ -136,7 +135,7 @@ ls src/sportstradamus/data/runtime/parlay_hist/ | tail -3
   `prediction/payouts.py` (payout curves, consumed not owned),
   `prediction/correlation.py` (Σ/group assembly, `find_correlation`).
 - `sportstradamus.training` — `training/correlate.py`. The residual machinery
-  already lives here (`_residualize_gamelog` 8-game rolling residualization;
+  already lives here (`residualize_gamelog` 8-game rolling residualization;
   stratified same-team/opposing matrices) — **REUSE it, don't
   duplicate it**. PIT extraction extends this module or a sibling under
   `training/`, not a new parallel pipeline.
@@ -207,8 +206,8 @@ assembly. Editing outside this footprint is a stop condition (§8).
 - Acceptance: offline A/B vs incumbent on cached test sets shows a
   joint-calibration gain; golden tests pin both flag paths.
 - Also in scope per PARLAY_AUDIT.md §4 dispositions: explicit
-  `multivariate_normal.cdf` tolerances (or MC routing) at d≥5; bound/replace
-  the unbounded beam pseudo-EV; ID-based same-player guard.
+  `multivariate_normal.cdf` tolerances (or MC routing) at d≥5; ID-based
+  same-player guard.
 - Est. 2–3 sessions.
 - Kill: A/B flat or negative → lane-level if-it-fails (below).
 
@@ -221,7 +220,8 @@ assembly. Editing outside this footprint is a stop condition (§8).
 - Acceptance: diagnostic table committed; populated reliability artifacts
   with the new path's decile gap ≤ incumbent's.
 - Est. 1 session + owner time.
-- Then ship via `devel-ship-curator`; flag default flips only in that PR.
+- Then fast-forward `devel` from a worktree branch (AGENTS.md "Boundaries"); flag default flips
+  only in that change.
 
 **Lane-level if-it-fails:** if the dependence diagnostic shows the incumbent
 already captures same-game dependence (no exploitable gap), or the A/B shows
@@ -231,10 +231,10 @@ valuable verdict.
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md >
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md >
   [`model_improvement_track.md`](model_improvement_track.md) > this brief >
   roadmap v3.
-- Reuse before you write (CLAUDE.md): residualization, stratification, and
+- Reuse before you write (AGENTS.md "Writing code"): residualization, stratification, and
   shrinkage exist in `training/correlate.py`; the lane parameterizes or
   extends them, never re-implements them beside themselves.
 - Marginals are read-only here. This lane never edits distribution families,
@@ -260,26 +260,19 @@ blocking reason, set the status line to BLOCKED (on: …), flip the roadmap v3
 - `research-analyst` (Opus-backed) — named triggers: the stage-0 brief
   (hard-required, §4) and any later copula-family or dependence-mechanism
   change. The research-gate hook's path list (`.claude/research_gated.txt`)
-  doesn't see `prediction/` files, so this rides the CLAUDE.md research-first
+  doesn't see `prediction/` files, so this rides AGENTS.md "Research first"
   convention — the judgment call a path matcher cannot see; the Opus brief
   satisfies it.
-- `devel-ship-curator` — every devel-bound PR.
-- `prompt-engineer` — new briefs / major re-briefs.
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session
-  (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended to §10; status line updated if a stage boundary
   was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic
-  workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

@@ -9,7 +9,7 @@ lossless reconciliation is a *set-union of full rows* over all three tables
 (``odds``, ``lines``, ``ladder``): keep every row present in either database,
 collapsing only bit-identical duplicates. DuckDB's ``UNION`` does exactly that;
 re-sorting in the same statement restores the on-disk order zone-map pruning
-relies on (same table-rebuild as ``migrate_archive_to_duckdb``).
+relies on.
 
 The odds union dedups on the observation identity (not the full row) so the WS1 shape-free
 quote columns (``under_prob``/``line``, derived from ``ev``) survive a merge of a migrated
@@ -229,13 +229,13 @@ def merge_archives(
 @click.option(
     "--source",
     required=True,
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Archive to merge FROM (opened read-only, never modified).",
 )
 @click.option(
     "--target",
     default=_DEFAULT_TARGET,
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Archive to merge INTO, rebuilt in place as the union "
     "(default: $SPORTSTRADAMUS_ARCHIVE_DB or archive/archive.duckdb).",
 )

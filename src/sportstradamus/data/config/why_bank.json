@@ -1,291 +1,276 @@
 {
   "pronouns": {
     "WNBA": "her",
-    "combo": "their",
     "default": "his"
   },
   "hands": {
     "L": "left",
     "R": "right"
   },
+  "headline": {
+    "clause": "{p} {predicate}",
+    "pair": {
+      "same": "{a} and {b}",
+      "split": "{a} while {b}"
+    },
+    "names": "{head} and {last}",
+    "together": {
+      "one": "{names} both {predicate}",
+      "many": "{names} all {predicate}"
+    },
+    "team": "{clause}, and {count} more {team} follow",
+    "plus": {
+      "one": "{pair}, plus one more",
+      "many": "{pair}, plus {count} more"
+    },
+    "rest": {
+      "one": "{clause}, and one more rides with it",
+      "many": "{clause}, and {count} more ride with it"
+    }
+  },
   "why": {
     "form": {
       "above_for": [
-        "the over goes with {pronoun} last 5 running {dev} past the {line} line",
-        "{pronoun} last 5 back the over by running {dev} above the {line} line",
-        "form sides with the over as {pronoun} last 5 run {dev} clear of the {line} line",
-        "the over has {pronoun} last 5 averaging {dev} above the {line} line",
-        "the over starts from {pronoun} last 5 already {dev} past the {line} line",
-        "the over leans on {pronoun} last 5 clearing the {line} line by {dev}"
+        "{pronoun} recent games run past this line",
+        "{pronoun} recent games keep clearing this line",
+        "{pronoun} recent games sit above this line"
       ],
       "above_against": [
-        "the under bets against {pronoun} last 5 running {dev} past the {line} line",
-        "{pronoun} last 5 cut against the under by running {dev} above the {line} line",
-        "form sides against the under as {pronoun} last 5 run {dev} clear of the {line} line",
-        "the under faces {pronoun} last 5 averaging {dev} above the {line} line",
-        "the under asks for a miss on the {line} line {pronoun} last 5 cleared by {dev}",
-        "the under runs against {pronoun} last 5 clearing the {line} line by {dev}"
+        "{pronoun} recent games run past this line, against the pick",
+        "this asks for a step back from {pronoun} recent form",
+        "{pronoun} recent games have cleared this line, which cuts the other way"
       ],
       "below_for": [
-        "the under goes with {pronoun} last 5 running {dev} short of the {line} line",
-        "{pronoun} last 5 back the under by running {dev} below the {line} line",
-        "form sides with the under as {pronoun} last 5 run {dev} shy of the {line} line",
-        "the under has {pronoun} last 5 averaging {dev} below the {line} line",
-        "the under starts from {pronoun} last 5 already {dev} short of the {line} line",
-        "the under leans on {pronoun} last 5 missing the {line} line by {dev}"
+        "{pronoun} recent games run short of this line",
+        "{pronoun} recent games keep falling short of this line",
+        "{pronoun} recent games sit below this line"
       ],
       "below_against": [
-        "the over bets against {pronoun} last 5 running {dev} short of the {line} line",
-        "{pronoun} last 5 cut against the over by running {dev} below the {line} line",
-        "form sides against the over as {pronoun} last 5 run {dev} shy of the {line} line",
-        "the over faces {pronoun} last 5 averaging {dev} below the {line} line",
-        "the over asks for a jump past the {line} line {pronoun} last 5 missed by {dev}",
-        "the over runs against {pronoun} last 5 missing the {line} line by {dev}"
+        "{pronoun} recent games run short of this line, against the pick",
+        "this asks for a step up from {pronoun} recent form",
+        "{pronoun} recent games have missed this line, which cuts the other way"
       ],
       "at_line": [
-        "sitting right on a {line} line over {pronoun} last 5",
-        "living right at the {line} number across {pronoun} last 5",
-        "dead even with a {line} line over {pronoun} last 5",
-        "tracking a {line} line almost exactly over {pronoun} last 5",
-        "square on the {line} number through {pronoun} last 5",
-        "running level with a {line} line across {pronoun} last 5"
+        "{pronoun} recent games sit right on this line",
+        "{pronoun} recent form runs even with this line"
       ]
     },
     "form_h2h": {
       "above": [
-        "and {dev} above it head-to-head",
-        "and {dev} clear of it head-to-head",
-        "with {dev} of daylight above it head-to-head",
-        "and beating it by {dev} head-to-head",
-        "plus {dev} over it in the head-to-head history",
-        "and {dev} past it when these two meet"
+        "and above it against the {opp}",
+        "and past it in earlier meetings with the {opp}"
       ],
       "below": [
-        "and {dev} below it head-to-head",
-        "and {dev} shy of it head-to-head",
-        "with {dev} of slack below it head-to-head",
-        "and missing it by {dev} head-to-head",
-        "plus {dev} under it in the head-to-head history",
-        "and {dev} short of it when these two meet"
-      ],
-      "at_line": [
-        "and sitting right on it head-to-head",
-        "and dead even with it head-to-head",
-        "and level with it head-to-head",
-        "and square on it when these two meet",
-        "and tracking it exactly head-to-head",
-        "and right at the number in the head-to-head history"
+        "and below it against the {opp}",
+        "and short of it in earlier meetings with the {opp}"
       ]
     },
     "matchup": {
       "gives": [
-        "facing a matchup where this stat runs above average",
-        "against an opponent that pushes this stat above the norm",
-        "into a matchup that has been inflating this stat",
-        "against an opponent that allows this stat at an above-average rate",
-        "facing an opponent that lets this stat climb",
-        "into an opponent that gives this stat up more than most"
+        "facing the {opp}, who make {noun} easy to come by",
+        "against the {opp}, a good matchup for {noun}",
+        "with the {opp} matchup pointing to more {noun}"
       ],
       "takes": [
-        "facing a matchup where this stat runs below average",
-        "against an opponent that holds this stat below the norm",
-        "into a matchup that has been suppressing this stat",
-        "against an opponent that allows this stat at a below-average rate",
-        "facing an opponent that keeps this stat down",
-        "into an opponent that takes this stat away more than most"
+        "facing the {opp}, who make {noun} hard to come by",
+        "against the {opp}, a tough matchup for {noun}",
+        "with the {opp} matchup holding {noun} down"
       ]
     },
     "edge": {
       "model_ahead": [
-        "model {model_pct}% vs book {book_pct}% on the {side}, a {gap}-pt edge",
-        "the model reads the {side} {model_pct}% to the book's {book_pct}% — {gap} pts of daylight",
-        "{model_pct}% from the model against {book_pct}% from the book on the {side}, a {gap}-pt lean",
-        "a {gap}-pt gap on the {side}: model {model_pct}%, book {book_pct}%",
-        "the model likes the {side} at {model_pct}% where the book sits {book_pct}% — {gap} pts of edge",
-        "model {model_pct}%, book {book_pct}% — the {side} carries a {gap}-pt edge"
+        "my read likes the {side} more than the books do",
+        "I see more in the {side} than the books allow",
+        "the books undersell the {side}, by my read"
       ],
       "book_back": [
-        "model {model_pct}% vs book {book_pct}% on the {side}, the book pushing back by {gap} pts",
-        "the model reads the {side} {model_pct}% but the book counters at {book_pct}% — {gap} pts apart",
-        "{model_pct}% from the model on the {side} against a {book_pct}% book, {gap} pts of disagreement",
-        "a {gap}-pt standoff on the {side}: model {model_pct}%, book {book_pct}%",
-        "the model sees the {side} at {model_pct}% while the book holds {book_pct}% — a {gap}-pt dispute",
-        "model {model_pct}%, book {book_pct}% — the book leans {gap} pts the other way on the {side}"
+        "the books like the {side} more than my read does",
+        "the books run ahead of my read on the {side}",
+        "my read is cooler on the {side} than the books"
       ]
     },
     "ev": {
       "solo": [
-        "priced at {ev}x by the model",
-        "a {ev}x payout in the model's ledger",
-        "the model's number comes back {ev}x",
-        "the model prices it at {ev}x",
-        "worth {ev}x by the model's math",
-        "the model makes it a {ev}x proposition"
-      ],
-      "vs_book": [
-        "the model prices it at {ev}x against the book's {book_ev}x",
-        "{ev}x by the model's math against a {book_ev}x book price",
-        "the model says {ev}x where the book says {book_ev}x",
-        "priced {ev}x by the model, {book_ev}x by the book",
-        "a {ev}x model read on a {book_ev}x book number",
-        "the model's {ev}x stands against the book's {book_ev}x"
+        "the payout outweighs the risk, by my read",
+        "the price is kinder than the risk",
+        "I see the reward here outweighing the risk"
       ]
     },
     "lineup": {
       "platoon_edge": [
         "batting {slot} with the platoon edge on a {throws}-hander",
         "hitting {slot} with the handedness edge on a {throws}-hander",
-        "batting {slot} and opposite-handed to a {throws}-hander",
-        "from the {slot} spot with the platoon advantage against a {throws}-hander",
-        "in the {slot} spot, holding the handedness edge on a {throws}-hander",
-        "hitting {slot} with the better side of the platoon against a {throws}-hander"
+        "batting {slot} and opposite-handed to a {throws}-hander"
       ],
       "same_side": [
         "batting {slot} but same-side against a {throws}-hander",
         "hitting {slot} into a same-side {throws}-hander",
-        "in the {slot} spot with the platoon on the wrong side of a {throws}-hander",
-        "batting {slot} against a same-handed {throws}-hander",
-        "from the {slot} spot, matched same-side with a {throws}-hander",
-        "hitting {slot} with no platoon edge on a {throws}-hander"
+        "in the {slot} spot with the platoon on the wrong side of a {throws}-hander"
       ],
       "switch": [
         "switch-hitting {slot} and turning around on a {throws}-hander",
         "batting {slot} as a switch hitter against a {throws}-hander",
-        "in the {slot} spot, switch-hitting into a {throws}-hander",
-        "hitting {slot} from the favorable box against a {throws}-hander",
-        "batting {slot} and switching sides on a {throws}-hander",
-        "from the {slot} spot, a switch hitter with the platoon on a {throws}-hander"
+        "in the {slot} spot, switch-hitting into a {throws}-hander"
       ],
       "slot_only": [
         "batting {slot} in the order",
         "hitting {slot} in the lineup",
-        "in the {slot} spot in the order",
-        "penciled in {slot} tonight",
-        "carrying the {slot} spot in the lineup",
-        "posted {slot} on the card"
+        "in the {slot} spot in the order"
       ]
     },
     "lineup_usual": {
       "platoon_edge": [
         "usually {slot} in the order with the handedness edge on a {throws}-hander",
         "a regular in the {slot} spot and opposite-handed to a {throws}-hander",
-        "typically hitting {slot} and holding the platoon edge on a {throws}-hander",
-        "normally {slot} in the lineup with the better side of the platoon against a {throws}-hander",
-        "a fixture in the {slot} spot lately, opposite a {throws}-hander",
-        "settled in the {slot} spot with the platoon edge against a {throws}-hander"
+        "typically hitting {slot} and holding the platoon edge on a {throws}-hander"
       ],
       "same_side": [
         "usually {slot} in the order but same-side against a {throws}-hander",
         "a regular in the {slot} spot and matched same-side with a {throws}-hander",
-        "typically hitting {slot} with no platoon edge on a {throws}-hander",
-        "normally {slot} in the lineup and same-handed with a {throws}-hander",
-        "a fixture in the {slot} spot lately, into a same-side {throws}-hander",
-        "settled in the {slot} spot on the wrong side of a {throws}-hander"
+        "typically hitting {slot} with no platoon edge on a {throws}-hander"
       ],
       "switch": [
         "usually {slot} in the order and switch-hitting against a {throws}-hander",
         "a regular in the {slot} spot who turns around on a {throws}-hander",
-        "typically hitting {slot} as a switch hitter facing a {throws}-hander",
-        "normally {slot} in the lineup and switching sides on a {throws}-hander",
-        "a fixture in the {slot} spot lately, switch-hitting into a {throws}-hander",
-        "settled in the {slot} spot as a switch hitter against a {throws}-hander"
+        "typically hitting {slot} as a switch hitter facing a {throws}-hander"
       ],
       "slot_only": [
         "usually {slot} in the order",
         "a regular in the {slot} spot",
-        "typically hitting {slot}",
-        "normally {slot} in the lineup",
-        "a fixture in the {slot} spot lately",
-        "settled in the {slot} spot of late"
+        "typically hitting {slot}"
+      ]
+    },
+    "foresight": {
+      "strong": [
+        "I see the {side} landing far more often than not",
+        "the {side} lands far more often than not",
+        "my read has the {side} landing most of the time"
+      ],
+      "lean": [
+        "I see the {side} landing a little more often than not",
+        "the {side} lands a little more often than not",
+        "my read tips toward the {side}"
+      ],
+      "doubt": [
+        "I see the {side} falling short more often than not",
+        "the {side} falls short more often than not",
+        "my read leans against the {side}"
+      ]
+    },
+    "foresight_even": {
+      "script": [
+        "I see the {side} as close to even, better when {script}",
+        "the {side} is close to even, and tips its way when {script}"
+      ]
+    },
+    "foresight_script": {
+      "for": [
+        "most of all when {script}",
+        "and more so when {script}"
+      ],
+      "against": [
+        "though it fares best when {script}",
+        "though its best chance comes when {script}"
       ]
     }
   },
   "dek": {
     "cluster": [
-      "these {n} legs move together, {rho} average correlation",
-      "{n} legs that respond to the same conditions, {rho} average correlation",
-      "a {n}-leg cluster holding {rho} average correlation",
-      "{n} legs rise and fall together at {rho} correlation",
-      "correlation across the {n} core legs averages {rho}",
-      "{n} legs that tend to land together, {rho} average correlation"
+      "these tend to land together",
+      "these tend to hit together",
+      "I see these rising and falling together"
+    ],
+    "together": [
+      "these land together most when {script}",
+      "these hit together most when {script}",
+      "I see these landing together most when {script}"
     ],
     "form": {
       "above_for": [
-        "{p} runs {dev} past the {line} line across the last 5, a trend the over rides",
-        "the over has {p}'s last 5 averaging {dev} above the {line} line",
-        "{p}'s last 5 back the over, {dev} clear of the {line} line",
-        "form sides with the over as {p} runs {dev} past the {line} line",
-        "the over starts from a last 5 that put {p} {dev} above the {line} line",
-        "{p} carries {dev} of cushion on the {line} line into the over"
+        "{p} has cleared this {noun} line in recent games",
+        "{p} keeps clearing this {noun} line"
       ],
       "below_for": [
-        "{p} runs {dev} short of the {line} line across the last 5, a trend the under rides",
-        "the under has {p}'s last 5 averaging {dev} below the {line} line",
-        "{p}'s last 5 back the under, {dev} shy of the {line} line",
-        "form sides with the under as {p} runs {dev} short of the {line} line",
-        "the under starts from a last 5 that left {p} {dev} below the {line} line",
-        "{p} carries a {dev} deficit to the {line} line into the under"
+        "{p} has fallen short of this {noun} line in recent games",
+        "{p} keeps falling short of this {noun} line"
       ],
       "at_line": [
-        "{p} lands right at a {line} line across the last 5",
-        "{p} tracks the {line} number almost exactly",
-        "{p} runs even with a {line} line across the last 5",
-        "the {line} number reads like {p}'s recent pace",
-        "{p}'s last 5 sit level with a {line} line",
-        "{p} settles on the {line} number game after game"
+        "{p} has been right at this {noun} line lately",
+        "this {noun} line matches the recent pace for {p}"
       ]
     },
     "matchup": {
       "gives": [
-        "{p} faces a matchup where this stat runs above average",
-        "{p} draws an opponent that pushes this stat above the norm",
-        "the matchup has been inflating this stat for {p}'s position",
-        "{p}'s opponent allows this stat at an above-average rate",
-        "{p} meets an opponent that lets this stat climb",
-        "the defense-versus-position read has this stat running above average for {p}"
+        "facing the {opp} usually means more {noun} for {p}",
+        "{p} draws the {opp}, who make {noun} easy to come by"
       ],
       "takes": [
-        "{p} faces a matchup where this stat runs below average",
-        "{p} draws an opponent that holds this stat below the norm",
-        "the matchup has been suppressing this stat for {p}'s position",
-        "{p}'s opponent allows this stat at a below-average rate",
-        "{p} meets an opponent that keeps this stat down",
-        "the defense-versus-position read has this stat running below average for {p}"
+        "facing the {opp} usually holds {noun} down for {p}",
+        "{p} draws the {opp}, who make {noun} hard to come by"
       ]
     },
     "lineup": {
       "posted": [
         "{p} is posted {slot}",
-        "{p} hits {slot} in tonight's posted order",
-        "the posted card has {p} batting {slot}",
-        "{p} draws the {slot} spot on tonight's card",
-        "{p} slots {slot} in the order tonight",
-        "tonight's lineup lists {p} {slot}"
+        "{p} hits {slot} in the posted order",
+        "the posted card has {p} batting {slot}"
       ],
       "posted_hand": [
         "{p} is posted {slot} against a {throws}-hander",
-        "{p} hits {slot} tonight opposite a {throws}-hander",
-        "the posted card has {p} batting {slot} against a {throws}-hander",
-        "{p} draws the {slot} spot with a {throws}-hander starting",
-        "{p} is penciled {slot} against a {throws}-handed starter",
-        "tonight's lineup lists {p} {slot} against a {throws}-hander"
+        "{p} hits {slot} opposite a {throws}-hander",
+        "the posted card has {p} batting {slot} against a {throws}-hander"
       ],
       "usual": [
         "{p} usually bats {slot}",
         "{p} typically hits {slot} in the order",
-        "{p}'s usual spot is {slot}",
-        "{p} has been hitting {slot} of late",
-        "{p} normally slots {slot}",
-        "{p} takes the {slot} spot most nights"
+        "{p}'s usual spot is {slot}"
       ],
       "usual_hand": [
         "{p} usually bats {slot} and sees a {throws}-hander",
         "{p} typically hits {slot}, with a {throws}-hander starting",
-        "{p}'s usual {slot} spot meets a {throws}-handed starter",
-        "{p} has been hitting {slot} and draws a {throws}-hander",
-        "{p} normally slots {slot} against a {throws}-hander",
-        "{p} takes the {slot} spot most nights and faces a {throws}-hander"
+        "{p}'s usual {slot} spot meets a {throws}-handed starter"
       ]
     }
+  },
+  "scripts": {
+    "wins": [
+      "the {team} win",
+      "the {team} come out on top",
+      "the {team} prevail"
+    ],
+    "high_total": [
+      "the scoring runs high",
+      "the scoreboard keeps turning",
+      "both sides keep scoring"
+    ],
+    "low_total": [
+      "the scoring stays low",
+      "the scoreboard goes quiet",
+      "neither side scores freely"
+    ],
+    "lopsided": [
+      "one side runs away with it",
+      "the game gets out of hand",
+      "it stops being a contest"
+    ],
+    "tight": [
+      "it stays close to the end",
+      "neither side pulls away",
+      "it comes down to the wire"
+    ]
+  },
+  "counts": {
+    "1": "one",
+    "2": "two",
+    "3": "three",
+    "4": "four",
+    "5": "five",
+    "6": "six",
+    "7": "seven",
+    "8": "eight",
+    "9": "nine",
+    "10": "ten",
+    "11": "eleven",
+    "12": "twelve"
   }
 }

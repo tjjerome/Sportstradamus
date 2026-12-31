@@ -24,7 +24,8 @@
             "posthoc": "roe_mean",
             "dist_training_loss": "nll",
             "count_dispersion_objective": "pit_ks",
-            "blending": "nll"
+            "blending": "nll",
+            "refit": "all"
         },
         "DREB": {
             "dist": "DPO",
@@ -68,7 +69,7 @@
         },
         "FTM": {
             "dist": "NegBin",
-            "shipped": "devel",
+            "shipped": "withheld",
             "target_normalization": "none",
             "posthoc": "prob_recal_platt",
             "count_dispersion_objective": "crps",
@@ -118,7 +119,10 @@
             "posthoc": "prob_recal_platt",
             "dist_training_loss": "crps",
             "sn_param": "direct",
-            "blending": "crps"
+            "blending": "crps",
+            "mean_anchor": "plain",
+            "book_pull": 0.83,
+            "refit": "all"
         },
         "PTS": {
             "dist": "SkewNormal",
@@ -146,7 +150,8 @@
             "hpo_selection": "calibrated",
             "dist_training_loss": "nll",
             "count_dispersion_objective": "crps",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "STL": {
             "dist": "DPO",
@@ -167,7 +172,8 @@
             "shipped": "devel",
             "target_normalization": "centered_additive_mean10",
             "posthoc": "none",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         }
     },
     "NFL": {
@@ -178,7 +184,9 @@
             "posthoc": "prob_recal_platt",
             "dist_training_loss": "nll",
             "sn_param": "direct",
-            "blending": "nll"
+            "blending": "nll",
+            "book_pull": 0.14,
+            "refit": "all"
         },
         "carries": {
             "dist": "DPO",
@@ -187,7 +195,9 @@
             "posthoc": "prob_recal_platt",
             "count_dispersion_objective": "pit_ks",
             "blending": "nll",
-            "dist_training_loss": "nll"
+            "dist_training_loss": "nll",
+            "book_pull": 0.14,
+            "refit": "all"
         },
         "completions": {
             "dist": "SkewNormal",
@@ -197,11 +207,13 @@
             "dist_training_loss": "nll",
             "sn_param": "direct",
             "blending": "nll",
-            "hpo_selection": "calibrated"
+            "hpo_selection": "calibrated",
+            "book_pull": 0.14,
+            "refit": "all"
         },
         "fantasy points prizepicks": {
             "dist": "SkewNormal",
-            "shipped": "devel",
+            "shipped": "withheld",
             "target_normalization": "centered_additive_eb_meanyr_k10",
             "posthoc": "none",
             "blending": "nll"
@@ -213,7 +225,8 @@
             "posthoc": "cdf_recal_isotonic",
             "blending": "nll",
             "dist_training_loss": "crps",
-            "sn_param": "direct"
+            "sn_param": "direct",
+            "refit": "all"
         },
         "interceptions": {
             "dist": "DPO",
@@ -237,16 +250,18 @@
             "target_normalization": "none",
             "posthoc": "isotonic_mean",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "passing yards": {
             "dist": "SkewNormal",
-            "shipped": "withheld",
+            "shipped": "devel",
             "target_normalization": "centered_additive_eb_meanyr_k10",
             "posthoc": "prob_recal_book_citl",
             "dist_training_loss": "nll",
             "sn_param": "direct",
-            "blending": "crps_1se"
+            "blending": "crps_1se",
+            "refit": "all"
         },
         "qb tds": {
             "dist": "ZINB",
@@ -285,17 +300,22 @@
             "posthoc": "prob_recal_isotonic",
             "dist_training_loss": "crps",
             "sn_param": "centered",
-            "blending": "crps"
+            "blending": "crps",
+            "book_pull": 0.14,
+            "refit": "all"
         },
         "receptions": {
             "dist": "SkewNormal",
             "shipped": "devel",
-            "target_normalization": "ratio_meanyr",
+            "target_normalization": "centered_additive_eb_meanyr_k10",
             "posthoc": "none",
             "dist_training_loss": "nll",
             "sn_param": "direct",
             "blending": "nll",
-            "hpo_selection": "calibrated"
+            "hpo_selection": "calibrated",
+            "mean_anchor": "plain",
+            "book_pull": 0.14,
+            "refit": "all"
         },
         "rushing tds": {
             "dist": "ZINB",
@@ -310,7 +330,9 @@
             "posthoc": "cdf_recal_isotonic",
             "dist_training_loss": "crps",
             "sn_param": "centered",
-            "blending": "crps"
+            "blending": "crps",
+            "mean_anchor": "plain",
+            "refit": "all"
         },
         "sacks taken": {
             "dist": "SkewNormal",
@@ -328,7 +350,8 @@
             "posthoc": "prob_recal_isotonic",
             "dist_training_loss": "crps",
             "sn_param": "centered",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "tds": {
             "dist": "NegBin",
@@ -337,11 +360,13 @@
             "posthoc": "isotonic_mean",
             "dist_training_loss": "nll",
             "count_dispersion_objective": "crps",
-            "blending": "nll"
+            "blending": "nll",
+            "book_pull": 0.14,
+            "refit": "all"
         },
         "yards": {
             "dist": "SkewNormal",
-            "shipped": "devel",
+            "shipped": "withheld",
             "target_normalization": "ratio_meanyr",
             "posthoc": "roe_mean",
             "dist_training_loss": "crps",
@@ -354,10 +379,12 @@
         "assists": {
             "dist": "DPO",
             "shipped": "devel",
+            "book_leg": "rung",
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "blocked": {
             "dist": "DPO",
@@ -365,7 +392,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "faceOffWins": {
             "dist": "ZINB",
@@ -413,7 +441,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "powerPlayPoints": {
             "dist": "NegBin",
@@ -434,10 +463,12 @@
         "shots": {
             "dist": "DPO",
             "shipped": "devel",
+            "book_leg": "rung",
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
-            "blending": "nll"
+            "blending": "nll",
+            "refit": "all"
         },
         "shotsAgainst": {
             "dist": "SkewNormal",
@@ -453,7 +484,8 @@
             "posthoc": "none",
             "dist_training_loss": "nll",
             "sn_param": "direct",
-            "blending": "nll"
+            "blending": "nll",
+            "refit": "all"
         },
         "sogBS": {
             "dist": "DPO",
@@ -480,13 +512,15 @@
             "hpo_selection": "calibrated",
             "dist_training_loss": "nll",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "BLK": {
             "dist": "ZINB",
             "shipped": "devel",
             "target_normalization": "none",
-            "posthoc": "none"
+            "posthoc": "none",
+            "refit": "all"
         },
         "BLST": {
             "dist": "DPO",
@@ -494,7 +528,8 @@
             "target_normalization": "none",
             "posthoc": "isotonic_mean",
             "count_dispersion_objective": "crps",
-            "blending": "nll"
+            "blending": "nll",
+            "refit": "all"
         },
         "DREB": {
             "dist": "DPO",
@@ -503,7 +538,8 @@
             "posthoc": "isotonic_mean",
             "blending": "crps",
             "hpo_selection": "calibrated",
-            "count_dispersion_objective": "pit_ks"
+            "count_dispersion_objective": "pit_ks",
+            "refit": "all"
         },
         "FG3M": {
             "dist": "DPO",
@@ -545,7 +581,8 @@
             "shipped": "devel",
             "target_normalization": "none",
             "posthoc": "none",
-            "count_dispersion_objective": "pit_ks"
+            "count_dispersion_objective": "pit_ks",
+            "refit": "all"
         },
         "PA": {
             "dist": "SkewNormal",
@@ -565,7 +602,8 @@
             "hpo_selection": "calibrated",
             "dist_training_loss": "nll",
             "sn_param": "direct",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "PRA": {
             "dist": "SkewNormal",
@@ -613,7 +651,8 @@
             "posthoc": "prob_recal_platt",
             "count_dispersion_objective": "pit_ks",
             "zinb_mode": "hurdle",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "fantasy points prizepicks": {
             "dist": "SkewNormal",
@@ -638,7 +677,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "hits": {
             "dist": "DPO",
@@ -646,7 +686,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "hits allowed": {
             "dist": "SkewNormal",
@@ -656,7 +697,8 @@
             "blending": "nll",
             "dist_training_loss": "crps",
             "sn_param": "direct",
-            "hpo_selection": "calibrated"
+            "hpo_selection": "calibrated",
+            "refit": "all"
         },
         "hits+runs+rbi": {
             "dist": "DPO",
@@ -708,7 +750,8 @@
             "posthoc": "cdf_recal_isotonic",
             "dist_training_loss": "crps",
             "sn_param": "direct",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "pitching outs": {
             "dist": "SkewNormal",
@@ -722,7 +765,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "runs": {
             "dist": "DPO",
@@ -730,11 +774,12 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "runs allowed": {
             "dist": "ZINB",
-            "shipped": "devel",
+            "shipped": "withheld",
             "target_normalization": "none",
             "posthoc": "prob_recal_platt",
             "dist_training_loss": "nll",
@@ -750,7 +795,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "pit_ks",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "stolen bases": {
             "dist": "NegBin",
@@ -759,7 +805,8 @@
             "posthoc": "prob_recal_platt",
             "zinb_mode": "hurdle",
             "count_dispersion_objective": "pit_ks",
-            "blending": "nll"
+            "blending": "nll",
+            "refit": "all"
         },
         "total bases": {
             "dist": "NegBin",
@@ -775,7 +822,8 @@
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
-            "blending": "crps"
+            "blending": "crps",
+            "refit": "all"
         },
         "walks allowed": {
             "dist": "SkewNormal",

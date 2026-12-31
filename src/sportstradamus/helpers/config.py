@@ -1,16 +1,18 @@
-"""Configuration + credential loading for the helpers package.
+"""Configuration loading for the helpers package.
 
-Every JSON file under ``src/sportstradamus/data/config/`` and the ``odds_api`` key
-from ``src/sportstradamus/creds/keys.json`` is loaded eagerly at import
+Every JSON file under ``src/sportstradamus/data/config/`` is loaded eagerly at import
 time. The resulting dicts are surfaced as module-level constants so callers
 can ``from sportstradamus.helpers import stat_cv`` etc. without paying a
 load cost per call site.
 
 Per-cell training metadata is split across two files:
 
-* ``stat_meta.json`` — **committed.** Per-cell ``{dist, shipped, target_normalization, posthoc}``:
-  the semi-stable ML config humans curate (distribution family, release
-  state, target-normalization slug, post-hoc corrector slug).
+* ``stat_meta.json`` — **committed.** Per-cell
+  ``{dist, shipped, target_normalization, posthoc, book_leg, mean_anchor, book_pull, refit}``:
+  the semi-stable ML config humans curate (distribution family, release state,
+  target-normalization slug, post-hoc corrector slug, book-leg pricing per :func:`book_leg`,
+  served-mean source per :func:`mean_anchor`, pull toward the sportsbook per :func:`book_pull`,
+  the rows the served booster fits per :func:`refit`).
 * ``stat_calibration.json`` — **gitignored.** Per-cell ``{cv, std, zi}``:
   the calibration values that meditate recomputes every run.
 
@@ -26,29 +28,37 @@ fields default to safe values (cv=1.0, std=None, zi missing) that the
 legacy ``.get(..., default)`` call sites already tolerate.
 
 ``odds_api_budget.json`` is loaded by ``helpers/odds_budget.py``, not here.
+
+``model_changes.json`` (**committed**) is the register of model changes the EV fit lets earn
+their own weight: a list of ``{league, date, note}``, ``date`` the first game date the
+changed models scored (``live_fit.fit``; docs/handoffs/profit-engine.md 5.1).
 """
 
 import importlib.resources as pkg_resources
 import json
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
 from sportstradamus import creds, data
 from sportstradamus.helpers.distributions import (
-    _DP_PHI_CEILING,
-    _DP_PHI_FLOOR,
+    DP_PHI_CEILING,
+    DP_PHI_FLOOR,
     skewnormal_params_from_moments,
 )
 
-# --- API keys ---------------------------------------------------------------
-
-with (pkg_resources.files(creds) / "keys.json").open() as infile:
-    _keys = json.load(infile)
-    odds_api = _keys["odds_api"]
-
-# --- Per-league / per-market config dicts ----------------------------------
+# The owner's clock (the crontab runs on Central time): a slate's day, the odds budget's day
+# and the paper budget's day all turn over at this zone's midnight.
+OWNER_ZONE = ZoneInfo("America/Chicago")
 
 _config_dir = pkg_resources.files(data) / "config"
+
+
+def read_keys() -> dict[str, str]:
+    """Every entry of the gitignored ``creds/keys.json``."""
+    with (pkg_resources.files(creds) / "keys.json").open() as infile:
+        return json.load(infile)
+
 
 with (_config_dir / "abbreviations.json").open() as infile:
     abbreviations = json.load(infile)
@@ -70,6 +80,24 @@ if _cal_path.is_file():
 else:
     _stat_cal = {}
 
+# A cell's book leg: the decoded composite quote (the default) or the sportsbooks' raw ladder
+# rungs at the offered line (model.book_quotes.apply_rung_book_leg); read by book_leg().
+QUOTE_BOOK_LEG = "quote"
+RUNG_BOOK_LEG = "rung"
+BOOK_LEG_VALUES = frozenset({QUOTE_BOOK_LEG, RUNG_BOOK_LEG})
+
+# A cell's served-mean source: its distributional model (the default) or the plain squared-error
+# model training fits beside it (training/plain_baseline.py); read by mean_anchor().
+NO_MEAN_ANCHOR = "none"
+PLAIN_MEAN_ANCHOR = "plain"
+MEAN_ANCHOR_VALUES = frozenset({NO_MEAN_ANCHOR, PLAIN_MEAN_ANCHOR})
+
+# Which rows a cell's served booster(s) fit: the oldest 70 % (the default, the fit every layer and
+# gate describes) or every matrix row once the run is done (training/refit.py); read by refit().
+NO_REFIT = "none"
+ALL_ROWS_REFIT = "all"
+REFIT_VALUES = frozenset({NO_REFIT, ALL_ROWS_REFIT})
+
 # Public union of committed meta + runtime calibration. Each cell carries
 # every field; callers that want a typed view can read the field directly.
 stat_meta: dict[str, dict[str, dict]] = {}
@@ -82,6 +110,10 @@ for _league, _markets in _stat_meta_committed.items():
             "shipped": _meta_cell["shipped"],
             "target_normalization": _meta_cell["target_normalization"],
             "posthoc": _meta_cell.get("posthoc", "none"),
+            "book_leg": _meta_cell.get("book_leg", QUOTE_BOOK_LEG),
+            "mean_anchor": _meta_cell.get("mean_anchor", NO_MEAN_ANCHOR),
+            "book_pull": _meta_cell.get("book_pull"),
+            "refit": _meta_cell.get("refit", NO_REFIT),
             "cv": _cal_cell.get("cv", 1.0),
             "std": _cal_cell.get("std"),
             "zi": _cal_cell.get("zi"),
@@ -120,6 +152,49 @@ def book_gate(league: str, market: str, dist: str) -> float | None:
     if dist not in ("ZINB", "ZAGamma"):
         return None
     return stat_zi.get(league, {}).get(market, 0) or None
+
+
+def book_leg(league: str, market: str) -> str:
+    """How a cell prices its book leg: ``"quote"`` (the decoded composite EV) or ``"rung"``.
+
+    ``"rung"`` reads the sportsbooks' raw ladder rungs at the offered line
+    (:func:`sportstradamus.model.book_quotes.apply_rung_book_leg`); a cell without the
+    knob is ``"quote"``. Flipped per cell in ``stat_meta.json`` after X3's acceptance read.
+    """
+    return stat_meta.get(league, {}).get(market, {}).get("book_leg", QUOTE_BOOK_LEG)
+
+
+def mean_anchor(league: str, market: str) -> str:
+    """Where a cell's served mean comes from: ``"none"`` (its distributional model) or ``"plain"``.
+
+    ``"plain"`` makes ``meditate`` store the plain squared-error booster
+    (``training/plain_baseline.py``) in the cell's pickle, and every decode of that pickle
+    re-centres on it (:func:`sportstradamus.training.baselines.decode_model_params`); a cell
+    without the knob is ``"none"``. Serving reads the pickle, never this knob.
+    """
+    return stat_meta.get(league, {}).get(market, {}).get("mean_anchor", NO_MEAN_ANCHOR)
+
+
+def book_pull(league: str, market: str) -> float | None:
+    """The share of the way a cell's served over-probability moves to the sportsbook's, or ``None``.
+
+    On rows with an authentic sportsbook quote, serving prices
+    :func:`~sportstradamus.helpers.distributions.apply_book_pull` at this share; a cell without
+    the knob is not pulled. ``meditate`` copies the knob into the cell's pickle and serving reads
+    the pickle, never this knob.
+    """
+    return stat_meta.get(league, {}).get(market, {}).get("book_pull")
+
+
+def refit(league: str, market: str) -> str:
+    """Which rows a cell's served booster(s) fit: ``"none"`` (the oldest 70 %) or ``"all"``.
+
+    ``"all"`` makes ``meditate`` refit the served booster(s) on every matrix row at the selected
+    hyperparameters and round count, carrying every calibration layer of the 70 % sibling, whose
+    gates the cell keeps (:mod:`sportstradamus.training.refit`); a cell without the knob is
+    ``"none"``. Serving reads the pickle, never this knob.
+    """
+    return stat_meta.get(league, {}).get(market, {}).get("refit", NO_REFIT)
 
 
 def book_skewnormal_shape(
@@ -192,7 +267,7 @@ def book_count_dispersion(
     mu = np.asarray(mean, dtype=float)
     variance = np.minimum(coeffs["a"] * mu ** coeffs["b"], mu * (1.0 + cv * mu))
     if dist == "DPO":
-        return np.clip(mu / variance, _DP_PHI_FLOOR, _DP_PHI_CEILING), None
+        return np.clip(mu / variance, DP_PHI_FLOOR, DP_PHI_CEILING), None
     return None, np.where(variance > mu, mu**2 / (variance - mu), 1.0 / cv)
 
 
@@ -210,6 +285,9 @@ with (_config_dir / "feature_filter.json").open() as infile:
 
 with (_config_dir / "banned_combos.json").open() as infile:
     banned = json.load(infile)
+
+with (_config_dir / "model_changes.json").open() as infile:
+    model_changes: list[dict[str, str]] = json.load(infile)
 
 
 def apply_modifier_overrides(base: dict, overrides: dict) -> None:

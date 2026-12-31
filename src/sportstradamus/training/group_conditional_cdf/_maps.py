@@ -5,7 +5,7 @@ but by two non-interchangeable implementations. The two-part strategy delegates 
 :func:`sportstradamus.training.posthoc.fit_isotonic_pit` (blob kind
 ``isotonic_pit``); the affine strategy uses a hand-inlined empirical-CDF fit (blob
 kind ``group_empirical_cdf``). Their terminal-knot handling differs, so they are
-not bit-identical and ``map_impl`` selects the one a variant needs. The two
+not bit-identical and each variant calls its own. The two
 Kolmogorov-Smirnov helpers likewise differ: the two-part path filters nonfinite
 values and rejects an empty draw; the affine path does neither.
 """

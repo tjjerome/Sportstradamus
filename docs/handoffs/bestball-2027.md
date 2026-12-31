@@ -7,8 +7,9 @@
 Build the decision stack for Underdog's draft products — Best Ball (season-long
 18-round tournaments) and Battle Royale (single-week snake drafts) — in time for
 the 2027 draft season. Nothing draft-related is live today: the legacy `drafts/`
-package was archived whole to `src/deprecated/drafts/`, so this lane starts
-from 0% live code with archived reference implementations.
+package was archived to `src/deprecated/drafts/` and deleted with that folder on
+2026-12-01 (owner: git is the archive), so this lane starts from 0% live code, with
+reference implementations in git history.
 
 Draft products are a separate prize ecology from pick'em. The edge is
 ADP/advance-equity arbitrage: draft players whose advance equity exceeds their
@@ -31,12 +32,10 @@ play, with high variance and settlement deferred to season end
    — §5.1–§5.6 hold this lane's full acceptance criteria (spec of record).
 4. [underdog_edge_suite.md §3.3–§4.4, §5.1](../underdog_edge_suite.md) —
    strategy framing for draft products. Non-normative vision; orientation only.
-5. `src/deprecated/drafts/` — archived legacy package (`update_ez_adp.py`,
-   `forecast.py`, `data_process.py`, `data_merge.py`, `train.py`); stage-0
-   retire-vs-evolve input, not a base to build on by default.
-6. `docs/DEPRECATED_TRIAGE.md` — hygiene-closeout Phase-1.6 verdicts feed
-   stage 0; may not exist yet (§3 checks).
-7. `src/sportstradamus/strategies/kelly.py` — the money conventions this lane
+5. The legacy package in git history (`update_ez_adp.py`, `forecast.py`,
+   `data_process.py`, `data_merge.py`, `train.py`; §3 finds the commit): stage-0
+   revive-or-leave input, not a base to build on by default.
+6. `src/sportstradamus/strategies/kelly.py` — the money conventions this lane
    extends (`Decimal` stakes, per-entry caps).
 
 ## 3. Verify before you trust
@@ -55,12 +54,9 @@ date +%F   # unblocks ≥ ~Nov 2026; math must land before 2027 drafts open (~Ma
 python3 -c "import json,collections; m=json.load(open('src/sportstradamus/data/config/stat_meta.json')); [print(l, dict(collections.Counter(c['shipped'] for c in v.values()))) for l,v in m.items()]"
 ls -la src/sportstradamus/data/training/model_stats.csv   # per-cell gate numbers fresh?
 
-# Hygiene-closeout triage verdicts (feed stage 0); absent until Phase 1.6 runs
-ls docs/DEPRECATED_TRIAGE.md
-
-# Nothing draft-related is live; legacy package fully archived
+# Nothing draft-related is live; the legacy package lives in git history
 ls src/sportstradamus/drafts    # expect: No such file or directory
-ls src/deprecated/drafts/       # expect five legacy .py + __init__.py + png
+git log --diff-filter=D --oneline -- src/deprecated/drafts   # its files are in this commit's parent
 ```
 
 The archived v2 status table calls Phase 5 "~15% (legacy shape)" — stale: it
@@ -80,8 +76,8 @@ re-verification, revise this brief in place, then resume.
   (stage-0/2 artifact).
 - **ADP source endpoints** — Underdog publishes pick distributions
   (edge-suite §3.3); the legacy fetcher hit
-  `stats.underdogfantasy.com/v1/slates/...` (see
-  `src/deprecated/drafts/update_ez_adp.py`). Verify availability and response
+  `stats.underdogfantasy.com/v1/slates/...` (the legacy `update_ez_adp.py`, in git
+  history). Verify availability and response
   shape before stage 1; manual-CSV fallback exists (§6 stage 1).
 - **Battle Royale rules** — single-week 6-player snake draft against a large
   field; top-heavy payouts (~70% of pool to top ~1.5%, edge-suite §4.4).
@@ -123,7 +119,7 @@ owner-only.
 - `sportstradamus.helpers` — `Scrape` for ADP HTTP, config loaders. Reuse,
   don't fork.
 - `src/sportstradamus/dashboard/surfaces/` — companion/exposure surfaces
-  (stages 5–6). Parquet snapshots only, never DuckDB (CLAUDE.md §Hard rules).
+  (stages 5–6). Parquet snapshots only, never DuckDB (AGENTS.md "Hard rules").
 - `src/sportstradamus/cli.py` — command-map entries (`drafts-adp-update`,
   `battle-royale-build`, `draft-recommend`, `drafts-exposure`).
 - `tests/golden/` — fixture-only tests (captured HTML, no live HTTP).
@@ -143,12 +139,11 @@ advance structure, roster slots), stage-0 re-verification rewrites the affected
 stage before any code.
 
 - **Stage 0 — retire-vs-evolve + product-rules re-verification.**
-  Goal: decide the fate of each `src/deprecated/drafts/` file and pin current
-  contest rules. Entry: owner call — may run pre-D4. Scope: docs +
+  Goal: decide, per legacy drafts file in git history, whether to revive it, and pin
+  current contest rules. Entry: owner call — may run pre-D4. Scope: docs +
   `data/contests/` JSON only; no package code. Acceptance: one-paragraph
-  REVIVE/DELETE/ARCHIVE verdict per legacy file in `docs/DEPRECATED_TRIAGE.md`
-  (extend the hygiene-lane Phase-1.6 doc; create the drafts section if absent —
-  archived §5.1 presupposes replacement of `update_ez_adp.py`); §3 volatile
+  REVIVE / LEAVE verdict per legacy file in this brief (archived §5.1 presupposes
+  replacement of `update_ez_adp.py`); §3 volatile
   assumptions re-verified and revised in place; `contests/{slug}.json` skeleton
   for the current Best Ball structure. Est: 1 session. Kill: none — decision
   stage; lane-level criterion above applies.
@@ -198,18 +193,18 @@ stage before any code.
 
 ## 7. Working rules
 
-Conflict order: command output > CLAUDE.md/CONTRIBUTING.md > home-of-record doc
+Conflict order: command output > AGENTS.md/CONTRIBUTING.md > home-of-record doc
 > this brief > roadmap v3.
 
 - Archived v2 §5.1–§5.6 is the spec of record; edge-suite §3.3–§4.4 is
   orientation only — never treat its numbers as acceptance criteria.
 - Every simulation is deterministic with an explicit seed; tests run on
   fixtures, never live HTTP (archived §5.1–§5.4).
-- Dashboard surfaces read parquet snapshots only, never DuckDB (CLAUDE.md
-  §Hard rules); no module-level `Archive()` imports in `dashboard/surfaces/`.
+- Dashboard surfaces read parquet snapshots only, never DuckDB (AGENTS.md
+  "Hard rules"); no module-level `Archive()` imports in `dashboard/surfaces/`.
 - New modules stay under ~300 lines; one module per subagent for multi-module
-  work (CLAUDE.md).
-- `click` for CLIs, `tqdm` on long loops (CLAUDE.md §General Rules).
+  work (AGENTS.md "Boundaries").
+- `click` for CLIs, `tqdm` on long loops (AGENTS.md "Hard rules").
 - Perf budgets come from the archived acceptance criteria — meet them, don't
   optimize past them.
 
@@ -231,23 +226,16 @@ at the roadmap v3 swimlane index for the next lane.
 
 - `research-analyst` (Opus-backed) — optional, for advance-equity simulation
   design questions (pod-sim structure, AR(1) validity, variance reduction).
-- `devel-ship-curator` — every devel-bound PR.
-- `prompt-engineer` — major re-briefs of this document.
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session
-  (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended to §10; status line updated if a stage boundary
   was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic
-  workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

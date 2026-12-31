@@ -14,7 +14,15 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.gate_matrix import gate_matrix_frame, render_gate_matrix
-from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
+from sportstradamus.dashboard.components.hero import (
+    Stat,
+    desk_only_notice,
+    empty_mark,
+    page_hero,
+    reading,
+    section,
+    stat_strip,
+)
 from sportstradamus.dashboard.components.lab_filters import apply_lab_filters, render_lab_filters
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -24,6 +32,12 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.surfaces.lab_training_charts import lifecycle_funnel
 from sportstradamus.helpers.io import LIVE_METRICS_PATH, MODEL_STATS_PATH
+from sportstradamus.training.gate_thresholds import (
+    GATE1_NONINF_MARGIN,
+    GATE2_STAR_Z_MAX,
+    GATE5_ECE_MAX,
+    GATE6_MARGIN,
+)
 from sportstradamus.training.graduation import lifecycle_table
 
 # Single source of truth for the per-column direction help strings rendered
@@ -78,9 +92,9 @@ DIRECTIONS: dict[str, str] = {
     "g3_bench_z": LOWER,
     "g4_iqr_ratio": INFO,
     "g5_ece_debiased": LOWER,
-    "g6_star_ci_hi": LOWER,
+    "g6_star_ci_hi": HIGHER,
     "g6_star_ref": INFO,
-    "g6_recent_corr": LOWER,
+    "g6_recent_corr": INFO,
     "g1_pass": INFO,
     "g2_pass": INFO,
     "g3_pass": INFO,
@@ -106,6 +120,9 @@ DIRECTIONS: dict[str, str] = {
     "tail_gap": LOWER,
     "live_gap": LOWER,
 }
+
+# Name pieces a column label spells in capitals once its underscores become spaces.
+_ACRONYMS = {"auc", "ci", "cv", "ece", "ev", "hp", "iqr", "l1", "l2", "lr", "nll", "roc"}
 
 ID_COLS = ["league", "market", "distribution", "shipped", "lifecycle_state", "tail_state"]
 # What lifecycle_table() contributes beside the model_stats columns.
@@ -227,11 +244,14 @@ TAB_CAPTIONS: dict[str, str] = {
         " matches the empirical outcome dispersion. Columns are informational."
     ),
     "Ship gates": (
-        "Six offline ship gates (training.scorecard.compute_gates). G1 = paired"
-        " Brier CI vs book (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile"
-        " bias-over-spread z. G4 = predicted vs realized IQR ratio (≈1.0 ideal)."
-        " G5 = Roelofs-debiased equal-mass ECE. G6 = anti-shrinkage (recent-form CI"
-        " vs. a league reference ratio). `ship` is the AND of all six gates."
+        "Six offline ship gates (training.gate_rows.compute_gates). G1 = paired"
+        f" Brier CI vs book, passing at ci_hi < {GATE1_NONINF_MARGIN}, a tie or better"
+        " (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile bias-over-spread"
+        f" z, each under {GATE2_STAR_Z_MAX}. G4 = PIT-KS under the cell's own bar, with no"
+        " column here; the IQR ratio (≈1.0 ideal) is reported, not tested. G5 ="
+        f" Roelofs-debiased equal-mass ECE under {GATE5_ECE_MAX}. G6 = anti-shrinkage"
+        f" (recent-form CI no more than {GATE6_MARGIN} under its reference, and two outcome"
+        " checks with no column here). `ship` is the AND of all six gates."
     ),
     "Hyperparameters": (
         "Optuna-tuned LightGBMLSS hyperparameters and per-market scale references."
@@ -240,23 +260,32 @@ TAB_CAPTIONS: dict[str, str] = {
 }
 
 
+def _label(col: str) -> str:
+    """``col`` as a header: words for its underscores, capitals for its acronyms and gates."""
+    words = [
+        word.upper() if word in _ACRONYMS or (word[0] == "g" and word[1:].isdigit()) else word
+        for word in col.split("_")
+    ]
+    return " ".join(words)[:1].upper() + " ".join(words)[1:]
+
+
 def _column_config(view: pd.DataFrame, cols: list[str]) -> dict[str, st.column_config.Column]:
-    """Streamlit column_config: a 3-decimal NumberColumn for float metric columns, a plain
-    Column (carrying the ↑/↓ direction help) for everything else. Float detection is by
-    dtype, so integer counts and boolean gate flags keep their natural rendering.
+    """Streamlit column_config: a readable header on every column, a 3-decimal NumberColumn
+    for float metric columns, and the ↑/↓ direction help where one is known. Float detection
+    is by dtype, so integer counts and boolean gate flags keep their natural rendering.
     """
     config: dict[str, st.column_config.Column] = {}
     for c in cols:
         help_str = DIRECTIONS.get(c)
-        if c in view.columns and pd.api.types.is_float_dtype(view[c]):
-            config[c] = st.column_config.NumberColumn(help=help_str, format="%.3f")
-        elif help_str:
-            config[c] = st.column_config.Column(help=help_str)
+        if pd.api.types.is_float_dtype(view[c]):
+            config[c] = st.column_config.NumberColumn(_label(c), help=help_str, format="%.3f")
+        else:
+            config[c] = st.column_config.Column(_label(c), help=help_str)
     return config
 
 
 def _render_tab(tab_name: str, metric_cols: list[str], view: pd.DataFrame) -> None:
-    st.caption(TAB_CAPTIONS[tab_name])
+    reading(TAB_CAPTIONS[tab_name])
     cols = [c for c in ID_COLS + metric_cols if c in view.columns]
     st.dataframe(
         view[cols].sort_values(["league", "market"]),
@@ -274,7 +303,7 @@ mtime = (
     if MODEL_STATS_PATH.is_file()
     else "no meditate run on record"
 )
-page_hero("MODEL LAB · TRAINING", "Model Training Diagnostics", mtime)
+page_hero("TRAINING", mtime)
 desk_only_notice()
 
 
@@ -289,7 +318,7 @@ if stats.empty:
 # board follows the selected league (stats carries the lowercase `league` column).
 stats = sport_filtered(stats)
 if stats.empty:
-    st.info("No model stats for the selected sport.")
+    empty_mark("No model stats for the selected sport.")
     st.stop()
 
 # Lifecycle state joins offline Gate-1 (this parquet) with live Gate-2
@@ -307,12 +336,17 @@ if not lifecycle.empty:
 else:
     stats[LIFECYCLE_COLS] = pd.NA
 
-# The former body Leagues/Markets multiselects duplicated the shared Lab filter panel
-# (rendered below) and defaulted to every market — a wall of chips. Keep only the
-# Lifecycle axis here; it isn't a stat_meta config dimension the shared panel covers.
+# Leagues and markets filter through the shared Lab panel (rendered below). Only the
+# Lifecycle axis is filtered here; it isn't a stat_meta config dimension that panel covers.
 lifecycle_states = sorted(stats["lifecycle_state"].dropna().unique())
 sel_lifecycle = (
-    st.multiselect("Lifecycle", lifecycle_states, default=lifecycle_states, key="lab_lifecycle")
+    st.multiselect(
+        "Lifecycle",
+        lifecycle_states,
+        default=lifecycle_states,
+        key="lab_lifecycle",
+        label_visibility="collapsed",
+    )
     if lifecycle_states
     else []
 )
@@ -323,18 +357,22 @@ if sel_lifecycle:
 stat_meta = load_stat_meta()
 lab_sel = render_lab_filters(stat_meta, collapsed=True)
 view = apply_lab_filters(view, stat_meta, lab_sel)
-
-st.caption(f"Showing **{len(view):,}** cells.")
+if view.empty:
+    empty_mark("No trained cell matches the current filters.")
+    st.stop()
 
 matrix = gate_matrix_frame(view)
 one_gate_short = int((matrix["n_fails"] == 1).sum())
 
-st.subheader("Run at a Glance")
-tile_cells, tile_ship, tile_short, tile_withheld = st.columns(4)
-tile_cells.metric("Cells trained", f"{len(view):,}")
-tile_ship.metric("Shipping (all gates)", f"{int(view['ship'].eq(True).sum()):,}")
-tile_short.metric("One gate short", f"{one_gate_short:,}")
-tile_withheld.metric("Withheld", f"{int(view['shipped'].eq('withheld').sum()):,}")
+section("Run at a glance", hint="The latest meditate run over the cells the filters keep.")
+stat_strip(
+    [
+        Stat("Cells trained", f"{len(view):,}"),
+        Stat("Shipping", f"{int(view['ship'].eq(True).sum()):,}", title="Passing all six gates"),
+        Stat("One gate short", f"{one_gate_short:,}"),
+        Stat("Withheld", f"{int(view['shipped'].eq('withheld').sum()):,}"),
+    ]
+)
 
 st.plotly_chart(
     lifecycle_funnel(
@@ -346,9 +384,12 @@ st.plotly_chart(
     width="stretch",
 )
 
-st.subheader("Gate Matrix")
-if not matrix.empty:
-    render_gate_matrix(matrix)
+section(
+    "Gate matrix",
+    hint="Cells by gate, one gate short first, then the most fails, then the lowest BSS. "
+    "● passes, ○ fails or was never graded.",
+)
+render_gate_matrix(matrix)
 
 tabs = st.tabs(list(TAB_COLUMNS.keys()))
 for tab, name in zip(tabs, TAB_COLUMNS.keys(), strict=True):

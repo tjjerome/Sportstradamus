@@ -269,7 +269,7 @@ def _seed_tail_scorecard(path):
     """The scorecard's cell rows: `market` is the cell name; `market_read` is the read it
     reports under the headline `market` column, carried here to show it is never joined."""
     rows = [
-        # (league, market, n, gap, gap_hi, live_n, live_gap, live_gap_hi)
+        # league, market, n, gap, gap_hi, live_n, live_gap, live_gap_hi
         ("NBA", "PTS", 150, 0.080, 0.110, 60, 0.030, 0.090),  # overstated; graduated by the gates
         ("NBA", "FG3M", 40, 0.120, 0.300, np.nan, np.nan, np.nan),  # thin
         ("WNBA", "PTS", 200, 0.020, 0.040, 20, 0.010, 0.200),  # honest; not-shipped by the gates
@@ -291,7 +291,7 @@ def _seed_tail_scorecard(path):
 
 def _seed_live_gap(path):
     rows = [
-        # (league, market, live_n, live_gap, live_gap_lo, live_gap_hi)
+        # league, market, live_n, live_gap, live_gap_lo, live_gap_hi
         ("NBA", "PTS", 90, 0.050, 0.010, 0.095),  # also in the scorecard: the nightly wins
         ("NFL", "carries", 30, 0.000, -0.050, 0.020),  # no scorecard row
     ]

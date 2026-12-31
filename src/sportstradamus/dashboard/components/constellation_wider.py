@@ -34,14 +34,20 @@ from sportstradamus.dashboard.components.constellation_sky import (
     throw_cluster,
 )
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _FRAME_INSET,
+    FRAME_INSET,
     X_RANGE,
     Y_RANGE,
     settle,
 )
-from sportstradamus.dashboard.components.constellation_traces import bet_marker_line
-from sportstradamus.dashboard.legs import corr_key
+from sportstradamus.dashboard.components.constellation_traces import (
+    bet_marker_line,
+    card_row,
+    fill_marker,
+    open_frame,
+    star_symbols,
+)
 from sportstradamus.dashboard.theme import GRAY, team_colors
+from sportstradamus.prediction.team_legs import corr_key
 
 # The sky draws at one flat size: under the main floor (14 desktop / 22 phone)
 # so a sky star can never outrank a real one, over the engraving's FILLER_SIZE 6
@@ -103,10 +109,10 @@ def wider_positions(
     if not bands:
         return {}, []
     frame = (
-        -X_RANGE * _FRAME_INSET * px[0],
-        -sky_y * _FRAME_INSET * px[1],
-        X_RANGE * _FRAME_INSET * px[0],
-        sky_y * _FRAME_INSET * px[1],
+        -X_RANGE * FRAME_INSET * px[0],
+        -sky_y * FRAME_INSET * px[1],
+        X_RANGE * FRAME_INSET * px[0],
+        sky_y * FRAME_INSET * px[1],
     )
     # A label may use the map's margin — text beside the outermost star reads as a
     # name, where a sky star there reads as one of the map's own.
@@ -175,12 +181,14 @@ def add_wider_layer(
     if not pos:
         return
     if sky_y > Y_RANGE:
-        fig.update_layout(
-            height=fig.layout.height + 2 * (sky_y - Y_RANGE) * px[1],
-            yaxis_range=[-sky_y, sky_y],
-        )
+        open_frame(fig, sky_y, px[1])
     rows = [row for _, group in groups for row in group if corr_key(row) in pos]
     keys = [corr_key(row) for row in rows]
+    # The sky can hold more than one league, so a star reads its own league's colours.
+    fills = [
+        [team_colors(str(row["League"]), str(code))[0] for code in node_info[key]["fill"]]
+        for row, key in zip(rows, keys, strict=True)
+    ]
     fig.add_trace(
         go.Scatter(
             x=[pos[key][0] for key in keys],
@@ -188,13 +196,13 @@ def add_wider_layer(
             mode="markers",
             name="wider",
             marker={
-                "symbol": "star",
+                "symbol": star_symbols(node_info, keys),
                 "size": [size] * len(keys),
-                "color": [team_colors(str(row["League"]), str(row["Team"]))[0] for row in rows],
+                **fill_marker(fills),
                 "line": bet_marker_line(node_info, keys),
             },
             opacity=_WIDER_ALPHA,
-            customdata=[[key, *node_info[key]["card"], 0] for key in keys],
+            customdata=[card_row(key, node_info, False) for key in keys],
             hovertext=[node_info[key]["hover"] for key in keys],
             hoverinfo="none",
         )

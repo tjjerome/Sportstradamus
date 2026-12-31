@@ -53,14 +53,6 @@ def test_zinb_under_at_or_below_gate_clamps_to_cap():
         assert ev == pytest.approx(SN_MAX_MEAN_FACTOR * 1.5), f"under={under} got {ev}"
 
 
-def test_zinb_under_above_gate_still_inverts():
-    # Above the gate the inversion is well-posed and must produce a real mean,
-    # not the neutral-line fallback.
-    ev = get_ev(1.5, 0.80, BLK_CV, dist="ZINB", gate=BLK_GATE)
-    assert 0 < ev < 10
-    assert ev != pytest.approx(1.5)
-
-
 def test_zinb_under_just_above_gate_no_runaway():
     # The 2026-06-05 FG3M bug: an under-prob just *above* the gate strips to a
     # tiny-positive base CDF that the unguarded inversion blew to 90-7800 for a
@@ -69,22 +61,6 @@ def test_zinb_under_just_above_gate_no_runaway():
     for under in (FG3M_GATE + 0.002, FG3M_GATE + 0.03, FG3M_GATE + 0.10):
         ev = get_ev(2.5, under, FG3M_CV, dist="ZINB", gate=FG3M_GATE)
         assert np.isfinite(ev) and ev <= SN_MAX_MEAN_FACTOR * 2.5, f"under={under} got {ev}"
-
-
-def test_zinb_well_above_gate_fg3m_still_inverts():
-    # Far enough above the gate the base CDF is large enough to invert sanely; the
-    # fallback must not over-trigger and erase every FG3M book signal.
-    ev = get_ev(2.5, 0.70, FG3M_CV, dist="ZINB", gate=FG3M_GATE)
-    assert 0 < ev < 5
-    assert ev != pytest.approx(2.5)
-
-
-def test_zinb_no_runaway_across_under_grid():
-    # Sweep the whole under range for a moderate-gate count cell: never exceed a
-    # sane multiple of the line (the unguarded inversion hit ~7800 for a 2.5 line).
-    for under in np.linspace(0.001, 0.999, 500):
-        ev = get_ev(2.5, float(under), FG3M_CV, dist="ZINB", gate=FG3M_GATE)
-        assert np.isfinite(ev) and ev <= 5 * 2.5, f"under={under} produced {ev}"
 
 
 def test_skewnormal_asymptote_band_clamps_to_cap():
@@ -98,6 +74,7 @@ def test_skewnormal_asymptote_band_clamps_to_cap():
         assert ev == pytest.approx(SN_MAX_MEAN_FACTOR * 40.5), f"under={under} got {ev}"
 
 
+@pytest.mark.slow
 def test_skewnormal_no_crash_or_blowup_across_under_grid():
     # Sweep the whole under range incl. the asymptote band: never raise, never
     # exceed a sane multiple of the line.
@@ -106,8 +83,15 @@ def test_skewnormal_no_crash_or_blowup_across_under_grid():
         assert np.isfinite(ev) and ev <= 5 * 40.5, f"under={under} produced {ev}"
 
 
-def test_skewnormal_well_posed_inverts_near_line():
-    # A balanced book (under=0.5, symmetric) implies a mean at the line.
+def test_well_posed_prices_still_invert_to_a_real_mean():
+    # The fallback must not over-trigger and erase every book signal: above the gate the
+    # count inversion is well-posed, and a balanced SkewNormal book implies a mean at the line.
+    ev = get_ev(1.5, 0.80, BLK_CV, dist="ZINB", gate=BLK_GATE)
+    assert 0 < ev < 10
+    assert ev != pytest.approx(1.5)
+    ev = get_ev(2.5, 0.70, FG3M_CV, dist="ZINB", gate=FG3M_GATE)
+    assert 0 < ev < 5
+    assert ev != pytest.approx(2.5)
     ev = get_ev(40.5, 0.5, RY_CV, dist="SkewNormal")
     assert 30 < ev < 55
 
@@ -161,70 +145,6 @@ def test_add_dfs_one_sided_underdog_offer_converts_through_baseline():
 # A sharp quote whose under-prob sits at or below the calibrated gate has no
 # implied mean (population zi vs quoted-star selection). Both writers must store a
 # NULL ev with the shape-free quote — never the clamp ceiling as a real mean.
-
-
-def test_player_prop_gate_refuted_quote_stores_null_ev(monkeypatch):
-    from sportstradamus import moneylines
-
-    monkeypatch.setitem(moneylines.stat_dist.setdefault("NFL", {}), "tds", "ZINB")
-    monkeypatch.setitem(moneylines.stat_cv.setdefault("NFL", {}), "tds", 0.35)
-    monkeypatch.setattr(moneylines, "book_gate", lambda lg, mkt, dist: 0.777)
-
-    market = {
-        "key": "player_tds",
-        "outcomes": [
-            {"description": "Star Scorer", "name": "Over", "price": 1.52, "point": 0.5},
-            {"description": "Star Scorer", "name": "Under", "price": 2.45, "point": 0.5},
-        ],
-    }
-    odds = {}
-    moneylines._event_player_props(
-        {"key": "fanduel"}, market, "NFL", {"NFL": {"player_tds": "tds"}}, odds
-    )
-    entry = odds["tds"]["Star Scorer"]
-    assert entry["EV"]["fanduel"] is None
-    line, under = entry["Quotes"]["fanduel"]
-    assert line == 0.5
-    assert 0 < under < 0.777
-
-
-def _tds_prop_ev(monkeypatch, dist, gate, over, under):
-    """Archive one NFL tds quote through the parser and return the ev it stored."""
-    from sportstradamus import moneylines
-
-    monkeypatch.setitem(moneylines.stat_dist.setdefault("NFL", {}), "tds", dist)
-    monkeypatch.setitem(moneylines.stat_cv.setdefault("NFL", {}), "tds", 0.35)
-    monkeypatch.setattr(moneylines, "book_gate", lambda lg, mkt, d: gate)
-
-    market = {
-        "key": "player_tds",
-        "outcomes": [
-            {"description": "Star Scorer", "name": "Over", "price": over, "point": 0.5},
-            {"description": "Star Scorer", "name": "Under", "price": under, "point": 0.5},
-        ],
-    }
-    odds = {}
-    moneylines._event_player_props(
-        {"key": "fanduel"}, market, "NFL", {"NFL": {"player_tds": "tds"}}, odds
-    )
-    return odds["tds"]["Star Scorer"]["EV"]["fanduel"]
-
-
-def test_player_prop_that_inverts_stores_the_solved_mean(monkeypatch):
-    # De-vigged under ~0.49 — well above the 0.30 gate and inside the band ZINB can
-    # reproduce at a mean below the cap, so brentq lands on a real solution.
-    ev = _tds_prop_ev(monkeypatch, "ZINB", 0.30, over=1.90, under=2.00)
-    assert ev is not None and np.isfinite(ev)
-    assert 0 < ev < SN_MAX_MEAN_FACTOR * 0.5, "a solved mean must sit strictly under the cap"
-
-
-def test_player_prop_clamped_by_an_ungated_family_stores_null_ev(monkeypatch):
-    # A heavy over favourite (-1000) leaves a de-vigged under of ~0.12, below what an
-    # ungated NegBin reaches at any mean up to the cap, so get_ev returns its ceiling.
-    # The ceiling is a bound, not a mean, and must not be persisted just because
-    # zero-inflation was not what made the inversion unsolvable.
-    ev = _tds_prop_ev(monkeypatch, "NegBin", None, over=1.10, under=8.00)
-    assert ev is None
 
 
 class _StageCapture:

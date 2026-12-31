@@ -33,14 +33,30 @@ MLB_FINISHED_STATES = MLB_FINAL_BOX_SCORE_STATES | {
     "Forfeit",
 }
 
-# Team abbreviation corrections applied by both DFS scrapers. PDX→POR makes
-# Portland's WNBA team match the NBA code (Sleeper uses the airport code PDX). Kept
-# for Sleeper's wire format only — abbreviations.json now emits POR, so nothing
-# writes PDX into the archive; it used to, and every archived Portland total read
-# back as the league default.
+# Team abbreviation corrections applied by both DFS scrapers and the NBA/WNBA schedule
+# read (stats.base.fetch_upcoming_games), whose tricodes NOP and PDX need them. PDX→POR
+# makes Portland's WNBA team match the NBA code (Sleeper and the WNBA schedule use the
+# airport code PDX). abbreviations.json now emits POR, so nothing writes PDX into the
+# archive; it used to, and every archived Portland total read back as the league default.
 ABBR_MAP = {"WSH": "WAS", "GS": "GSW", "PHO": "PHX", "NOP": "NO", "AZ": "ARI", "PDX": "POR"}
+# A board's code for a team where it is not the league's own, by league: a code that is
+# another league's team (the NFL's LA) cannot go in ``ABBR_MAP``. The NHL's official
+# schedule uses three-letter codes where the stored NHL game logs use two.
+BOARD_TEAMS: dict[str, dict[str, str]] = {
+    "NFL": {"LA": "LAR", "WSH": "WAS", "OAK": "LV"},
+    "NBA": {"LA": "LAC", "NY": "NYK", "SA": "SAS"},
+    "NHL": {"LAK": "LA", "NJD": "NJ", "SJS": "SJ", "TBL": "TB"},
+}
 
 
+def team_code(league: str, code: str) -> str:
+    """The code our data names a team by, from the one a board or a schedule gives it."""
+    code = ABBR_MAP.get(code, code)
+    return BOARD_TEAMS.get(league, {}).get(code, code)
+
+
+# Pure in its string, and called on every gamelog row each time features are built.
+@functools.cache
 def remove_accents(input_str):
     """Normalize a player name to the project's canonical spelling.
 

@@ -1,14 +1,14 @@
 """Tonight — game-card slate showing today's offers grouped by game."""
 
 import html
-from urllib.parse import quote
 
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import page_hero
+from sportstradamus.dashboard.components.deep_dive import omen_ring
+from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shape_glyph
+from sportstradamus.dashboard.components.hero import empty_mark, page_hero
 from sportstradamus.dashboard.data import (
     format_ts,
     load_current_game_context,
@@ -18,20 +18,22 @@ from sportstradamus.dashboard.data import (
     load_current_parlays,
     sport_filtered,
 )
+from sportstradamus.dashboard.lenses import price_board
 from sportstradamus.dashboard.narrative import (
-    SHAPE_CAPTION,
     SHAPE_DISPLAY,
+    SHAPE_HELP,
     context_strip,
     game_headline,
+    game_label,
     home_away,
-    storyless_prophecy,
 )
 from sportstradamus.dashboard.theme import TONIGHT_CARD_HAS_ART
 
-# Card-side glyph is the largest on this page; the legend row below shrinks to fit
-# five across one line of st.columns(5).
+# Card-side glyph is the largest mark on the card; it carries the game shape alone, its name
+# on hover.
 _CARD_GLYPH_SIZE = 58
-_LEGEND_GLYPH_SIZE = 28
+# The best-EV ring in a card's foot, sized to sit on the mono numeral's line.
+_EV_RING_PX = 22
 
 # A game tipping off within this many minutes is "urgent" — it rises to the top of the
 # slate and its kicker turns red. Needs the Commence tip-off timestamp on the offers;
@@ -73,26 +75,9 @@ _SLICE_SCRIPT = """
 """
 
 
-def _format_countdown(minutes: float) -> str:
-    """Minutes-to-tip as "locks in 2h 05m" / "locks in 43m"; "in progress" once started."""
-    if minutes <= 0:
-        return "in progress"
-    hours, mins = divmod(int(minutes), 60)
-    return f"locks in {hours}h {mins:02d}m" if hours else f"locks in {mins}m"
-
-
-def _render_shape_legend() -> None:
-    """Compact 5-column glyph + name + caption row, shared vocabulary for the cards below."""
-    cols = st.columns(len(SHAPE_CAPTION))
-    for col, (shape, sub) in zip(cols, SHAPE_CAPTION.items(), strict=True):
-        with col:
-            st.markdown(game_shape_glyph(shape, size=_LEGEND_GLYPH_SIZE), unsafe_allow_html=True)
-            st.caption(f"**{SHAPE_DISPLAY[shape]}**  \n{sub}")
-
-
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
-page_hero("TONIGHT'S SLATE", "Tonight", generated)
+page_hero("TONIGHT'S SLATE", generated)
 
 offers = sport_filtered(load_current_offers())
 parlays = load_current_parlays()
@@ -100,68 +85,47 @@ stories = load_current_game_stories()
 game_context = load_current_game_context()
 
 if offers.empty:
-    st.info("No current predictions. Run `sportstradamus prophecize` to generate offers.")
-    st.caption("Prophecies arrive with the next data wave.")
+    empty_mark("No offers yet")
     st.stop()
 
-_render_shape_legend()
-st.divider()
+# A card reads its game's main lines, priced as the Board prices them.
+offers = price_board(offers.loc[offers["Main Line"]])
 
-# Group on the canonical Game key (not Team/Opponent) so a matchup's two
-# per-team orderings collapse to one card.
-game_key_cols = [c for c in ["League", "Date", "Game"] if c in offers.columns]
-if "Game" not in offers.columns:
-    st.info("Offer data missing game grouping columns.")
-    st.stop()
-
-# The model-liked picks (Kelly > 0) are the legs the constellation draws as stars. Their
-# Star prominence is read against the league's own slate max, so a league with no depth
-# term (MLB tops out at 2.0) competes on equal footing with one that has it.
-liked = (
-    pd.to_numeric(offers["Kelly"], errors="coerce") > 0
-    if "Kelly" in offers.columns
-    else pd.Series(False, index=offers.index)
-)
-league_star_max = offers.loc[liked].groupby("League")["Star"].max()
+# A game card reads the board's picks in its game. Their Star prominence is read against
+# the league's own slate max, so a league with no depth term (MLB tops out at 2.0) competes
+# on equal footing with one that has it.
+picked = offers["Pick"]
+league_star_max = offers.loc[picked].groupby("League")["Star"].max()
 
 now = pd.Timestamp.now(tz="UTC")
 cards = []
-for game_key, group in offers.groupby(game_key_cols, sort=False):
-    if isinstance(game_key, str):
-        game_key = (game_key,)
-    key_dict = dict(zip(game_key_cols, game_key, strict=False))
-    league = key_dict.get("League", "")
-    game = str(group["Game"].iloc[0])
-    date_raw = key_dict.get("Date", "")
+# Grouped on the canonical Game key (not Team/Opponent) so a matchup's two per-team orderings
+# collapse to one card.
+for (league, date_raw, game), group in offers.groupby(["League", "Date", "Game"], sort=False):
     home, away = home_away(group)
 
-    # Favored legs dedupe to distinct Player/Market/Bet across books and alt-lines.
-    picks = group.loc[liked[group.index]]
-    favored = picks.drop_duplicates(["Player", "Market", "Bet"]).shape[0]
+    # Picks dedupe to distinct Player/Market/Bet across books and alt-lines.
+    picks = group.loc[picked[group.index]]
+    n_picks = picks.drop_duplicates(["Player", "Market", "Bet"]).shape[0]
     star = picks["Star"].max() / league_star_max[league] if not picks.empty else 0.0
-    # Top edge = the best model edge vs the DFS payout in the game (Model EV − 1).
-    edges = pd.to_numeric(group["Model EV"], errors="coerce") - 1 if "Model EV" in group else None
-    top_edge = edges.max() if edges is not None and edges.notna().any() else None
-    strip = context_strip(game_context, game=game, date=date_raw)
+    strip = context_strip(game_context, league=league, game=game, date=date_raw)
     # Commence is the full tip-off timestamp threaded from the scrapers; absent it (older
     # snapshots, Sleeper offers) minutes-to-tip is inf, so the game reads as non-urgent.
-    commence = (
-        pd.to_datetime(group["Commence"].iloc[0], utc=True, errors="coerce")
-        if "Commence" in group.columns
-        else pd.NaT
-    )
+    commence = pd.to_datetime(group["Commence"].iloc[0], utc=True, errors="coerce")
     minutes = (commence - now).total_seconds() / 60 if pd.notna(commence) else float("inf")
+    best = group["EV"].idxmax() if group["EV"].notna().any() else None
     cards.append(
         {
             "league": league,
             "home": home,
             "away": away,
             "date": date_raw,
-            "favored": favored,
+            "picks": n_picks,
             "star": star,
             "offer_count": len(group),
-            "top_edge": top_edge,
-            "headline": game_headline(stories, parlays, game=game, date=date_raw),
+            "top_ev": group["EV"].max(),
+            "top_win": group.at[best, "Fit Prob"] if best is not None else float("nan"),
+            "headline": game_headline(stories, parlays, league=league, game=game, date=date_raw),
             "shape": strip["shape"] if strip else "",
             "minutes": minutes,
             "urgent": 0 < minutes < _URGENT_MINUTES,
@@ -169,53 +133,54 @@ for game_key, group in offers.groupby(game_key_cols, sort=False):
     )
 
 # Games tipping off within the hour rise to the top; within a tier the brightest star
-# leads, then the most favored legs, soonest tip-off as the tiebreak.
-cards.sort(key=lambda c: (0 if c["urgent"] else 1, -c["star"], -c["favored"], c["minutes"]))
+# leads, then the most picks, soonest tip-off as the tiebreak.
+cards.sort(key=lambda c: (0 if c["urgent"] else 1, -c["star"], -c["picks"], c["minutes"]))
 
 for c in cards:
     league, home, away = c["league"], c["home"], c["away"]
-    top_edge, favored, offer_count = c["top_edge"], c["favored"], c["offer_count"]
+    n_picks, offer_count, top_ev = c["picks"], c["offer_count"], c["top_ev"]
     shape, minutes = c["shape"], c["minutes"]
     # A game with no context row has no shape at all, which is the clouded reading too.
     shape_name = SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY["even"])
 
-    # A positive top edge lights the card; without one it drops to the muted "no edge"
-    # state. The prophecy is the oracle voice — the story headline, or a dim placeholder.
-    has_edge = top_edge is not None and pd.notna(top_edge) and top_edge > 0
-    card_class = "tonight-card" if has_edge else "tonight-card muted"
-    edge_badge = (
-        f'<span class="tc-badge tc-g">+{top_edge:.0%} top edge</span>'
-        if has_edge
-        else '<span class="tc-badge tc-gray">no edge</span>'
+    # A pick lights the card; a game without one drops to the muted state. The prophecy is
+    # the oracle voice, the story headline; a game with none shows no line at all.
+    card_class = "tonight-card" if n_picks else "tonight-card muted"
+    ev_text = f"{top_ev:.2f}" if pd.notna(top_ev) else "—"
+    ev_mark = (
+        f'<span class="tc-ev" title="Best EV in the game">'
+        f"{omen_ring(top_ev, c['top_win'], _EV_RING_PX)}{ev_text}</span>"
     )
     prophecy = (
-        f'<div class="tc-prophecy">“{html.escape(c["headline"])}”</div>'
-        if c["headline"]
-        else f'<div class="tc-prophecy tc-dim">{storyless_prophecy(favored)}</div>'
+        f'<div class="tc-prophecy">“{html.escape(c["headline"])}”</div>' if c["headline"] else ""
     )
-    countdown = _format_countdown(minutes) if minutes != float("inf") else ""
+    countdown = countdown_mark(minutes) if minutes != float("inf") else ""
     league_esc = html.escape(league)
     kicker = f"{league_esc} &nbsp;·&nbsp; {countdown}" if countdown else league_esc
     kicker_cls = "tc-kicker tc-urgent" if c["urgent"] else "tc-kicker"
-    plural = "s" if offer_count != 1 else ""
-    # The whole card is the View-game link; Date keeps doubleheaders distinct and the
-    # label must match the Games page's game-picker (its ?game= deep link).
-    game_param = f"{home} vs {away} · {c['date']}" if c["date"] else f"{home} vs {away}"
-    home_esc, away_esc = html.escape(home, quote=True), html.escape(away, quote=True)
-    st.markdown(
+    shape_title = html.escape(f"{shape_name}: {SHAPE_HELP}", quote=True)
+    home_esc, away_esc = html.escape(home), html.escape(away)
+    card = (
         f'<div class="{card_class}">'
-        f'<a class="tc-cardlink" href="games?game={quote(game_param)}" target="_self" '
-        f'aria-label="View {home_esc} vs {away_esc}"></a>'
         f'<div class="tc-main"><div class="{kicker_cls}">{kicker}</div>'
         f'<div class="tc-matchup">{home_esc} <span class="tc-vs">vs</span> {away_esc}</div>'
         f"{prophecy}"
-        f'<div class="tc-foot">{edge_badge}<span class="tc-meta">'
-        f"<b>{offer_count}</b> offer{plural} &middot; <b>{favored}</b> favored</span>"
-        f'<span class="tc-viewcue">View game →</span></div></div>'
-        f'<div class="tc-side">{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}'
-        f'<span class="tc-shapename">{shape_name}</span></div></div>',
-        unsafe_allow_html=True,
+        f'<div class="tc-foot">{ev_mark}'
+        f'<span class="tc-meta" title="{n_picks} picks · {offer_count} offers">'
+        f"◈ <b>{n_picks}</b></span>"
+        f'<span class="tc-viewcue">→</span></div></div>'
+        f'<div class="tc-side" title="{shape_title}" role="img" aria-label="{shape_title}">'
+        f"{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}</div></div>"
     )
+    # The Games page selects a game by its picker label, which also keys the card: a click
+    # stays with its game when a new snapshot reorders the slate. theme.py lays the button
+    # over the card.
+    game = game_label(league, home, away, c["date"])
+    with st.container(key=f"tonight_card_{game}"):
+        st.markdown(card, unsafe_allow_html=True)
+        if st.button(f"View {home} vs {away}", key=f"tonight_go_{game}"):
+            st.session_state["nav_game"] = game
+            st.switch_page("surfaces/games.py")
 
 if TONIGHT_CARD_HAS_ART:
     components.html(_SLICE_SCRIPT, height=0)

@@ -1,12 +1,12 @@
 """What the constellation shows and how close its stars may sit.
 
-A busy game offers far more model-liked legs than the map can hold — a hundred
+A busy game can offer more priced legs than the map can hold — a hundred
 stars on a template's dozen vertices is a blob, not a reading. So the map draws a
 bounded default set (:func:`default_stars`), the rest waits behind *look deeper*,
 and whatever ends up drawn goes through one placement primitive
 (:func:`settle`): the highest-priority stars keep their wanted position exactly
-and only a star that would collide moves, to the nearest free cell of a fixed
-lattice on its own team's half. Captions follow the same economy —
+and only a star that would collide moves, to a free spot its caller offers or else the
+nearest free cell of a fixed lattice, on its own team's half. Captions follow the same economy —
 :func:`caption_positions` gives one only to the slip's stars and the biggest few
 candidates, and only where the text box clears every glyph and every caption
 already placed.
@@ -26,7 +26,8 @@ from collections.abc import Container, Mapping, Sequence
 
 import numpy as np
 
-from sportstradamus.leg_schema import is_model_liked, leg_field
+from sportstradamus.leg_schema import is_priced, leg_field, leg_field_float
+from sportstradamus.prediction.team_legs import is_line
 
 X_RANGE, Y_RANGE = 1.6, 1.4  # the figure's locked axis ranges (constellation_traces.blank_figure)
 
@@ -36,19 +37,19 @@ X_RANGE, Y_RANGE = 1.6, 1.4  # the figure's locked axis ranges (constellation_tr
 PX_PER_UNIT = (306.0, 128.6)
 PX_PER_UNIT_MOBILE = (107.0, 128.6)
 
-_CELL_PX = 6  # lattice pitch: a nudged star lands within 6 px of ideal, invisible at star scale
-_STAR_GAP_PX = 6  # clear air between two glyphs' bounding circles
+CELL_PX = 6  # lattice pitch: a nudged star lands within 6 px of ideal, invisible at star scale
+STAR_GAP_PX = 6  # clear air between two glyphs' bounding circles
 # Cells stay 12% inside each axis range — clear of the frame and the Cinzel team
 # tags. The lattice therefore caps at |y| <= 1.232 while a desktop template vertex
 # reaches 1.297, so a crowded edge star settles inward, never along the frame.
-_FRAME_INSET = 0.88
+FRAME_INSET = 0.88
 
-DEFAULT_STARS = 20  # the template's vertices plus a field of stars around them; 12 read thin
+DEFAULT_STARS = 20  # the template's vertices plus stars along its drawing; 12 read thin
 MIN_PER_TEAM = 6  # both halves populated — the floors scale with the cap, 4 + 4 is inert under 20
 MAX_PER_PLAYER = 2  # one hot player's five markets must not own the map
 
 CAPTION_TOP_K = 5  # captions for the slip plus the five biggest candidates; the rest hover
-_CHAR_WIDTH_EM = 0.6  # IBM Plex Mono's fixed advance — plotly cannot measure text server-side
+CHAR_WIDTH_EM = 0.6  # IBM Plex Mono's fixed advance — plotly cannot measure text server-side
 _LINE_HEIGHT_EM = 1.25  # a caption is one line — plotly's single-line box at font_px
 # A hairline between a caption and the glyph it labels: an abutting box differs
 # from the glyph's edge by an ulp and the strict overlap test rejects the star's
@@ -94,7 +95,8 @@ def settle(
         candidates: key -> further data-unit positions to try in order once the
             anchor is taken, kept to the float like the anchor itself — a caller
             that scatters its anchors by seeded draw hands the draws it did not
-            use here, so a crowded star takes another of them before the lattice.
+            use here, and one that seats them on a drawing its other places on it, so a
+            crowded star takes another of them before the lattice.
 
     Returns:
         key -> position in data units, for the ``anchors`` keys only.
@@ -102,7 +104,7 @@ def settle(
     # style: allow-complexity — one clear-air field built in one pass; the branches
     # are the placement rules themselves, not steps a helper could take away.
     grid = [
-        np.arange(-limit * _FRAME_INSET * scale, limit * _FRAME_INSET * scale, _CELL_PX)
+        np.arange(-limit * FRAME_INSET * scale, limit * FRAME_INSET * scale, CELL_PX)
         for limit, scale in zip(frame, px, strict=True)
     ]
     mesh = np.meshgrid(*grid)
@@ -115,7 +117,7 @@ def settle(
     occupied: list[tuple[float, float, float]] = []
 
     def occupy(x: float, y: float, size: float) -> None:
-        np.minimum(clear, np.hypot(cells_x - x, cells_y - y) - size / 2 - _STAR_GAP_PX, out=clear)
+        np.minimum(clear, np.hypot(cells_x - x, cells_y - y) - size / 2 - STAR_GAP_PX, out=clear)
         occupied.append((x, y, size))
 
     for key, (x, y) in (fixed or {}).items():
@@ -128,7 +130,7 @@ def settle(
             x, y = trial[0] * px[0], trial[1] * px[1]
             room = min(
                 (
-                    math.dist((x, y), (ox, oy)) - other / 2 - _STAR_GAP_PX
+                    math.dist((x, y), (ox, oy)) - other / 2 - STAR_GAP_PX
                     for ox, oy, other in occupied
                 ),
                 default=math.inf,
@@ -157,6 +159,14 @@ def settle(
     return placed
 
 
+def _question(line: Mapping) -> tuple:
+    """What a line settles: one window's winner, spread or total, or one team's own market."""
+    market = leg_field(line, "game_market")
+    if isinstance(market, str):
+        return leg_field(line, "game_window"), market
+    return leg_field(line, "player"), leg_field(line, "market")
+
+
 def default_stars(
     universe: Mapping[str, Mapping],
     teams: Sequence[str],
@@ -165,9 +175,9 @@ def default_stars(
     per_team: int = MIN_PER_TEAM,
     per_player: int = MAX_PER_PLAYER,
 ) -> list[str]:
-    """The game's strongest model-liked legs — the stars drawn before *look deeper*.
+    """The game's strongest priced legs — the stars drawn before *look deeper*.
 
-    Ranked by Kelly edge, but two floors bend the ranking so the map still reads
+    Ranked by EV, but two floors bend the ranking so the map still reads
     as a matchup: each team fills ``per_team`` slots before the open ranking
     spends the rest, and no player carries more than ``per_player`` legs. Takes
     the defining rows (canonical legs or raw offer rows alike, via ``leg_field``)
@@ -176,11 +186,24 @@ def default_stars(
     ``cap`` bounds the open ranking, not the result: the team floors are filled
     first and keep what they took, so ``per_team`` times the number of teams
     overshoots ``cap`` when it is set above it (the shipped 6 + 6 sits under 20).
+
+    A team, matchup or game line stands outside both floors and takes a slot only in
+    the open ranking: a game's lines all carry its home team's code as their player,
+    so read as one player they would cap at ``per_player`` and spend that team's floor.
+    Only a question's highest-EV side competes: "A to win" and "B not to win" are one bet,
+    and the other side repeats its ties with the signs flipped.
     """
     ranked = sorted(
-        (key for key, leg in universe.items() if is_model_liked(leg)),
-        key=lambda key: (-float(leg_field(universe[key], "kelly")), key),
+        (key for key, leg in universe.items() if is_priced(leg)),
+        key=lambda key: (-leg_field_float(universe[key], "ev"), key),
     )
+    lines = {key for key in ranked if is_line(universe[key])}
+    best_side: dict[tuple, str] = {}
+    for key in ranked:
+        if key in lines:
+            best_side.setdefault(_question(universe[key]), key)
+    folded = lines - set(best_side.values())
+    ranked = [key for key in ranked if key not in folded]
     chosen: list[str] = []
     legs_of_player: Counter[str] = Counter()
 
@@ -191,10 +214,12 @@ def default_stars(
             player = str(leg_field(universe[key], "player"))
             if key not in chosen and legs_of_player[player] < per_player:
                 chosen.append(key)
-                legs_of_player[player] += 1
+                legs_of_player[player] += key not in lines  # a line spends no player's cap
 
     for team in teams:
-        own = [key for key in ranked if leg_field(universe[key], "team") == team]
+        own = [
+            key for key in ranked if key not in lines and leg_field(universe[key], "team") == team
+        ]
         fill(own, len(chosen) + per_team)
     fill(ranked, cap)
     return sorted(chosen)
@@ -221,7 +246,7 @@ def caption_positions(
     word, which on the phone was the player's name.
     """
     plot = (-X_RANGE * px[0], -Y_RANGE * px[1], X_RANGE * px[0], Y_RANGE * px[1])
-    glyphs = [_box(pos[k][0] * px[0], pos[k][1] * px[1], sizes[k], sizes[k]) for k in keys]
+    glyphs = [centered_box(pos[k][0] * px[0], pos[k][1] * px[1], sizes[k], sizes[k]) for k in keys]
     by_size = sorted(keys, key=lambda k: (-sizes[k], k))
     order = [k for k in by_size if k in active] + [k for k in by_size if k not in active][:top_k]
 
@@ -229,10 +254,10 @@ def caption_positions(
     captions: dict[str, str] = {}
     for key in order:
         x, y = pos[key][0] * px[0], pos[key][1] * px[1]
-        width = len(labels[key]) * _CHAR_WIDTH_EM * font_px
+        width = len(labels[key]) * CHAR_WIDTH_EM * font_px
         height = _LINE_HEIGHT_EM * font_px
         for placement, dx, dy in _PLACEMENTS:
-            box = _box(
+            box = centered_box(
                 x + dx * (sizes[key] / 2 + _CAPTION_GAP_PX + width / 2),
                 y + dy * (sizes[key] / 2 + _CAPTION_GAP_PX + height / 2),
                 width,
@@ -248,7 +273,9 @@ def caption_positions(
     return captions
 
 
-def _box(x: float, y: float, width: float, height: float) -> tuple[float, float, float, float]:
+def centered_box(
+    x: float, y: float, width: float, height: float
+) -> tuple[float, float, float, float]:
     return (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
 
 
@@ -256,7 +283,7 @@ def _overlaps(box: tuple[float, ...], other: tuple[float, ...]) -> bool:
     return box[0] < other[2] and box[2] > other[0] and box[1] < other[3] and box[3] > other[1]
 
 
-def _clash(
+def throw_clash(
     disc: tuple[float, float, float],
     label: tuple[float, float, float, float],
     blocks: tuple[tuple[float, float, float, float], tuple[float, float, float, float]],

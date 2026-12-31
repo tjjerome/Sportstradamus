@@ -18,32 +18,36 @@ from decimal import Decimal
 
 import streamlit as st
 
+from sportstradamus.dashboard.components.mixed_quote import (
+    active_mixed_quote,
+    active_payout_tiers,
+    render_entry_quote,
+)
 from sportstradamus.dashboard.components.pair_note import render_pair_note
-from sportstradamus.dashboard.components.slip_builder import slip_shrinkage
+from sportstradamus.dashboard.components.slip_builder import render_lock_in, slip_shrinkage
+from sportstradamus.dashboard.components.slip_readout import ev_text, rail_lines
 from sportstradamus.dashboard.components.slip_state import (
-    _BANKROLL,
-    _LEGS,
-    _PLATFORM,
+    BANKROLL,
+    LEGS,
+    PLATFORM,
     bankroll_input,
-    clear_slip,
-    lock_in,
     remove_leg,
 )
-from sportstradamus.dashboard.data import load_game_ctxs, load_pair_modifiers
+from sportstradamus.dashboard.data import load_pair_modifiers, load_pair_rho
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
+from sportstradamus.dashboard.theme import SURFACE, TEXT
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 
 _OPEN = "slip_dock_open"
 
-# Fixed-bottom chrome for the .st-key-slip_dock container. Token literals restated
-# because an injected <style> can't read config.toml (same convention as the
-# constellation component's index.html): surface #1A1D24, text #E6E9EF, gold #C9A227.
+# Fixed-bottom chrome for the .st-key-slip_dock container, on the surface token under a
+# hairline of the gold one.
 # The main-container bottom padding keeps the last page row tappable above the bar.
 _DOCK_CSS = """
 <style>
 .st-key-slip_dock{position:fixed;left:0;right:0;bottom:0;z-index:400;
-  background:#1A1D24;border-top:1px solid rgba(201,162,39,.42);border-radius:4px 4px 0 0;
+  background:__SURFACE__;border-top:1px solid rgba(201,162,39,.42);border-radius:4px 4px 0 0;
   box-shadow:0 -4px 18px rgba(0,0,0,.45);padding:8px 12px 10px !important;
   max-height:70vh;overflow-y:auto;overflow-x:hidden}
 .st-key-slip_dock [data-testid="stVerticalBlock"]{gap:.35rem}
@@ -53,16 +57,16 @@ _DOCK_CSS = """
 .st-key-slip_dock [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;align-items:center}
 .st-key-slip_dock [data-testid="stColumn"]{flex:0 0 auto;width:auto !important;min-width:0}
 .st-key-slip_dock [data-testid="stColumn"]:first-child{flex:1 1 auto}
-.slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:#E6E9EF;margin:2px 0;
+.slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:__TEXT__;margin:2px 0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-testid="stMainBlockContainer"]{padding-bottom:120px}
 </style>
-"""
+""".replace("__TEXT__", TEXT).replace("__SURFACE__", SURFACE)
 
 
 def render_slip_dock() -> None:
     """Render the bar (and, when toggled open, the sheet) for a non-empty slip."""
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     if not legs:
         return
     st.markdown(_DOCK_CSS, unsafe_allow_html=True)
@@ -77,7 +81,7 @@ def render_slip_dock() -> None:
         if toggle_col.button(
             ":material/expand_less:" if not opened else ":material/expand_more:",
             key="slip_dock_toggle",
-            help="Open the slip",
+            help="Close the slip" if opened else "Open the slip",
         ):
             st.session_state[_OPEN] = not opened
             st.rerun()
@@ -91,11 +95,13 @@ def _price(legs: Sequence[dict]) -> SlipScore | None:
         return None
     return score_slip(
         legs,
-        load_game_ctxs(),
+        load_pair_rho(),
         load_pair_modifiers(),
-        platform=st.session_state[_PLATFORM],
-        bankroll=Decimal(str(st.session_state[_BANKROLL])),
+        platform=st.session_state[PLATFORM],
+        bankroll=Decimal(str(st.session_state[BANKROLL])),
         shrinkage=slip_shrinkage(legs),
+        mixed_quote=active_mixed_quote(legs, st.session_state[PLATFORM]),
+        payout_tiers=active_payout_tiers(legs, st.session_state[PLATFORM]),
     )
 
 
@@ -104,10 +110,10 @@ def _summary(legs: Sequence[dict], score: SlipScore | None) -> str:
         return f"{len(legs)} leg · add another to price"
     if score.banned:
         return f"{len(legs)} legs · won't pair · $0"
-    return (
-        f"{len(legs)} legs · {float(score.payout):.2f}x · "
-        f"EV {float(score.model_ev) - 1:+.0%} · ${score.stake}"
-    )
+    if score.play_type == "Combo" and score.ev is None and score.joint_p is not None:
+        return f"{len(legs)} legs · joint {score.joint_p:.1%}"
+    prefix = "" if score.ev is not None else "not priced · "
+    return f"{len(legs)} legs · {prefix}{ev_text(score.ev, score.model_ev)} · ${score.stake}"
 
 
 def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
@@ -123,22 +129,15 @@ def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
             st.rerun()
     bankroll_input(key="_bankroll_dock")
     if score is None:
-        st.caption("Select at least two legs to price the slip.")
         return
-    valid, reason = validate_parlay_legs(legs)
+    platform = st.session_state[PLATFORM]
+    valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
-    render_pair_note(score, legs, st.session_state[_PLATFORM])
-    st.markdown(
-        f'<div class="slip-dock-line">Kelly stake ${score.stake} · '
-        f"joint {float(score.joint_p):.0%}</div>",
-        unsafe_allow_html=True,
-    )
-    lock_col, clear_col = st.columns(2)
-    if lock_col.button(
-        "Lock it in!", key="slip_dock_lock", type="primary", disabled=not valid or score.banned
-    ):
-        lock_in(score, "", slip_shrinkage(legs))
-    if clear_col.button("Clear", key="slip_dock_clear"):
-        clear_slip()
-        st.rerun()
+    else:
+        render_entry_quote(legs, platform, key="slip_dock")
+        score = _price(legs)
+    render_pair_note(score, legs, st.session_state[PLATFORM])
+    for line in rail_lines(score, legs):
+        st.caption(line)
+    render_lock_in(score, "", slip_shrinkage(legs), "slip_dock", can_lock=valid and score.lockable)

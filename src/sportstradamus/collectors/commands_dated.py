@@ -18,9 +18,10 @@ from typing import TYPE_CHECKING
 import click
 
 from sportstradamus.collectors import dispatch, runner
-from sportstradamus.collectors._options import CATALOG_OPTION, LOG_LEVEL_OPTION, load_or_empty
+from sportstradamus.collectors._options import CATALOG_OPTION, load_or_empty
 from sportstradamus.collectors.catalog import load_catalog
 from sportstradamus.collectors.report import build_url, existing_parquet_rows
+from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.logging import get_logger
 
 if TYPE_CHECKING:
@@ -60,8 +61,8 @@ def build_run_dated(source: Source):
         """Snapshot each catalog endpoint's current season-to-date table to disk.
 
         Writes one parquet per tool under
-        ``{player,team}_data/{LEAGUE}/{source}/{season}/{date}/``. A re-run on the
-        same date skips each tool already holding a non-empty parquet (``--refetch``
+        {player,team}_data/{LEAGUE}/{source}/{season}/{date}/. A re-run on the
+        same date skips each tool already holding a non-empty parquet (--refetch
         downloads it again); a later date writes a fresh dated snapshot.
         """
         log = get_logger(source.name)
@@ -80,9 +81,8 @@ def build_run_dated(source: Source):
         runner.run_specs(
             specs,
             fetch_one=lambda spec: dispatch.dispatch_capturing_errors(
-                source, client, spec, season=season, week=0, mode=None, use_cache=True, log=log
+                source, client, spec, season=season, week=0, mode=None, log=log
             ),
-            request_body_for=lambda spec: None,
             path_for=lambda spec: source.path_for(spec, season=season, date=stamp),
             transform=source.transform,
             report_prefix=source.report_prefix,
@@ -93,6 +93,7 @@ def build_run_dated(source: Source):
             season=season,
             week=0,
             refetch=refetch,
+            after_write=source.after_write,
         )
 
     return run
@@ -100,7 +101,7 @@ def build_run_dated(source: Source):
 
 def build_verify_dated(source: Source):
     @click.command("verify")
-    @click.option("--season", type=int, default=None, help="Season. Defaults to current.")
+    @click.option("--season", type=int, default=None, help="Season (year). Defaults to current.")
     @_DATE_OPTION
     @click.option("--only", multiple=True, help="Only check these endpoint names (repeatable).")
     @CATALOG_OPTION

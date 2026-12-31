@@ -141,6 +141,20 @@ def test_client_retries_on_500_then_gives_up(monkeypatch):
         _client().get("https://example/")
 
 
+def test_client_raises_on_a_status_that_is_neither_success_nor_error(monkeypatch):
+    """A 304 has no body to decode and nothing to retry: it raises at once, naming the status."""
+    calls = []
+
+    def not_modified(*a, **k):
+        calls.append(a)
+        return FakeResponse(304)
+
+    _patch_request(monkeypatch, not_modified)
+    with pytest.raises(requests.HTTPError, match="304"):
+        _client().get("https://example/")
+    assert len(calls) == 1
+
+
 def test_client_returns_text_when_accept_text(monkeypatch):
     _patch_request(
         monkeypatch,
@@ -839,28 +853,6 @@ def test_catalog_round_trip(tmp_path):
     assert loaded[0].json_body == {"context": {"grouping": "$team.teamId"}, "useCache": True}
 
 
-def test_endpoint_spec_renders_template_in_body(tmp_path):
-    spec = EndpointSpec(
-        name="x",
-        url="https://example/",
-        method="POST",
-        json_body={
-            "filters": {"week": "{week}", "season": "{season}"},
-            "static": "$team.teamId",
-            "nested": [{"week": "{week}"}],
-            "useCache": True,
-        },
-        output_subdir="x",
-    )
-    rendered = spec.render_json_body(season=2025, week=5)
-    assert rendered == {
-        "filters": {"week": "5", "season": "2025"},
-        "static": "$team.teamId",
-        "nested": [{"week": "5"}],
-        "useCache": True,
-    }
-
-
 def test_endpoint_spec_renders_params_template(tmp_path):
     spec = EndpointSpec(
         name="line_matchups",
@@ -1139,6 +1131,14 @@ def test_cli_run_auth_error_exits_nonzero(monkeypatch, tmp_path):
     assert "expired" in result.output.lower()
 
 
+def test_cli_verify_rejects_a_catalog_path_that_names_no_file(tmp_path):
+    """Once 'Catalog is empty. Nothing to verify.' and exit 0, which cron reads as verified."""
+    result = CliRunner().invoke(fp_fetch, ["verify", "--catalog", str(tmp_path / "catalog.jsn")])
+
+    assert result.exit_code == 2, result.output
+    assert "does not exist" in result.output
+
+
 def test_cli_list_empty_catalog(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text("[]")
@@ -1269,26 +1269,48 @@ def test_cli_import_curl_rejects_duplicate_name(tmp_path):
     assert "--replace" in result.output
 
 
-def test_cli_import_curl_replace_errors_on_missing_name(tmp_path):
-    """``--replace`` without an existing name and no --output-subdir is an error."""
+def test_cli_import_curl_asks_for_output_subdir_on_a_new_name_with_or_without_replace(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     save_catalog([], catalog_path)
     curl_path = tmp_path / "snippet.curl"
     curl_path.write_text("curl 'https://x/' -X POST")
-    runner = CliRunner()
-    result = runner.invoke(
+    args = [
+        "import-curl",
+        str(curl_path),
+        "--name",
+        "never_existed",
+        "--catalog",
+        str(catalog_path),
+    ]
+    for flags in ([], ["--replace"]):
+        result = CliRunner().invoke(fp_fetch, [*args, *flags])
+
+        assert result.exit_code == 1, result.output
+        assert "--output-subdir is required" in result.output
+
+
+def test_cli_import_curl_names_a_file_that_holds_no_curl_command(tmp_path):
+    catalog_path = tmp_path / "catalog.json"
+    save_catalog([], catalog_path)
+    curl_path = tmp_path / "snippet.curl"
+    curl_path.write_text("wget https://x/")
+
+    result = CliRunner().invoke(
         fp_fetch,
         [
             "import-curl",
             str(curl_path),
             "--name",
-            "never_existed",
+            "x",
+            "--output-subdir",
+            "team/x",
             "--catalog",
             str(catalog_path),
         ],
     )
-    assert result.exit_code != 0
-    assert "--output-subdir" in result.output
+
+    assert result.exit_code == 1, result.output
+    assert f"{curl_path}: Input does not look like a curl command." in result.output
 
 
 def test_parse_table_response_extracts_rows_and_columns():
@@ -1466,7 +1488,7 @@ def _available_columns_by_file_kind() -> dict[str, dict[str, set[str]]]:
     for spec in load_catalog(FP_SOURCE.catalog_path):
         path = parquet_path_for_spec(spec, season=2026, week=1)
         grain = "player" if transform_mod.PLAYER_DATA_BASE in path.parents else "team"
-        key = column_map.map_key(*transform_mod._route_spec(spec))
+        key = column_map.map_key(*transform_mod.route_spec(spec))
         entry = column_map.load_column_map().get(key, {})
         legacy = set(entry.get("rename", {}).values()) | set(entry.get("derive", {}))
         if entry.get("bucket"):
@@ -1515,8 +1537,8 @@ def test_every_aggregate_output_column_survives_the_new_schema():
     available = _available_columns_by_file_kind()
     unsatisfiable = {}
     for recipes, grain in (
-        (nfl_fp_weekly_aggregate._AGGREGATE_RECIPES, "player"),
-        (nfl_fp_team_weekly_aggregate._ALL_RECIPES, "team"),
+        (nfl_fp_weekly_aggregate.AGGREGATE_RECIPES, "player"),
+        (nfl_fp_team_weekly_aggregate.ALL_RECIPES, "team"),
     ):
         by_output = {}
         for recipe in recipes:
@@ -1690,8 +1712,10 @@ def test_cli_run_writes_report_with_per_spec_outcomes(monkeypatch, tmp_path):
     assert by_name["player_will_fail"]["http_status"] == 500
     # Response preview included so I can diagnose the failure mode:
     assert "upstream is having a moment" in (by_name["player_will_fail"]["response_preview"] or "")
-    # The request is all in the URL now, so that is what the report has to carry:
-    assert by_name["player_passing_basic"]["request_body"] is None
+    # The request is all in the URL, so that is what the report carries: no body field, and
+    # no cache switch, which this API never had.
+    assert "request_body" not in by_name["player_passing_basic"]
+    assert "use_cache" not in report["context"]
     assert by_name["player_passing_basic"]["url"].endswith("/passing?seasons=2025&regWeeks=5")
 
 
@@ -2385,7 +2409,7 @@ def _freeze_today(monkeypatch, today: date) -> None:
 )
 def test_default_week_names_the_last_completed_week(monkeypatch, today, season, expected):
     _freeze_today(monkeypatch, today)
-    assert fp_source._default_week(season) == expected
+    assert FP_SOURCE.default_context(season, None) == {"season": season, "week": expected}
 
 
 @pytest.mark.parametrize("season", range(2021, 2033))
@@ -2396,9 +2420,9 @@ def test_week_boundary_falls_on_the_tuesday_after_labor_day(monkeypatch, season)
         labor_day += timedelta(days=1)
     anchor = labor_day + timedelta(days=1)
     _freeze_today(monkeypatch, anchor + timedelta(days=13))
-    assert fp_source._default_week(season) == 1
+    assert FP_SOURCE.default_context(season, None)["week"] == 1
     _freeze_today(monkeypatch, anchor + timedelta(days=14))
-    assert fp_source._default_week(season) == 2
+    assert FP_SOURCE.default_context(season, None)["week"] == 2
 
 
 @pytest.mark.parametrize(
@@ -2412,7 +2436,7 @@ def test_week_boundary_falls_on_the_tuesday_after_labor_day(monkeypatch, season)
 )
 def test_default_season_flips_in_july(monkeypatch, today, expected):
     _freeze_today(monkeypatch, today)
-    assert fp_source._default_season() == expected
+    assert FP_SOURCE.default_context(None, None)["season"] == expected
 
 
 def test_shipped_catalog_templates_the_period_on_every_entry():

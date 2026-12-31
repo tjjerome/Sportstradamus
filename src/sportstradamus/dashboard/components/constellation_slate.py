@@ -22,13 +22,15 @@ browser rerun.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from typing import NamedTuple
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from sportstradamus.dashboard.assets import constellation_layer
+from sportstradamus.dashboard.assets import constellation_layer, constellation_strokes
+from sportstradamus.dashboard.components.constellation_alts import LadderMain, star_key
 from sportstradamus.dashboard.components.constellation_layout import (
     assign_stars,
     cluster_players,
@@ -42,11 +44,14 @@ from sportstradamus.dashboard.components.constellation_shapes import (
     tuning,
 )
 from sportstradamus.dashboard.components.constellation_spacing import default_stars
-from sportstradamus.dashboard.legs import corr_key
-from sportstradamus.leg_schema import is_model_liked, leg_field
+from sportstradamus.leg_schema import GameKey, is_priced, leg_field
+from sportstradamus.prediction.team_legs import corr_key, is_line
 
-# |ρ| floor to draw an edge or weight the layout — the story-menu edge floor.
-_MIN_EDGE_RHO = 0.05
+# |ρ| floor for two legs to count as tied — the story-menu edge floor.
+MIN_EDGE_RHO = 0.05
+# |ρ| floor to draw a tie on the map and place stars by it, one for every game so a line always
+# means the same strength. Higher, and basketball, whose ties are mostly 0.1 to 0.2, goes bare.
+MIN_LINE_RHO = 0.1
 
 # The Phase D decoration layer: an engraving under the stars, never gold. Gold is
 # the correlation-edge color and nothing else, so no engraved stroke can be
@@ -62,6 +67,11 @@ _OUTLINE_WIDTH, _OUTLINE_GLOW_WIDTH = 1, 4
 FILLER_SIZE = 6  # under the star floor, so a filler can never be mistaken for a leg
 DECORATION = "decoration"
 
+# S1's star-bearing ceiling: a glyph any higher clips the frame once the renderer stretches y.
+_SEAT_Y = 0.9
+# Points an outline stroke is read at where a template has no drawing to trace.
+_OUTLINE_POINTS = 20
+
 # Templates are authored in a true square; the figure's frame is not one, and which
 # way it leans flips with the viewport. Desktop puts 3.2 x-units across ~980px against
 # 2.8 of y over a 380px figure — a circle renders ~2.4x wide. The phone is near-square
@@ -74,23 +84,31 @@ SHAPE_SCALE = (0.69, 1.38)
 SHAPE_SCALE_MOBILE = (1.30, 0.98)
 
 
-def game_universe(pool: pd.DataFrame | None, slip_legs: Sequence[Mapping]) -> dict[str, Mapping]:
-    """``leg key -> the row that defines it``: model-liked legs plus any active slip leg.
+def game_universe(
+    pool: pd.DataFrame | None,
+    slip_legs: Sequence[Mapping],
+    mains: Mapping[str, LadderMain],
+) -> dict[str, Mapping]:
+    """``star key -> the row that defines it``: the main rungs the fit priced plus every slip leg.
 
     The static node set — it depends on the game's offers, not on which legs are in
     the slip (the slip only decides which stars light up) — so the map never
-    reshuffles on a pick. An active leg whose offer has slipped below K > 0 is kept
-    so a slip never loses one of its own stars. Returns the defining row rather than
-    anything derived from it because the two callers want different things out of it:
-    the figure reads a star's whole hover card, the classifier only its team.
+    reshuffles when a leg is added. The board's slate picks do not gate it: a slate
+    flags at most ``live_fit.PICKS_PER_SLATE`` picks per pick kind, which leaves most
+    games with few or none. Alternate rungs wait behind *look deeper*, but a slip leg is
+    kept whichever rung it is or whether the fit priced it, under its own star key
+    (``constellation_alts.star_key`` against the game's ``mains``), so a slip never loses
+    one of its own stars. Returns the defining row rather than anything derived from it
+    because the two callers want different things out of it: the figure reads a star's
+    whole hover card, the classifier only its team.
     """
     universe: dict[str, Mapping] = {}
     if pool is not None and not pool.empty:
-        for row in pool.to_dict("records"):
-            if is_model_liked(row):
+        for row in pool.loc[pool["Main Line"]].to_dict("records"):
+            if is_priced(row):
                 universe.setdefault(corr_key(row), row)
     for leg in slip_legs:
-        universe.setdefault(corr_key(leg), leg)
+        universe.setdefault(star_key(leg, mains), leg)
     return universe
 
 
@@ -99,29 +117,17 @@ def teams_of(game: str) -> list[str]:
     return sorted(set(game.split("/"))) if game else []
 
 
-def rho_map(corr: pd.DataFrame | None, game: str) -> dict[frozenset, float]:
-    """Map ``frozenset(leg_a, leg_b) -> rho`` for one game's ``current_game_corr`` slice."""
-    if corr is None or corr.empty:
-        return {}
-    slice_df = corr.loc[corr["Game"] == game] if game else corr
-    return {
-        frozenset((row.leg_a, row.leg_b)): float(row.rho)
-        for row in slice_df.itertuples(index=False)
-    }
+def game_edges(
+    keys: list[str], rho: Mapping[frozenset, float], floor: float
+) -> list[tuple[str, str, float]]:
+    """Every correlation tie among shown nodes (|ρ| ≥ ``floor``), signed and sorted.
 
-
-def game_edges(keys: list[str], rho: Mapping[frozenset, float]) -> list[tuple[str, str, float]]:
-    """Every correlation tie among shown nodes (|ρ| ≥ floor), signed and sorted.
-
-    Feeds both the spring *layout* (which pulls on |ρ| so a leg's placement reflects
-    all its ties) and the *drawn* edges (one ``layout.meta`` record each, faint until
-    both endpoints are active). Sorted so the record order — hence the figure — is
-    deterministic.
+    Sorted so the record order — hence the figure — is deterministic.
     """
     node_set = set(keys)
     out = []
     for pair, r in rho.items():
-        if abs(r) < _MIN_EDGE_RHO:
+        if abs(r) < floor:
             continue
         a, b = sorted(pair)
         if a in node_set and b in node_set:
@@ -133,18 +139,53 @@ def supernodes(
     nodes: list[str],
     node_team: dict[str, str | None],
     edges: list[tuple[str, str, float]],
+    *,
+    lines: Container[str] = frozenset(),
 ) -> tuple[dict[str, list[str]], dict[str, str | None], list[tuple[str, str, float]]]:
     """Collapse a game's legs into supernodes: ``(clusters, team per cluster, edges)``.
 
     Both the slate classifier and the per-game layout start here, so they always
-    agree about how many nodes a game really has.
+    agree about how many nodes a game really has. ``lines`` never collapse
+    (``cluster_players``).
     """
-    clusters = cluster_players(nodes, edges, tuning()["cluster_rho"])
+    clusters = cluster_players(nodes, edges, tuning()["cluster_rho"], lines=lines)
     return (
         clusters,
         {key: node_team[members[0]] for key, members in clusters.items()},
         collapse_edges(edges, clusters),
     )
+
+
+def template_strokes(template: dict) -> np.ndarray:
+    """Points along the lines a template's stars sit on: its drawing's, else its outline's."""
+    if template["image"]:
+        points = constellation_strokes(template["image"])
+    else:
+        xy = {v["id"]: np.array([v["x"], v["y"]]) for v in template["vertices"]}
+        points = np.concatenate(
+            [np.linspace(xy[a], xy[b], _OUTLINE_POINTS) for a, b in template["outline"]]
+        )
+    return points[np.abs(points[:, 1]) <= _SEAT_Y]
+
+
+def spots_on_drawing(
+    pos: Mapping[str, tuple[float, float]],
+    template: dict,
+    scale: tuple[float, float],
+    px: tuple[float, float],
+) -> dict[str, list[tuple[float, float]]]:
+    """Each star's other places on the drawing, nearest first and on its own team's half.
+
+    ``settle`` takes the first with room, so a star another one crowds slides along the
+    drawing's lines rather than off into the sky beside them.
+    """
+    spots = template_strokes(template) * scale
+    out = {}
+    for key, (x, y) in pos.items():
+        own = spots[spots[:, 0] * np.sign(x) >= 0]
+        reach = np.hypot(*((own - (x, y)) * px).T)
+        out[key] = [(float(a), float(b)) for a, b in own[np.argsort(reach, kind="stable")]]
+    return out
 
 
 def template_positions(
@@ -154,6 +195,8 @@ def template_positions(
     edges: list[tuple[str, str, float]],
     template: dict,
     scale: tuple[float, float],
+    *,
+    lines: Container[str] = frozenset(),
 ) -> tuple[dict[str, tuple[float, float]], list[int]]:
     """Star positions on ``template``, plus the vertices no star filled.
 
@@ -165,8 +208,10 @@ def template_positions(
     the same shape from one game to the next. The only thing applied to them is
     ``scale``, the viewport's aspect correction, which the engraving takes too.
     """
-    clusters, super_team, collapsed = supernodes(nodes, node_team, edges)
-    placed, fillers = assign_stars(sorted(clusters), super_team, teams, collapsed, template)
+    clusters, super_team, collapsed = supernodes(nodes, node_team, edges, lines=lines)
+    placed, fillers = assign_stars(
+        sorted(clusters), super_team, teams, collapsed, template, template_strokes(template)
+    )
     sx, sy = scale
     exploded = explode_clusters(placed, clusters)
     return {key: (x * sx, y * sy) for key, (x, y) in exploded.items()}, fillers
@@ -183,41 +228,48 @@ class GameShape(NamedTuple):
 
 
 def slate_shapes(
-    offers: pd.DataFrame, corr: pd.DataFrame | None, date: str
-) -> dict[str, GameShape]:
+    offers: pd.DataFrame, pair_rho: Mapping[GameKey, Mapping[frozenset, float]], date: str
+) -> dict[tuple[str, str], GameShape]:
     """Deal every game on the night its own constellation, across every league at once.
 
-    Keyed by game, over the whole date rather than one league or one platform, so a
+    Keyed by league and game, over the whole date rather than one league or one platform, so a
     game keeps its shape when the user switches Underdog ↔ Sleeper or narrows the
     sport filter, and no two games showing at the same time wear the same shape.
-    The graph classified is the one actually drawn — the capped default star set,
-    not the whole model-liked pool — so the tuning cockpit's readings and
-    ``n_supernodes`` describe what a viewer sees.
+    The stars classified are the ones actually drawn — the capped default star set,
+    not every priced leg of the game — so ``n_supernodes`` describes what a viewer sees;
+    their ties count from ``MIN_EDGE_RHO``, below the floor a line is drawn at. Team,
+    matchup and game lines stay out of the deal, so a night's shapes hold when its lines
+    arrive: the deal reads the player legs alone, and a game with no player leg is not dealt.
     """
     cfg = tuning()
     catalog = shape_catalog()["templates"]
     graphs = {}
-    for game, group in offers.groupby("Game"):
-        universe = game_universe(group, [])
+    players = offers.loc[[not is_line(row) for row in offers.to_dict("records")]]
+    for (league, game), group in players.groupby(["League", "Game"]):
+        universe = game_universe(group, [], {})
         keys = default_stars(universe, teams_of(str(game)))
         node_team = {key: leg_field(universe[key], "team") for key in keys}
-        edges = [(a, b, abs(r)) for a, b, r in game_edges(keys, rho_map(corr, str(game)))]
+        rho = pair_rho.get((league, date, game), {})
+        edges = [(a, b, abs(r)) for a, b, r in game_edges(keys, rho, MIN_EDGE_RHO)]
         clusters, super_team, collapsed = supernodes(keys, node_team, edges)
         topo, readings = topology_class(sorted(clusters), super_team, collapsed, cfg)
-        graphs[str(game)] = (str(group["League"].iloc[0]), topo, readings, len(clusters))
+        # Label first: the deal goes in sorted-key order, the label's as before.
+        graphs[game, league] = (topo, readings, len(clusters))
 
     dealt = assign_templates(
-        date, [(game, league, topo, n) for game, (league, topo, _, n) in graphs.items()], cfg
+        date,
+        [((game, league), league, topo, n) for (game, league), (topo, _, n) in graphs.items()],
+        cfg,
     )
     return {
-        game: GameShape(
-            template=catalog[dealt[game]] if dealt[game] else None,
-            label=catalog[dealt[game]]["label"] if dealt[game] else None,
+        (league, game): GameShape(
+            template=catalog[dealt[game, league]] if dealt[game, league] else None,
+            label=catalog[dealt[game, league]]["label"] if dealt[game, league] else None,
             topology=topo,
             n_supernodes=n,
             readings=readings,
         )
-        for game, (_, topo, readings, n) in graphs.items()
+        for (game, league), (topo, readings, n) in graphs.items()
     }
 
 

@@ -22,7 +22,7 @@ one-to-one. Read-only w.r.t. everything except that output parquet.
 Usage
 -----
     sportstradamus admin backfill-history-eras
-    sportstradamus admin backfill-history-eras --output /tmp/eras.parquet
+    sportstradamus admin backfill-history-eras --out /tmp/eras.parquet
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from tqdm import tqdm
 
 from sportstradamus.helpers.io import (
     HISTORY_PATH,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_history,
 )
 
@@ -107,7 +107,8 @@ def _cell_eras(cell: pd.DataFrame, flip_dates: list[str]) -> pd.DataFrame:
 
 @click.command()
 @click.option(
-    "--output",
+    "--out",
+    "output",
     type=click.Path(path_type=Path),
     default=None,
     help="Override the output parquet path (defaults to data/runtime/history_eras.parquet).",
@@ -127,7 +128,7 @@ def backfill_history_eras(output: Path | None) -> None:
         for _, cell in tqdm(cells, desc="Segmenting history eras", unit="cell")
     ]
     eras = pd.concat(era_frames, ignore_index=True)
-    _atomic_write_parquet(eras, out_path)
+    atomic_write_parquet(eras, out_path)
 
     n_eras = eras.groupby(["League", "Market"])["era_id"].nunique().sum()
     click.echo(

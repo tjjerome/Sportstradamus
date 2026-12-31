@@ -45,8 +45,9 @@ prophecy-voice naming map (stories→prophecies, etc.) lives in
 
 Semantic colors are used **only by intent** in tables/badges/sparklines. Red is reserved for
 negative/bad values — never a brand accent. Gold is the *oracle's* color and marks
-**active/selected/hovered** states: table row hover, active lens, active filter chip, active tab
-underline, active segmented-control segment. Gold also highlights kickers, prophecy headlines,
+**active/selected/hovered** states: table row hover, active lens, active filter chip (a
+multiselect's chosen tags), active tab underline, active segmented-control segment, the checked
+radio dot, and a toggle or checkbox that is on. Gold also highlights kickers, prophecy headlines,
 constellation highlights, and correlation strength. Primary blue `#2E6BE6` is reserved for
 primary buttons and links only — it is no longer used as a generic "active/selected" accent.
 Gold is **never a data mark** — never a bar, heatmap cell, plotted line/point encoding a value,
@@ -82,17 +83,29 @@ Altair / Vega-Lite inherit these automatically.
 
 ## 3. Component guidelines
 
+- **Show, don't label**: graphics and symbols carry information over text whenever possible. A
+  symbol *replaces* its word and never decorates it: an arrow, not "▲ Over"; an icon tab, not an
+  icon beside "History". Words stay only for what no symbol can say (names, markets, numerals);
+  the word a symbol stands for moves into its hover `title`. Label a chart's marks directly rather
+  than keying them in a caption, and cut a caption that restates the chart. Supplement with a
+  graphic where it adds information. §8 still binds: color never stands alone, so pair it with
+  shape or position.
 - **Theming**: always via `config.toml`. Reserve `st.html` / `unsafe_allow_html` CSS for targeted
   *structural* gaps only, scoped through a widget's `key=`-generated `.st-key-…` class — never for
   colors/fonts/backgrounds that a token already covers. Named exceptions, all in `theme.APP_CSS`
   (injected once by `dashboard/app.py`): the display-font CSS (`.celestial-kicker` /
-  `.celestial-headline`, §2), the ambient-image layer (below), the active segment of every
-  `segmented_control`, the Games lenses among them (`stBaseButton-segmented_controlActive`, §4a) —
+  `.celestial-headline`, §2), the ambient-image layer (below), every selected state named in §2
+  (the active `segmented_control` segment, the Games lenses among them, multiselect tags, the
+  checked radio, an on toggle, the active tab underline), reached on Streamlit's react-aria hooks —
   `config.toml`'s `[theme]` has no gold slot, so a widget that must read celestial-gold when active
-  reaches the token the same narrow way the other two do — and two structural rules for the Games
+  reaches the token the same narrow way the other two do; `tests/golden/test_design_tokens.py`
+  fails when a Streamlit bump drops a hook — and two structural rules for the Games
   map (§4a): the map and its astrolabe skip Streamlit's stale-rerun fade
   (`.st-key-cb_constellation` / `.st-key-cb_astrolabe`), since both already paint their pending
   state, and the hidden card-asset carrier takes no space (`.st-key-cb_constellation_cards`).
+  The offer-detail dialog's frame (`[data-testid="stDialog"] [role="dialog"]`) wears the slip
+  tablet's gold hairline and glow, with the nebula wash confined to its header band; its charts
+  and tables sit on the plain surface.
 - **Nebula wash**: a faint radial gradient inside the surface palette (blue-family stops drawn from
   `chartSequentialColors`, gold highlights ≤ 12% opacity) is permitted on **hero/prophecy cards
   only**. The purple/violet gradient ban (§6) stands untouched.
@@ -112,8 +125,16 @@ Altair / Vega-Lite inherit these automatically.
   capped at **0.70 peak** alpha and **≤ 12 instances**; static ambient layers remain ≤ 0.20.
 - **Tables**: `streamlit-aggrid` (already a dependency), themed to these tokens, for the main stat
   grids; native `st.dataframe` + `column_config` / `ProgressColumn` for simpler ones. See §4.
+- **Page chrome** (`components/hero.py`): `page_hero` sets only the page's gold oracle name and
+  its timestamp, since the nav already names the page; `section` is every section heading (gold
+  Cinzel kicker and fading rule, its longer wording in the hover `title`), never a stock
+  `st.subheader`; `empty_mark` (a faint eclipse glyph) replaces an empty-state sentence that asks nothing of
+  the user; `reading` (a faint gold seal, legend glyphs beside it) carries a chart's caption in its
+  hover `title`, where no section sits close enough to hold it.
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
-  (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards.
+  (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of
+  figures is a `hero.stat_strip` (Cinzel labels over Plex Mono values, a delta colored by its
+  verdict).
 - **Charts**: Plotly/Altair themed to `chart*Colors`; explicit axis titles; drop redundant
   legends/colorbars; no pie >4 slices, no 3D.
 - **Icons**: Google Material Symbols via `:material/icon_name:` (see §5).
@@ -137,13 +158,13 @@ Altair / Vega-Lite inherit these automatically.
 
 ## 4a. Signature element — the constellation
 
-Correlation rendered as a star map, and the slip editor's primary control. The game's
-strongest legs are its stars — the rest wait behind the *deeper* lens — each **filled with its
-team's color** (the two sides of the matchup read at a glance) and **sized by its model edge**
-(the strongest legs read biggest). The map is **static per game** — its stars are the top
-`DEFAULT_STARS` model-liked legs by edge, with both teams represented and at most
-`MAX_PER_PLAYER` per player, fixed in place; a slip leg beyond that cut still burns as a star,
-in the place the deeper lens would give it; selecting a leg never re-deals the map — the mains
+Correlation rendered as a star map, and the slip editor's primary control. The legs the fit
+priced (the ones carrying an `EV`) are a game's stars — the rest wait behind the *deeper* lens — each
+**filled with its team's color** (the two sides of the matchup read at a glance) and **sized by
+its `EV`** between the lowest and the highest drawn (the strongest legs read biggest). The map
+is **static per game** — its stars are the top `DEFAULT_STARS` priced legs by `EV`, with both teams
+represented and at most `MAX_PER_PLAYER` per player, fixed in place; a slip leg beyond that
+cut still burns as a star, in the place the deeper lens would give it; selecting a leg never re-deals the map — the mains
 hold and every other star keeps the main it orbits, and only the picked star's own glyph, grown
 to full size, can nudge whoever it touches. A leg in the slip burns at **full color and
 opacity**; a candidate is the same color
@@ -154,18 +175,21 @@ independent channel from selection above, and never gold. A star the platform **
 a slip leg in its game wears an orange **×** (`theme.ORANGE`, the warning intent) on an inert
 overlay that keeps its star's opacity and fades in with its lens; its card names the slip leg it
 conflicts with. Pairwise correlation |ρ| is the edge weight (gold,
-opacity/width ∝ |ρ|, dashed when ρ < 0 — "fights the thesis"); an edge stays hidden until one of
-its stars is in the slip and faintly previews on hover, so the clutter scales with the slip, not
-the game. Captions stay sparse — the slip's stars and the few biggest candidates; every other
-star's read lives in its hover card. Stars keep a minimum screen distance from one another: a
-star that would overlap moves to the nearest clear spot on its own side, so the shape survives
-at the cost of a few pixels.
+a faint hairline when weak and a bold bright line when strong, dashed when ρ < 0 — "fights the
+thesis"); an edge stays hidden until both its stars are in the slip, so the clutter scales with the
+slip, not the game. Hovering a star previews the edges that help it, never the ones that fight. A tie draws a line from `MIN_LINE_RHO` up, the same floor in every game. Captions stay
+sparse — the slip's stars and the few biggest candidates; every other star's read lives in its hover card. Stars keep a minimum screen distance from one another: a
+star that would overlap slides along the drawing to the nearest clear spot on its own side, so
+the shape survives at the cost of a few pixels.
 Layout is **template-guided and team-anchored**: a game is classified by the shape of its own
 correlation graph and dealt one of the bank's sports-object templates, distinct across the whole
 night whatever league it belongs to and drawn only from the general library plus that league's own
-equipment — never another league's — and its stars take that template's vertices — most prominent vertex to
-most-connected leg, each team held to its own side, a player's tightly-tied legs collapsing to one
-vertex and exploding back as a knot. A game too thin to fill a template keeps the older
+equipment — never another league's — and its stars take that template's vertices, seated so the gold
+ties, always straight lines, run along the drawing as far as they can, the strongest first, each
+team held to its own side, a player's tightly-tied legs collapsing to one vertex and exploding back as a knot. Every star sits on the drawing behind it: the vertices and the
+line-work joining them follow its silhouette or its own strokes, and a side with more legs than
+vertices seats the rest along its half of the drawing's lines, each in the emptiest stretch left. A
+game too thin to fill a template keeps the older
 **force-directed** layout: each team's most-connected leg pinned to its side, the correlation edges
 placing the rest. Either way a cross-matchup leg floats toward the centre and an
 unrepresented side leaves its half empty (the both-teams parlay rule, made visual). Legs from
@@ -175,9 +199,14 @@ constellation's own footprint — and tapping one adds it as a satellite. The *d
 in the game's remaining legs as smaller stars inside the constellation, each beside the main star
 it correlates with (or in its team's open space), with its ties drawn; main stars never move for
 the deeper lens, and the wider lens only recedes the whole map a little to make room. Within a
-lens tier, size and opacity both scale with edge (a model-passed leg sits at the floor); every
-lens star stays under the main-star floor, and a slip leg still burns at full opacity above any
-lens star. Both lenses scatter by seeded draw, never a grid and never a ring.
+lens tier, size and opacity both scale with `EV` (a leg the fit did not price sits at the
+floor); every lens star stays under the main-star floor, and a slip leg still burns at full opacity above any
+lens star. Both lenses scatter by seeded draw, never a grid and never a ring. Stars are main
+lines: an alternate rung of a ladder is drawn only under the deeper lens (or while it is in the
+slip), clustered on its main rung, highest `EV` nearest, and sized and lit on its main's own
+scale, so a rung of a main star may read as large as a main star of its `EV`. When a deep game's
+rungs would crowd the frame, the figure grows taller at the same scale rather than overlapping a
+star or cropping one.
 In the editor the map is interactive — click a star to add or remove its leg, and hover a star for a card (its
 read plus a **Full detail** link into the offer dialog, slip preserved) — with the modebar and
 zoom/pan off (it's a map, not a chart). A clicked star lights or dims in the frame it was clicked,
@@ -196,10 +225,18 @@ name or it doesn't earn one; the licence credit under the map names artists, nev
 gold stays the correlation-edge color alone, so no engraved stroke can be misread as a ρ tie — it
 carries no `customdata` and is inert to click and hover, and a game with no template draws none of it. Everything else here *is* data: use the map on the slip
 editor, Game pages, and parlay detail, keep it on `backgroundColor`, never let it crowd a table. It
-is the brand's signature; treat its grammar — star = leg, **fill = team**, **size = edge**,
+is the brand's signature; treat its grammar — star = leg, **fill = team**, **size = EV**,
 **brightness = in the slip**, **border = over/under**, **× = won't pair**, edge = correlation — as FIXED. Team fills come from
 `team_assets.json` via `theme.team_colors(league, code)`; an unmapped code gets the neutral
-gray fallback. Team fills are never gold — gold is the correlation-edge color.
+gray fallback. Team fills are never gold — gold is the correlation-edge color. A game line's
+star keeps the grammar (owner-locked, [dfs-products §4](docs/handoffs/dfs-products.md)): a team
+or matchup line fills with the team it backs; a game total, which backs no team, fills with a
+gradient of both teams' primary colors and sits centre-anchored between the two sides; line
+stars stay outside the per-player and per-team caps, one to a question (a window's winner, its
+spread, its total: the highest-`EV` side is the star and the others wait behind *deeper*), draw no edge until a pair model prices
+them, and draw no border until a model calls their side. A line's star is plotly's four-point
+`star-diamond` where a player's is the five-point `star` (owner, 12-19), so the two kinds read
+apart at a glance.
 
 ## 4b. Table skin — the Obsidian Tablet, and the AG-Grid iframe
 
@@ -284,7 +321,9 @@ top nav (Streamlit natively collapses it into the sidebar drawer on phone-portra
 the slip dock (fixed bottom bar + sheet, gold hairline, surface tokens), Board offer cards
 in place of the AG-Grid, and the constellation touch flow (tap → docked card, second tap /
 card button toggles — selection stays alpha + saturation, §4a grammar unchanged; the touch
-size floor scales stars, never reorders them). Receipts/Lab keep desktop layouts. Desktop
+size floor scales stars, never reorders them). A Board card and the offer-detail header lead
+with the player's headshot disc (`assets.headshot_disc`: the cached face, else initials; a line
+has none). Receipts/Lab keep desktop layouts. Desktop
 rendering is pixel-unchanged; every mobile difference gates on `is_mobile()` or the media
 block.
 

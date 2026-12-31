@@ -2,10 +2,9 @@
 
 Pins the owner's 2026-10-03 decisions: ``Star`` comes from existing offer
 columns only (rank-1 depth, median-line percentile, market breadth; no MLB depth
-term), each side's lead seed is its most prominent strong leg, and the slate
+term), a story's lead is the most prominent player its presets share, and the slate
 pass flags exactly one story per menu. Over leads fill toward half of each
 date's games, rounded up, the games with the brightest Over-led story first.
-The 2026-10-17 shape rule: an Over seeds a lead only in a shootout or a blowout.
 """
 
 from __future__ import annotations
@@ -15,23 +14,20 @@ import json
 import pandas as pd
 import pytest
 
-from sportstradamus.prediction.stories.lead import (
-    _pick_sides,
-    assign_leads,
-    attach_prominence,
-    lead_seeds,
-)
+from sportstradamus.prediction.stories.lead import assign_leads, attach_prominence, story_lead
 
 DAY, NEXT_DAY = "2026-10-03", "2026-10-04"
+# Reflects a story's Builder value into its Moon's and its claims, keeping all positive.
+_MIRROR = 5.0
 
 
 def _offers(*rows):
-    return pd.DataFrame(list(rows), columns=["League", "Market", "Player", "Line", "Position"])
+    frame = pd.DataFrame(list(rows), columns=["League", "Market", "Player", "Line", "Position"])
+    return frame.assign(**{"Market Level": "player"})
 
 
-@pytest.mark.parametrize(
-    ("league", "position", "depth"),
-    [
+def test_depth_counts_rank_one_labels_only():
+    cases = [
         ("NFL", "WR1", 1.0),
         ("NFL", "WR2", 0.0),
         ("NHL", "G1", 1.0),
@@ -39,12 +35,11 @@ def _offers(*rows):
         ("MLB", "B1", 0.0),
         ("MLB", "B3", 0.0),
         ("MLB", "P", 0.0),
-    ],
-)
-def test_depth_counts_rank_one_labels_only(league, position, depth):
-    # A lone player tops his market's line and his league's breadth, so Star - 2 is depth.
-    out = attach_prominence(_offers((league, "PTS", "Solo", 10.5, position)))
-    assert out["Star"].iloc[0] == depth + 2.0
+    ]
+    for league, position, depth in cases:
+        # A lone player tops his market's line and his league's breadth, so Star - 2 is depth.
+        out = attach_prominence(_offers((league, "PTS", "Solo", 10.5, position)))
+        assert out["Star"].iloc[0] == depth + 2.0, (league, position)
 
 
 def test_line_pct_ranks_each_players_median_line_within_its_market():
@@ -65,9 +60,6 @@ def test_line_pct_ranks_each_players_median_line_within_its_market():
     # Everyone posts both markets (breadth 1.0) under a depth-0 label.
     line_pct = out["Star"] - 1.0
     assert line_pct.tolist() == pytest.approx([1 / 3, 1 / 3, 1 / 3, 1.0, 2 / 3, 1.0, 1 / 3, 2 / 3])
-
-
-def test_line_pct_ranks_within_each_league():
     # NHL and WNBA both post "PTS"; pooled, every NHL line would rank under every WNBA one.
     out = attach_prominence(
         _offers(
@@ -124,89 +116,29 @@ def test_line_and_breadth_lift_a_star_buried_in_the_usage_rank():
     assert star.min()["A'ja Wilson"] > star.max()["Rank-One Forward"]
 
 
-def test_combo_legs_score_without_depth():
-    out = attach_prominence(
-        _offers(
-            ("NFL", "receiving yards", "Ja'Marr Chase", 85.5, "WR1"),
-            ("NFL", "receiving yards", "Ja'Marr Chase + Tee Higgins", 140.5, ""),
-            ("NHL", "shots", "Connor McDavid vs. Auston Matthews", 0.5, ""),
-        )
-    )
-    # Both combos top their market and their league's breadth; only depth stays at 0.
-    assert out["Star"].tolist() == pytest.approx([1.0 + 0.5 + 1.0, 2.0, 2.0])
-
-
-def test_empty_offers_gain_the_column():
-    out = attach_prominence(_offers())
-    assert out.empty
-    assert out["Star"].dtype == "float64"
-
-
-def _legs(*legs):
-    """``(player, bet, model_ev, star)`` per strong leg -> lead_seeds' (edge, bet_df, star_of)."""
-    edge = {i: ev for i, (_, _, ev, _) in enumerate(legs)}
-    bet_df = {
-        i: {"Player": player, "Bet": bet, "Model EV": ev}
-        for i, (player, bet, ev, _) in enumerate(legs)
-    }
-    star_of = {i: star for i, (*_, star) in enumerate(legs)}
-    return edge, bet_df, star_of
-
-
-@pytest.mark.parametrize(
-    ("legs", "seeds"),
-    [
-        pytest.param(
-            [("Role", "Over", 1.40, 1.5), ("Star", "Over", 1.10, 2.5)],
-            {"Over": 1},
-            id="star-beats-edge",
-        ),
-        pytest.param(
-            [("Low", "Under", 1.10, 2.0), ("High", "Under", 1.20, 2.0)],
-            {"Under": 1},
-            id="edge-breaks-star-tie",
-        ),
-        pytest.param(
-            [("Zed", "Over", 1.10, 2.0), ("Abe", "Over", 1.10, 2.0)],
-            {"Over": 1},
-            id="name-breaks-full-tie",
-        ),
-        pytest.param(
-            [("Up", "Over", 1.10, 1.0), ("Down", "Under", 1.30, 2.0)],
-            {"Over": 0, "Under": 1},
-            id="one-per-side",
-        ),
-    ],
-)
-def test_lead_seeds_tie_breaks(legs, seeds):
-    assert lead_seeds(*_legs(*legs), "shootout") == seeds
-
-
-def test_lead_seeds_omits_a_side_with_no_strong_leg():
-    edge, bet_df, star_of = _legs(("Up", "Over", 1.20, 1.0), ("Weak", "Under", 1.02, 2.9))
-    del edge[1]  # under the menu's edge floor, so the caller never marks it strong
-    assert lead_seeds(edge, bet_df, star_of, "blowout") == {"Over": 0}
-
-
-@pytest.mark.parametrize(
-    ("shape", "seeds"),
-    [
-        ("shootout", {"Over": 0, "Under": 1}),
-        ("blowout", {"Over": 0, "Under": 1}),
-        ("grind", {"Under": 1}),
-        ("coinflip", {"Under": 1}),
-        ("even", {"Under": 1}),
-    ],
-)
-def test_an_over_seed_needs_a_shootout_or_a_blowout(shape, seeds):
-    edge, bet_df, star_of = _legs(("Up", "Over", 1.40, 3.0), ("Down", "Under", 1.10, 0.0))
-    assert lead_seeds(edge, bet_df, star_of, shape) == seeds
+def test_a_storys_lead_is_its_brightest_player_on_either_side():
+    """Star beats EV and EV breaks a star tie, and a team's line leads nothing."""
+    line = {"Player": "SAS", "Bet": "Under", "EV": 1.2, "Market Level": "team"}
+    cases = [
+        ([("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)], "Star"),
+        ([("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)], "High"),
+        ([("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 1.0)], "Up"),
+        ([], ""),
+    ]
+    for legs, player in cases:
+        bet_df = {
+            i: {"Player": name, "Bet": bet, "EV": ev, "Market Level": "player"}
+            for i, (name, bet, ev, _) in enumerate(legs)
+        } | {len(legs): line}
+        stars = {i: star for i, (*_, star) in enumerate(legs)} | {len(legs): 0.0}
+        assert story_lead(list(bet_df), bet_df, stars)[1] == player, legs
 
 
 def _stories(*stories):
-    """``(platform, game, date, rank, lead_side, moon_ev, star)`` per story -> builder + moon rows.
+    """``(platform, game, date, rank, lead_side, ev, star)`` per story -> builder + moon rows.
 
-    Builder rows sit at breakeven, so only the moon EV can rank stories.
+    ``ev`` is the Builder's fitted value. The Moon's and both claims (``model_ev``)
+    run the other way, so only the Builder's ``ev`` ranks stories as the menu does.
     """
     return pd.DataFrame(
         [
@@ -216,14 +148,15 @@ def _stories(*stories):
                 "Game": game,
                 "story_id": f"{game}#{rank}",
                 "objective": objective,
-                "model_ev": ev,
+                "ev": value,
+                "model_ev": _MIRROR - ev,
                 "Date": date,
                 "lead_side": lead_side,
                 "star": star,
                 "lead": False,
             }
-            for platform, game, date, rank, lead_side, moon_ev, star in stories
-            for objective, ev in (("builder", 1.0), ("moon", moon_ev))
+            for platform, game, date, rank, lead_side, ev, star in stories
+            for objective, value in (("builder", ev), ("moon", _MIRROR - ev))
         ]
     )
 
@@ -244,16 +177,17 @@ def _flagged(stories, column):
     return dict(zip(keys, led[column], strict=True))
 
 
-@pytest.mark.parametrize(("n_games", "n_over"), [(1, 1), (2, 1), (3, 2)])
-def test_two_sided_games_take_over_up_to_half_the_dates_games_rounded_up(n_games, n_over):
+def test_two_sided_games_take_over_up_to_half_the_dates_games_rounded_up():
     # Stars tie, so the earliest tips take the Overs. A lone game leads Over: half
     # rounded down would leave it on Under every time.
-    games = [f"G{i}" for i in range(n_games)]
-    tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
-    stories = _stories(*(s for game in games for s in _two_sided("Underdog", game, DAY)))
-    assert _flagged(assign_leads(stories, tips), "lead_side") == {
-        ("Underdog", game, DAY): "Over" if i < n_over else "Under" for i, game in enumerate(games)
-    }
+    for n_games, n_over in [(1, 1), (2, 1), (3, 2)]:
+        games = [f"G{i}" for i in range(n_games)]
+        tips = {("NFL", DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
+        stories = _stories(*(s for game in games for s in _two_sided("Underdog", game, DAY)))
+        assert _flagged(assign_leads(stories, tips), "lead_side") == {
+            ("Underdog", game, DAY): "Over" if i < n_over else "Under"
+            for i, game in enumerate(games)
+        }
 
 
 def test_each_date_fills_from_its_own_games_by_its_own_tips():
@@ -261,12 +195,12 @@ def test_each_date_fills_from_its_own_games_by_its_own_tips():
     # date has one Over to give, to its own earlier tip. On DAY that is the later
     # key, so an order by key would flip that date's flags.
     tips = {
-        (DAY, "AAA/BBB"): "2026-10-03T20:25:00Z",
-        (DAY, "ZZZ/YYY"): "2026-10-03T17:00:00Z",
-        (NEXT_DAY, "AAA/BBB"): "2026-10-04T17:00:00Z",
-        (NEXT_DAY, "ZZZ/YYY"): "2026-10-04T20:25:00Z",
+        ("NFL", DAY, "AAA/BBB"): "2026-10-03T20:25:00Z",
+        ("NFL", DAY, "ZZZ/YYY"): "2026-10-03T17:00:00Z",
+        ("NFL", NEXT_DAY, "AAA/BBB"): "2026-10-04T17:00:00Z",
+        ("NFL", NEXT_DAY, "ZZZ/YYY"): "2026-10-04T20:25:00Z",
     }
-    stories = _stories(*(s for date, game in tips for s in _two_sided("Underdog", game, date)))
+    stories = _stories(*(s for _, date, game in tips for s in _two_sided("Underdog", game, date)))
     assert _flagged(assign_leads(stories, tips), "lead_side") == {
         ("Underdog", "ZZZ/YYY", DAY): "Over",
         ("Underdog", "AAA/BBB", DAY): "Under",
@@ -276,7 +210,10 @@ def test_each_date_fills_from_its_own_games_by_its_own_tips():
 
 
 def test_the_brightest_over_lead_takes_the_over_first():
-    tips = {(DAY, "AAA/BBB"): "2026-10-03T17:00:00Z", (DAY, "ZZZ/YYY"): "2026-10-03T20:00:00Z"}
+    tips = {
+        ("NFL", DAY, "AAA/BBB"): "2026-10-03T17:00:00Z",
+        ("NFL", DAY, "ZZZ/YYY"): "2026-10-03T20:00:00Z",
+    }
     stories = _stories(
         # AAA/BBB tips first and holds the slate's brightest story, but that story is
         # Under-led. Its Over lead scores 2.0, under the 2.5 of ZZZ/YYY's Over lead on
@@ -297,9 +234,9 @@ def test_untimed_games_go_after_timed_ones_by_key():
     # Three games leave two Overs. "" sorts before every timestamp, so a plain string
     # sort would hand both to the untimed games.
     tips = {
-        (DAY, "MMM/NNN"): "",
-        (DAY, "AAA/BBB"): "",
-        (DAY, "ZZZ/YYY"): "2026-10-03T23:00:00Z",
+        ("NFL", DAY, "MMM/NNN"): "",
+        ("NFL", DAY, "AAA/BBB"): "",
+        ("NFL", DAY, "ZZZ/YYY"): "2026-10-03T23:00:00Z",
     }
     stories = _stories(
         *_two_sided("Underdog", "ZZZ/YYY", DAY),
@@ -314,7 +251,7 @@ def test_untimed_games_go_after_timed_ones_by_key():
 
 
 def test_one_sided_and_unled_games_keep_their_side_and_count_in_the_slate():
-    tips = {(DAY, f"G{i}"): f"2026-10-03T{16 + i}:00:00Z" for i in range(1, 6)}
+    tips = {("NFL", DAY, f"G{i}"): f"2026-10-03T{16 + i}:00:00Z" for i in range(1, 6)}
     stories = _stories(
         ("Underdog", "G1", DAY, 0, "Under", 2.0, 1.0),
         *_two_sided("Underdog", "G2", DAY),
@@ -334,56 +271,31 @@ def test_one_sided_and_unled_games_keep_their_side_and_count_in_the_slate():
     }
 
 
-@pytest.mark.parametrize(
-    ("n_over_only", "two_sided_sides"),
-    [
-        # Half of three games is two, and the Over-only game holds one of them.
-        pytest.param(1, ["Over", "Under"], id="one-over-left"),
-        # Half of six games is three, and the Over-only games already pass it.
-        pytest.param(4, ["Under", "Under"], id="half-already-passed"),
-    ],
-)
-def test_over_only_games_count_toward_the_half(n_over_only, two_sided_sides):
-    over_only = [f"O{i}" for i in range(n_over_only)]
-    games = [*over_only, "T0", "T1"]
-    tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
-    stories = _stories(
-        *(("Underdog", game, DAY, 0, "Over", 2.0, 1.0) for game in over_only),
-        *_two_sided("Underdog", "T0", DAY),
-        *_two_sided("Underdog", "T1", DAY),
-    )
-    sides = _flagged(assign_leads(stories, tips), "lead_side")
-    assert [sides["Underdog", game, DAY] for game in games] == [
-        *["Over"] * n_over_only,
-        *two_sided_sides,
-    ]
-
-
-def test_unled_game_flags_its_best_moon_story():
-    stories = _stories(
-        ("Underdog", "G1", DAY, 0, "", 1.6, 1.0),
-        ("Underdog", "G1", DAY, 1, "", 2.4, 1.0),
-        ("Underdog", "G1", DAY, 2, "", 1.9, 1.0),
-    )
-    flagged = _flagged(assign_leads(stories, {(DAY, "G1"): ""}), "story_id")
-    assert flagged == {("Underdog", "G1", DAY): "G1#1"}
-
-
-def test_led_story_outranks_a_richer_unled_one():
-    stories = _stories(
-        ("Underdog", "G1", DAY, 0, "", 3.0, 1.0),
-        ("Underdog", "G1", DAY, 1, "Under", 1.2, 1.0),
-    )
-    flagged = _flagged(assign_leads(stories, {(DAY, "G1"): ""}), "story_id")
-    assert flagged == {("Underdog", "G1", DAY): "G1#1"}
+def test_over_only_games_count_toward_the_half():
+    # Half of three games is two, and the Over-only game holds one of them; half of six
+    # games is three, and the Over-only games already pass it.
+    for n_over_only, two_sided_sides in [(1, ["Over", "Under"]), (4, ["Under", "Under"])]:
+        over_only = [f"O{i}" for i in range(n_over_only)]
+        games = [*over_only, "T0", "T1"]
+        tips = {("NFL", DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
+        stories = _stories(
+            *(("Underdog", game, DAY, 0, "Over", 2.0, 1.0) for game in over_only),
+            *_two_sided("Underdog", "T0", DAY),
+            *_two_sided("Underdog", "T1", DAY),
+        )
+        sides = _flagged(assign_leads(stories, tips), "lead_side")
+        assert [sides["Underdog", game, DAY] for game in games] == [
+            *["Over"] * n_over_only,
+            *two_sided_sides,
+        ]
 
 
 def test_platforms_show_the_same_side_whenever_both_offer_it():
     # G1 and G3 tip first and take the two Overs three games allow, so G2 leads Under.
     tips = {
-        (DAY, "G1"): "2026-10-03T17:00:00Z",
-        (DAY, "G2"): "2026-10-03T21:00:00Z",
-        (DAY, "G3"): "2026-10-03T20:00:00Z",
+        ("NFL", DAY, "G1"): "2026-10-03T17:00:00Z",
+        ("NFL", DAY, "G2"): "2026-10-03T21:00:00Z",
+        ("NFL", DAY, "G3"): "2026-10-03T20:00:00Z",
     }
     stories = _stories(
         # Only Underdog leads G1, and its richer Under still yields to the game's Over.
@@ -410,7 +322,7 @@ def test_platforms_show_the_same_side_whenever_both_offer_it():
 
 
 def test_one_story_per_menu_on_both_rows_and_a_rerun_changes_nothing():
-    tips = {(DAY, "G1"): "2026-10-03T17:00:00Z", (DAY, "G2"): ""}
+    tips = {("NFL", DAY, "G1"): "2026-10-03T17:00:00Z", ("NFL", DAY, "G2"): ""}
     stories = _stories(
         *_two_sided("Underdog", "G1", DAY),
         *_two_sided("Sleeper", "G1", DAY),
@@ -437,13 +349,23 @@ def test_replay_of_a_production_slate_leads_over_in_14_of_29_games(fixtures_dir)
     read off the same run's ``current_offers.parquet``: every game carried one
     tip, on its Underdog rows.
     """
-    moon = pd.DataFrame(json.loads((fixtures_dir / "story_leads_2026-10-08.json").read_text()))
-    tips = dict(zip(zip(moon["Date"], moon["Game"], strict=True), moon["commence"], strict=True))
-    over = (pd.Series(_pick_sides(moon, tips)) == "Over").groupby(level=0)
+    # The saved rows predate the League key: one league keeps their games apart as that run did.
+    moon = pd.DataFrame(
+        json.loads((fixtures_dir / "story_leads_2026-10-08.json").read_text())
+    ).assign(League="")
+    games = zip(moon["League"], moon["Date"], moon["Game"], strict=True)
+    tips = dict(zip(games, moon["commence"], strict=True))
+    # A story's rows share their side columns, so the moon rows stand in for the
+    # Builder rows the flag reads. Every menu here has a led story, so no flag
+    # reads the value, and the run's claim stands in for the later ``ev``.
+    stories = assign_leads(moon.assign(objective="builder", ev=moon["model_ev"]), tips)
+    led = stories[stories["lead"]]
+    # A game led Over shows as an Over-led headline on a platform. One led Under could too,
+    # on a platform holding Over-led stories alone, but this slate has no such game.
+    over = led["lead_side"].eq("Over").groupby([led["Date"], led["Game"]]).any().groupby(level=0)
     # Over leads of games per date, 14 of 29 in all.
     assert over.agg(["sum", "size"]).to_numpy().tolist() == [[6, 12], [1, 2], [7, 14], [0, 1]]
-    stories = assign_leads(moon.assign(objective="moon"), tips)
-    assert stories[stories["lead"]].groupby(["platform", "lead_side"]).size().to_dict() == {
+    assert led.groupby(["platform", "lead_side"]).size().to_dict() == {
         ("Sleeper", "Over"): 11,
         ("Sleeper", "Under"): 15,
         ("Underdog", "Over"): 11,
@@ -451,9 +373,34 @@ def test_replay_of_a_production_slate_leads_over_in_14_of_29_games(fixtures_dir)
     }
 
 
+def test_two_leagues_sharing_a_game_label_each_get_a_lead():
+    # Stars tie and the date has one Over to give, to the earlier tip: the NFL game's.
+    nfl = _stories(*_two_sided("Underdog", "HOU/PHI", DAY))
+    tips = {
+        ("NFL", DAY, "HOU/PHI"): "2026-10-03T17:00:00Z",
+        ("NBA", DAY, "HOU/PHI"): "2026-10-03T20:00:00Z",
+    }
+    out = assign_leads(pd.concat([nfl, nfl.assign(League="NBA")], ignore_index=True), tips)
+    led = out[out["lead"] & (out["objective"] == "builder")]
+    assert sorted(zip(led["League"], led["lead_side"], strict=True)) == [
+        ("NBA", "Under"),
+        ("NFL", "Over"),
+    ]
+
+
 def test_empty_story_frame_gains_a_bool_lead():
     # build_game_stories hands over an empty frame when no game yields a story.
-    columns = ["platform", "Game", "story_id", "objective", "model_ev", "Date", "lead_side", "star"]
+    columns = [
+        "platform",
+        "League",
+        "Game",
+        "story_id",
+        "objective",
+        "ev",
+        "Date",
+        "lead_side",
+        "star",
+    ]
     out = assign_leads(pd.DataFrame(columns=columns), {})
     assert out.empty
     assert out["lead"].dtype == bool

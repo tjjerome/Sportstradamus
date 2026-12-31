@@ -80,7 +80,7 @@ _LGB_ALLOWED_KEYS: frozenset[str] = frozenset(
 )
 
 
-class _ZeroTruncatedNB:
+class ZeroTruncatedNB:
     """torch ``NegativeBinomial`` whose ``log_prob`` is zero-truncated (ZTNB).
 
     Validated building block for a future marginalized-ZINB (MZINB) head — it is
@@ -110,8 +110,10 @@ class _ZeroTruncatedNB:
         self._nb = NegativeBinomial(total_count=total_count, probs=probs, **kwargs)
 
     def __getattr__(self, name: str) -> Any:
-        # Delegate everything except loss to the wrapped NB. Guard ``_nb`` so a
-        # pre-init / unpickled access raises cleanly instead of recursing.
+        """Delegate everything except the loss to the wrapped NB.
+
+        ``_nb`` is guarded so a pre-init or unpickled access raises instead of recursing.
+        """
         if name == "_nb":
             raise AttributeError(name)
         return getattr(self._nb, name)
@@ -132,7 +134,7 @@ class HurdleZINB:
 
     The public prediction surface (``total_count``, ``probs``, ``gate``)
     matches the LightGBMLSS ZINB column contract so downstream consumers in
-    ``prediction/model_prob.py`` require no changes.
+    ``model/model_prob.py`` require no changes.
 
     Class attribute ``is_hurdle = True`` lets the pipeline and model_prob
     distinguish this object from a plain ``LightGBMLSS`` without ``isinstance``
@@ -145,6 +147,8 @@ class HurdleZINB:
     """
 
     is_hurdle: bool = True
+    # Pickles written before the count cap carry no ceiling and predict uncapped.
+    _count_ceiling: float | None = None
 
     def __init__(self) -> None:
         self.clf = None
@@ -190,8 +194,10 @@ class HurdleZINB:
         from lightgbmlss.model import LightGBMLSS
 
         from sportstradamus.helpers import set_model_start_values
+
+        # training.lss_fit imports this module
         from sportstradamus.training.hyperparams import _BoundedResponseFn
-        from sportstradamus.training.pipeline import seed_everything
+        from sportstradamus.training.lss_fit import seed_everything
 
         self._shape_ceiling = shape_ceiling
 
@@ -201,7 +207,6 @@ class HurdleZINB:
         if seed is not None:
             det_kwargs = seed_everything(seed)
 
-        # --- Stage 1: binary classifier on zero/non-zero label ---
         binary_labels = (y == 0).astype(int)
         clf_params = {k: v for k, v in hp.items() if k in _LGB_ALLOWED_KEYS}
         clf_params = {
@@ -214,10 +219,10 @@ class HurdleZINB:
         dtrain_clf = lgb.Dataset(X, label=binary_labels)
         self.clf = lgb.train(clf_params, dtrain_clf, num_boost_round=rounds)
 
-        # --- Stage 2: NegBin LightGBMLSS on positive subset only ---
         pos_mask = y > 0
         X_pos = X[pos_mask]
         y_pos = y[pos_mask]
+        self._count_ceiling = float(y_pos.max())
 
         nb_dist = NegativeBinomial(stabilization="None", loss_fn="nll")
         if shape_ceiling is not None:
@@ -262,7 +267,7 @@ class HurdleZINB:
         Computes the derived-π gate via the ZINB identity so the returned
         ``gate`` column is the structural-inflation probability π, not the
         raw classifier output q.  Downstream consumers in
-        ``prediction/model_prob.py`` can use ``total_count``, ``probs``,
+        ``model/model_prob.py`` can use ``total_count``, ``probs``,
         and ``gate`` unchanged.
 
         The ZINB identity:
@@ -272,10 +277,15 @@ class HurdleZINB:
         where NB(0) = (1 − p)^r  (PyTorch NegativeBinomial convention,
         mean = r · p / (1 − p)).
 
+        Stage 2 trains on the positive rows only, so on rows far from them its
+        mean can run away (NHL goals read ~480). Where the mean exceeds the
+        largest positive training count c, p drops to c / (r + c) with r kept,
+        before NB(0) and π are derived: the mean becomes c and P(Y = 0) stays q.
+
         Args:
             X: Feature matrix. Must match the training schema.
-            pred_type: Forwarded to the internal NegBin model. Only
-                ``"parameters"`` is meaningful for downstream use.
+            pred_type: Accepted so the call matches ``LightGBMLSS.predict``;
+                parameters are returned whatever it says.
 
         Returns:
             DataFrame with columns ``["total_count", "probs", "gate"]``,
@@ -291,10 +301,11 @@ class HurdleZINB:
         # Stage 2: NegBin parameters on full X (not just positives).
         self.set_model_start_values(X)
         nb_preds = self.nb.predict(X, pred_type="parameters")
-        nb_preds.index = X.index
 
         total_count = nb_preds["total_count"].to_numpy()
         probs = nb_preds["probs"].to_numpy()
+        if self._count_ceiling is not None:
+            probs = np.minimum(probs, self._count_ceiling / (total_count + self._count_ceiling))
 
         # NB(0) in PyTorch convention: (1 − p)^r
         nb0 = (1 - probs) ** total_count

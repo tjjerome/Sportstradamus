@@ -37,5 +37,4 @@ def render_pair_note(score: SlipScore, legs: Sequence[Mapping], platform: str) -
         f"{leg_label(legs[i])} with {leg_label(legs[j])} ×{modifier:g}"
         for i, j, modifier in score.pair_mods
     ]
-    pronoun = "it" if len(repriced) == 1 else "them"
-    st.caption(f"{platform} reprices {'; '.join(repriced)}; the payout includes {pronoun}.")
+    st.caption(f"{platform} reprices {'; '.join(repriced)}")

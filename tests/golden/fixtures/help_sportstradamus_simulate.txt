@@ -1,0 +1,11 @@
+Usage: sportstradamus simulate [OPTIONS] COMMAND [ARGS]...
+
+  Game simulations: one game's report, a day's slate, and the validation.
+
+Options:
+  --help  Show this message and exit.
+
+Commands:
+  game      One game's simulation.
+  slate     One line a game of a day's slate, and the leaders of each...
+  validate  Replay past games, each on tables fitted before it, and score...

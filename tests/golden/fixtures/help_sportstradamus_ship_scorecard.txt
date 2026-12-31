@@ -29,6 +29,6 @@ Options:
   --live-window INTEGER         Score the last N days of settled offers from
                                 history.parquet instead of test_sets CSVs.
                                 Reuses the offline decile-bias path; strategy
-                                label becomes `live_{N}d` unless --strategy is
+                                label becomes live_{N}d unless --strategy is
                                 given.
   --help                        Show this message and exit.

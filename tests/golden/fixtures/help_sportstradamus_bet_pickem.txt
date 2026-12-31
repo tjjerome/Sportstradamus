@@ -1,10 +1,12 @@
 Usage: sportstradamus bet pickem [OPTIONS]
 
-  Build today's Pick'em entries for ``platform`` and emit recommendations YAML.
+  Build the slate's Pick'em entries, ranked by fitted EV and unstaked, as a
+  recommendations YAML.
 
 Options:
-  --date TEXT                    Slate date (YYYY-MM-DD or 'today').
-  --bankroll TEXT                Bankroll in dollars.  [required]
+  --date TEXT                    Date stamped on the YAML and its file name
+                                 (YYYY-MM-DD or 'today'). The entries are the
+                                 last board run's, whatever the date.
   --platform [underdog|sleeper]  DFS platform to build Pick'em entries for.
                                  [default: Underdog]
   --out FILE                     Override output YAML path.

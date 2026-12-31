@@ -2,16 +2,15 @@
 
 Split into submodules by concern:
 
-* :mod:`sportstradamus.helpers.config` — loads every JSON in ``data/`` and
-  ``creds/`` at import time and exposes the resulting dicts as module-level
-  constants. Changing a JSON shape means touching this file.
+* :mod:`sportstradamus.helpers.config` — loads every JSON in ``data/config/``
+  at import time and exposes the resulting dicts as module-level constants.
+  Changing a JSON shape means touching this file.
 * :mod:`sportstradamus.helpers.text` — name normalization and the MLB
   schedule readers (``remove_accents``, ``ABBR_MAP``, ``get_mlb_pitchers``).
 * :mod:`sportstradamus.helpers.distributions` — the distributional math
   that the model/bookmaker fusion runs on: ``get_ev``, ``get_odds``,
   ``fused_loc``, ``set_model_start_values``, ``decode_predictive_mean``,
-  ``apply_temperature``, plus the smaller odds-conversion and ``no_vig_odds``
-  helpers.
+  ``apply_temperature``, plus the smaller ``no_vig_odds`` helper.
 * :mod:`sportstradamus.helpers.scraping` — the ``Scrape`` HTTP client with
   ScrapeOps-managed header rotation.
 * :mod:`sportstradamus.helpers.archive` — the ``Archive`` singleton that
@@ -25,8 +24,6 @@ The package re-exports the shared public names listed in ``__all__``;
 them.
 """
 
-import requests
-
 from sportstradamus.helpers.archive import (
     Archive,
     LazyArchive,
@@ -38,13 +35,14 @@ from sportstradamus.helpers.config import (
     abbreviations,
     banned,
     book_gate,
+    book_leg,
     book_skewnormal_shape,
     book_weights,
     combo_props,
     feature_filter,
+    model_changes,
     name_map,
     nhl_goalies,
-    odds_api,
     sleeper_payouts,
     stat_cv,
     stat_dist,
@@ -61,23 +59,22 @@ from sportstradamus.helpers.distributions import (
     UNDERDOG_BOOST_BASELINE,
     UNDERDOG_EVEN_PICK_MULTIPLIER,
     DecodedParams,
+    anchor_to_reference,
+    apply_book_pull,
     apply_cdf_recal,
     apply_temperature,
     decode_predictive_mean,
     dp_crps,
-    dp_pmf_curve,
-    fit_distro,
     fused_loc,
     gamma_crps,
     get_ev,
     get_odds,
     get_push_prob,
+    leg_kind,
     negbin_crps,
     no_vig_odds,
-    odds_to_prob,
     platform_payout,
     predictive_std,
-    prob_to_odds,
     set_model_start_values,
     shape_from_moments,
     skewnorm_crps,
@@ -85,11 +82,19 @@ from sportstradamus.helpers.distributions import (
 )
 from sportstradamus.helpers.logging import JsonFormatter, get_logger
 from sportstradamus.helpers.market_display import market_display_name
+from sportstradamus.helpers.rng import key_rng
 from sportstradamus.helpers.scraping import Scrape
-from sportstradamus.helpers.text import ABBR_MAP, get_mlb_pitchers, remove_accents
+from sportstradamus.helpers.text import (
+    ABBR_MAP,
+    BOARD_TEAMS,
+    get_mlb_pitchers,
+    remove_accents,
+    team_code,
+)
 
 __all__ = [
     "ABBR_MAP",
+    "BOARD_TEAMS",
     "GATE_PUBLISH_THRESHOLD",
     "MAX_FAVORED_PAYOUT",
     "NONZERO_DENOM_GATE",
@@ -101,11 +106,14 @@ __all__ = [
     "LazyArchive",
     "Scrape",
     "abbreviations",
+    "anchor_to_reference",
+    "apply_book_pull",
     "apply_cdf_recal",
     "apply_temperature",
     "archive_market",
     "banned",
     "book_gate",
+    "book_leg",
     "book_skewnormal_shape",
     "book_weights",
     "cell_market",
@@ -113,9 +121,7 @@ __all__ = [
     "combo_props",
     "decode_predictive_mean",
     "dp_crps",
-    "dp_pmf_curve",
     "feature_filter",
-    "fit_distro",
     "fused_loc",
     "gamma_crps",
     "get_ev",
@@ -123,18 +129,17 @@ __all__ = [
     "get_mlb_pitchers",
     "get_odds",
     "get_push_prob",
+    "key_rng",
+    "leg_kind",
     "market_display_name",
+    "model_changes",
     "name_map",
     "negbin_crps",
     "nhl_goalies",
     "no_vig_odds",
-    "odds_api",
-    "odds_to_prob",
     "platform_payout",
     "predictive_std",
-    "prob_to_odds",
     "remove_accents",
-    "requests",
     "set_model_start_values",
     "shape_from_moments",
     "skewnorm_crps",
@@ -146,5 +151,6 @@ __all__ = [
     "stat_meta",
     "stat_std",
     "stat_zi",
+    "team_code",
     "underdog_payouts",
 ]

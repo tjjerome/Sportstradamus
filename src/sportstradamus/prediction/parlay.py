@@ -8,27 +8,18 @@ from operator import itemgetter
 import numpy as np
 from tqdm import tqdm
 
-from sportstradamus.helpers import (
-    cell_market,
-    no_vig_odds,
-    sleeper_payouts,
-    stat_cv,
-    stat_map,
-    stat_std,
-)
+from sportstradamus.helpers import cell_market, stat_map
 from sportstradamus.leg_schema import build_leg
-from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
-from sportstradamus.prediction.payouts import (
-    PAYOUT_CLIP_HI,
-    PAYOUT_CLIP_LO,
-    SLEEPER_FLEX_MIN_SIZE,
-    sleeper_flex_payout_curve,
+from sportstradamus.prediction import team_legs
+from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
+from sportstradamus.prediction.joint import pair_joint, parlay_payout_prob, psd_or_none
+from sportstradamus.prediction.mixed_entries import (
+    PICK_TABLES,
+    all_hit_probability,
+    posted_quote,
+    quoted_value,
 )
-from sportstradamus.strategies.kelly import (
-    DEFAULT_KELLY_FRACTION,
-    MAX_FRACTION_OF_BANKROLL,
-    kelly_edge,
-)
+from sportstradamus.prediction.payouts import MIN_PRODUCT_BOOST, SLEEPER_FLEX_MIN_SIZE
 
 
 @dataclass(frozen=True)
@@ -41,14 +32,13 @@ class GameArrays:
 
     C: np.ndarray  # leg×leg correlation
     M: np.ndarray  # leg×leg boost modifier
-    EV: np.ndarray  # leg×leg model pairwise EV
-    EVb: np.ndarray  # leg×leg book pairwise EV
-    V: np.ndarray  # model std-dev outer product
-    p_model: np.ndarray
+    EV: np.ndarray  # leg×leg pair value at the lead chance (fitted, else the model's)
+    lift: np.ndarray  # leg×leg chance both hit over the independent product, at the lead chance
+    p_model: np.ndarray  # Win Prob; a line's Fit Prob, as no model scores a line
+    p_fit: np.ndarray  # the EV stamp's Fit Prob; nan on a leg the fit did not price
     p_books: np.ndarray
     p_push: np.ndarray
     boosts: np.ndarray
-    shrinkage: np.ndarray  # per-leg Kelly shrinkage weight, resolve_shrinkage output
     opp_boost: np.ndarray  # opposite-side payout multiplier; nan unless Sleeper
 
 
@@ -60,8 +50,8 @@ class GameScoringContext:
     payout tables for the beam search; the story-menu generator reuses the same
     objects to score story subsets that beam search never enumerates (it only
     keeps both-team parlays). ``leg_indices`` are positions into ``g``'s matrices
-    (the bet-eligible legs); ``bet_df`` maps the same positions to their offer
-    records (``Desc``/``Model``/``Bet``/``Team``/…). Collected per game into the
+    (the game's pool); ``bet_df`` maps the same positions to their offer records
+    (``Player``/``Team``/``Market``/``Bet``/``EV``/…). Collected per game into the
     opt-in ``story_sink``; one context per ``(platform, game)``.
     """
 
@@ -79,84 +69,52 @@ class GameScoringContext:
 
 # --- Beam-search constants --------------------------------------------------
 
-# Beam width: max parlay candidates carried between sizes. Empirically large
-# enough that the survivors at sizes 5/6 don't get pruned by ranking jitter.
+# Leg sets carried from one entry size to the next. A size's admissible sets can sit hundreds
+# deep behind one-team and over-boosted ones (a 250-wide beam priced no six-leg entry on a
+# synthetic pool of boosted legs); at this width a game at the pool cap costs about 1.4 s.
 _BEAM_WIDTH: int = 1000
 
-# Per-step pairwise-EV floor. Below this, the candidate is too noisy to keep.
-_PARLAY_GEO_MEAN_FLOOR: float = 1.05
+# The same for entries holding a game line. Any two picks on both teams satisfy the app beside
+# one, so its good sets sit near the front: on 34 saved Underdog games this width found every
+# best entry the wider one did, in half the time.
+_LINE_BEAM_WIDTH: int = 300
 
-# Boost-product gates: drop entries whose modifier product implies hard-banned
-# pairs (low) or runaway promo stacking (high).
-_MIN_PRODUCT_BOOST: float = 0.7
+# Admissible sets exact-priced per entry size, from the head of the beam. Each costs a copula
+# call of up to 20 ms, so with no value floor left this is what bounds a game's run time.
+_EXACT_PRICED_PER_SIZE: int = 12
 
-# Final EV gates (post-copula evaluation).
-_BOOKS_EV_FLOOR: float = 0.9
-_MODEL_EV_PRECHECK_FLOOR: float = 1.5
-_MODEL_EV_FINAL_FLOOR: float = 2.0
-
-# Minimum Kelly-fraction multiple of the hard bankroll cap (MAX_FRACTION_OF_BANKROLL)
-# required to keep a candidate. NOTE: this constant's meaning shifted with the
-# sleeper-parity §5 shrinkage-aware Kelly-gate rewrite -- it used to mean "how
-# many 5%-bankroll units," now means "how many multiples of the 0.5% hard cap."
-# Value kept unchanged this stage; revisiting the threshold itself is a follow-up.
-_KELLY_UNITS_FLOOR: float = 0.5
+# Entries a game keeps per size: the exact-priced sets worth most at the fitted chances.
+_KEPT_PER_SIZE: int = 3
 
 
-def _expand_candidates(candidates, leg_indices, leg_players, EV, target_size, k):
+def _expand_candidates(candidates, leg_indices, clashes, EV, target_size, k):
     next_candidates = []
     for parlay in candidates:
-        used_players = {leg_players[i] for i in parlay}
-        last_idx = parlay[-1]
+        last_idx = parlay[-1] if parlay[-1] in leg_indices else -1
         for new_leg in leg_indices:
-            if new_leg <= last_idx:
-                continue
-            new_player = leg_players[new_leg]
-            if new_player in used_players:
-                continue
-            if any(new_player in p or p in new_player for p in used_players):
+            if new_leg <= last_idx or not clashes[new_leg].isdisjoint(parlay):
                 continue
             extended = (*parlay, new_leg)
             n_pairs = target_size * (target_size - 1) // 2
             ev_prod = np.prod(EV[np.ix_(extended, extended)][np.triu_indices(target_size, 1)])
-            geo_mean = ev_prod ** (1 / n_pairs)
-            if geo_mean < _PARLAY_GEO_MEAN_FLOOR:
-                continue
-            next_candidates.append((extended, geo_mean))
+            next_candidates.append((extended, ev_prod ** (1 / n_pairs)))
     next_candidates.sort(key=lambda x: x[1], reverse=True)
     return [parlay for parlay, _ in next_candidates[:k]]
 
 
-def _parlay_admissible(bet_id, leg_teams, team, opp, M, boosts, bet_size, max_boost):
-    covers_team = any(team in leg_teams[i] for i in bet_id)
-    covers_opp = any(opp in leg_teams[i] for i in bet_id)
-    if not (covers_team and covers_opp):
+def _parlay_admissible(bet_id, bet_df, team, opp, M, boosts, bet_size, max_boost):
+    legs = [bet_df[i] for i in bet_id]
+    sides = team_legs.player_teams(legs)
+    covers_team = any(team in side for side in sides)
+    covers_opp = any(opp in side for side in sides)
+    if not (covers_team and covers_opp and team_legs.lines_allowed(legs)):
         return None
     boost = np.prod(M[np.ix_(bet_id, bet_id)][np.triu_indices(bet_size, 1)]) * np.prod(
         boosts[np.ix_(bet_id)]
     )
-    if boost <= _MIN_PRODUCT_BOOST or boost > max_boost:
+    if boost <= MIN_PRODUCT_BOOST or boost > max_boost:
         return None
     return boost
-
-
-def _parlay_fun(bet, league, stat_by_label):
-    """Heuristic 'fun' score: line distance in std units, only Over / H2H legs count.
-
-    A market's spread is filed under the league's own key, not the label the leg
-    carries. A cell with no stored spread scores on a unit one.
-    """
-    stds, cvs = stat_std.get(league, {}), stat_cv.get(league, {})
-    fun = 0.0
-    for leg in bet:
-        stat = resolve_leg_stat(leg["Market"], stat_by_label)
-        # stat_std holds None for a cell meditate has not calibrated yet.
-        line_in_stds = leg["Line"] / (stds.get(stat) or 1)
-        if "H2H" in leg["Market"]:
-            fun += 3 - abs(line_in_stds)
-        elif leg["Bet"] == "Over":
-            fun += 2 - 1 / cvs.get(stat, 1) + line_in_stds
-    return fun
 
 
 def leg_market_map(league: str, platform: str) -> dict[str, str]:
@@ -170,137 +128,47 @@ def resolve_leg_stat(market: str, stat_by_label: dict) -> str:
     return stat_by_label.get(stripped, stripped)
 
 
-def _is_sleeper_flex_candidate(info, bet_size):
-    return info["Platform"] == "Sleeper" and bet_size >= SLEEPER_FLEX_MIN_SIZE
+def price_subset(
+    g: GameArrays,
+    p: np.ndarray,
+    bet_id: tuple[int, ...],
+    boost: float,
+    sig: np.ndarray,
+    platform: str,
+    full_payouts: dict,
+    bet_df: dict,
+) -> tuple[float, float | None]:
+    """Gross all-hit payout and expected return of one search or story subset."""
+    size = len(bet_id)
+    arr = np.asarray(bet_id)
+    base = full_payouts[size]
+    flex = size >= SLEEPER_FLEX_MIN_SIZE if platform == "Sleeper" else any(base[1:])
+    push = g.p_push[arr]
+    if not flex and not push.any():
+        payout = base[0] * boost
+        ev = parlay_payout_prob(p[arr], push, sig, size, boost, payout, full_payouts, base[0])
+        return payout, float(ev)
+    legs = [
+        {"boost": g.boosts[i], "opp_boost": g.opp_boost[i], "team": bet_df[i]["Team"]}
+        for i in bet_id
+    ]
+    modifier = float(boost / np.prod(g.boosts[arr]))
+    tiers = entry_tiers(legs, platform, modifier, flex=flex)
+    if not tiers:
+        return 0.0, None
+    value = expected_entry(legs, platform, tiers, modifier, p[arr], push, sig)
+    return tiers[0], value
 
 
-def _sleeper_flex_payout(g, bet_id, bet_size, payout_base, p, SIG):
-    """Price a Sleeper Flex candidate: devig each leg, then K(n,k)/P_devigged.
-
-    boost/M's running-product mechanism does not apply here -- devig already
-    consumes the same per-leg multipliers as pricing input, so folding boost
-    in on top would double-count that information (sleeper-parity §4b-iv).
-    boost=1.0 passed to parlay_payout_prob is an inert signature placeholder.
-    """
-    boosts_leg = g.boosts[np.ix_(bet_id)]
-    devigged_p = np.array(
-        [
-            no_vig_odds(float(over), float(under))[0]
-            for over, under in zip(boosts_leg, g.opp_boost[np.ix_(bet_id)], strict=True)
-        ]
-    )
-    flex_curve = sleeper_flex_payout_curve(devigged_p, sleeper_payouts["flex_k"])
-    payout = flex_curve[bet_size][0]
-    p = parlay_payout_prob(
-        p, np.zeros(bet_size), SIG, bet_size, 1.0, payout, flex_curve, payout_base
-    )
-    return payout, p
-
-
-def _leg_boost_payout(
-    g,
-    bet_id,
-    bet_size,
-    boost,
-    payout,
-    p,
-    SIG,
-    full_payouts,
-    payout_base,
-    full_refund_below_size,
+def _parlay_row(
+    g, bet_id, boost, sig, payout_base, payout, ev, model_ev, bet_df, info, stat_by_label
 ):
-    """Price a Max/Underdog candidate on its legs' own multipliers and the pair-modifier product."""
-    boosts_leg = g.boosts[np.ix_(bet_id)]
-    return parlay_payout_prob(
-        p,
-        g.p_push[np.ix_(bet_id)],
-        SIG,
-        bet_size,
-        boosts_leg,
-        payout,
-        full_payouts,
-        payout_base,
-        full_refund_below_size=full_refund_below_size,
-        # M's pairwise product, passed apart from the per-leg multipliers so a
-        # Flex loss tier can rank them. Division is safe: _parlay_admissible
-        # already gated boost > _MIN_PRODUCT_BOOST (0.7), so no boosts_leg
-        # entry can be zero here without the candidate already rejected.
-        pair_modifier=boost / np.prod(boosts_leg),
-    )
-
-
-def _parlay_kelly_units(g, bet_id, p, payout):
-    """Shrinkage-aware Kelly ranking score for one evaluated candidate.
-
-    win_prob is exact on the no-push analytical fast path (p = payout *
-    P(all hit) there, so division recovers P(all hit) exactly) but only an
-    approximation on the push-aware MC path. units is a ranking/filter score,
-    not a final stake, so the approximation is acceptable here.
-    """
-    parlay_shrinkage = float(np.min(g.shrinkage[np.ix_(bet_id)]))
-    win_prob = p / payout
-    raw_kelly = kelly_edge(win_prob, payout, parlay_shrinkage)
-    if raw_kelly <= 0:
-        return -1.0
-    return raw_kelly * DEFAULT_KELLY_FRACTION / MAX_FRACTION_OF_BANKROLL
-
-
-def _evaluate_parlay(
-    bet_id,
-    bet_size,
-    payout_base,
-    g,
-    full_payouts,
-    max_boost,
-    bet_df,
-    info,
-    team,
-    opp,
-    leg_teams,
-    stat_by_label,
-    full_refund_below_size=None,
-):
-    """Score one parlay candidate; return its row dict, or None if it fails a gate."""
-    C, M, p_model, p_books, boosts = g.C, g.M, g.p_model, g.p_books, g.boosts
-    boost = _parlay_admissible(bet_id, leg_teams, team, opp, M, boosts, bet_size, max_boost)
-    if boost is None:
-        return None
-
-    pb = p_books[np.ix_(bet_id)]
-    prev_pb = np.prod(pb) * boost * payout_base
-    if prev_pb < _BOOKS_EV_FLOOR:
-        return None
-
-    p = p_model[np.ix_(bet_id)]
-    prev_p = np.prod(p) * boost * payout_base
-    if prev_p < _MODEL_EV_PRECHECK_FLOOR:
-        return None
-
-    SIG = psd_or_none(C[np.ix_(bet_id, bet_id)])
-
-    payout = np.clip(payout_base * boost, PAYOUT_CLIP_LO, PAYOUT_CLIP_HI)
-    if _is_sleeper_flex_candidate(info, bet_size):
-        payout, p = _sleeper_flex_payout(g, bet_id, bet_size, payout_base, p, SIG)
-    else:
-        p = _leg_boost_payout(
-            g,
-            bet_id,
-            bet_size,
-            boost,
-            payout,
-            p,
-            SIG,
-            full_payouts,
-            payout_base,
-            full_refund_below_size,
-        )
-    pb = p / prev_p * prev_pb
-
-    units = _parlay_kelly_units(g, bet_id, p, payout)
-    if units < _KELLY_UNITS_FLOOR or p < _MODEL_EV_FINAL_FLOOR or pb < _BOOKS_EV_FLOOR:
-        return None
-
-    bet = itemgetter(*bet_id)(bet_df)
+    """The board row of one kept entry: its fitted value beside the model's claim."""
+    bet_size = len(bet_id)
+    p_model, p_books = g.p_model[np.ix_(bet_id)], g.p_books[np.ix_(bet_id)]
+    p_fit = g.p_fit[np.ix_(bet_id)]
+    prev_p = np.prod(p_model) * boost * payout_base
+    prev_pb = np.prod(p_books) * boost * payout_base
     legs = [
         build_leg(
             {
@@ -309,29 +177,128 @@ def _evaluate_parlay(
                 "Stat": resolve_leg_stat(leg["Market"], stat_by_label),
             }
         )
-        for leg in bet
+        for leg in itemgetter(*bet_id)(bet_df)
     ]
     return info | {
-        "Model EV": p,
-        "Market EV": pb,
+        "EV": ev,
+        "Model EV": model_ev,
+        # The books' price of the entry, approximated: the model's exact value scaled by the
+        # ratio of the independent prices at the books' and at the model's chances.
+        "Market EV": model_ev / prev_p * prev_pb,
         # Display Boost: the payout-inclusive value, so the column matches the
         # EV that drove ranking.
         "Boost": payout,
-        "Rec Bet": units,
+        # An entry gets no stake until the entries' money record supports one
+        # (docs/handoffs/profit-engine.md 5.3).
+        "Rec Bet": 0.0,
         "legs": legs,
         "Bet ID": bet_id,
         "P": prev_p,
         "PB": prev_pb,
-        # One of the three sort keys _append_parlay_rows keeps the top rows by. Stored
-        # in the parlay history; persist._PARLAY_DROP_COLS drops it only from
-        # current_parlays.parquet.
-        "Fun": _parlay_fun(bet, info["League"], stat_by_label),
         "Bet Size": bet_size,
-        "Corr Pairs": tuple(SIG[np.triu_indices(bet_size, 1)]),
-        "Boost Pairs": tuple(M[np.ix_(bet_id, bet_id)][np.triu_indices(bet_size, 1)]),
-        "Indep P": float(np.prod(p_model[np.ix_(bet_id)]) * payout),
-        "Indep PB": float(np.prod(p_books[np.ix_(bet_id)]) * payout),
+        "Corr Pairs": tuple(sig[np.triu_indices(bet_size, 1)]),
+        "Boost Pairs": tuple(g.M[np.ix_(bet_id, bet_id)][np.triu_indices(bet_size, 1)]),
+        "Fit Indep P": float(np.prod(p_fit) * payout),
+        "Indep PB": float(np.prod(p_books) * payout),
     }
+
+
+def mixed_entry_candidates(g: GameArrays, bet_df: dict, info: dict, max_size: int) -> list[dict]:
+    """A game's entries holding one of its lines, up to the app's pick table, ranked by value."""
+    lines = [i for i, leg in bet_df.items() if team_legs.pair_market(leg)]
+    if not lines:
+        return []
+    players = sorted(i for i, leg in bet_df.items() if not team_legs.is_line(leg))
+    if len(players) < 2:
+        return []
+    win = g.p_fit * (1 - g.p_push)
+    chance = np.clip(win, 1e-6, 1 - 1e-6)
+    pair_strength = pair_joint(chance, g.C)
+    # The app's cut takes back what a line gains by rising with a pick (``posted_quote``).
+    pair_strength[lines] = np.minimum(pair_strength[lines], np.outer(chance[lines], chance))
+    pair_strength[:, lines] = pair_strength[lines].T
+    pair_strength = pair_strength * g.M * np.outer(g.boosts, g.boosts)
+    clashes = {
+        i: {
+            j
+            for j in bet_df
+            if i != j and (g.M[i, j] == 0 or team_legs.same_subject(bet_df[i], bet_df[j]))
+        }
+        for i in players
+    }
+    mapped = leg_market_map(info["League"], info["Platform"])
+    candidates = [(i,) for i in lines]
+    output = []
+    largest = min(max_size, max(PICK_TABLES[info["Platform"]]) + 1)
+    for size in range(2, largest + 1):
+        candidates = _expand_candidates(
+            candidates, players, clashes, pair_strength, size, _LINE_BEAM_WIDTH
+        )
+        if size >= 3:
+            output.extend(_mixed_rows(candidates, g, bet_df, info, mapped, win))
+    return output
+
+
+def combo_value(indexes, g, legs, platform, win, sig, joint):
+    """A Combo's ``EV`` and all-hit ``Boost`` at the app's posted prices."""
+    arr = np.asarray(indexes)
+    game_leg = next(i for i, leg in enumerate(legs) if team_legs.is_line(leg))
+    # A line carries no modifier on record, so the product is the player pairs' own.
+    modifier = float(np.prod(g.M[np.ix_(arr, arr)][np.triu_indices(len(arr), 1)]))
+    quote = posted_quote(platform, g.boosts[arr], game_leg, win[arr], sig, modifier)
+    tie = "half" if legs[game_leg]["Game Tie"] == "half" else "push"
+    ev = quoted_value(win[arr], g.p_push[arr], sig, game_leg, quote, joint, tie_result=tie)
+    return {"EV": ev, "Boost": float(quote.all_hit)}
+
+
+def _mixed_rows(candidates, g, bet_df, info, mapped, win):
+    priced = []
+    for indexes in candidates:
+        legs = [bet_df[i] for i in indexes]
+        if not team_legs.lines_allowed(legs):
+            continue
+        sig = psd_or_none(g.C[np.ix_(indexes, indexes)])
+        joint = all_hit_probability(win[np.asarray(indexes)], sig)
+        if joint <= 0:
+            continue
+        value = combo_value(indexes, g, legs, info["Platform"], win, sig, joint)
+        priced.append((value["EV"], joint, value, legs))
+        if len(priced) == _EXACT_PRICED_PER_SIZE:
+            break
+
+    rows = []
+    priced.sort(key=itemgetter(0), reverse=True)
+    for _, joint, value, legs in priced[:_KEPT_PER_SIZE]:
+        rows.append(
+            info
+            | value
+            | {
+                "Entry Type": "Combo",
+                "Joint Prob": joint,
+                "Break-even Payout": 1 / joint,
+                "Bet Size": len(legs),
+                "legs": [
+                    build_leg(
+                        {
+                            **leg,
+                            "Platform": info["Platform"],
+                            "Stat": resolve_leg_stat(leg["Market"], mapped),
+                        }
+                    )
+                    for leg in legs
+                ],
+            }
+        )
+    return rows
+
+
+def _eligible_legs(idx, bet_df):
+    leg_indices = sorted(i for i in idx.index.to_numpy() if not team_legs.pair_market(bet_df[i]))
+    clashes = {
+        i: {j for j in leg_indices if j != i and team_legs.same_subject(bet_df[i], bet_df[j])}
+        for i in leg_indices
+    }
+    return leg_indices, clashes
 
 
 def beam_search_parlays(
@@ -344,41 +311,39 @@ def beam_search_parlays(
     info,
     team,
     opp,
-    *,
-    full_refund_below_size: int | None = None,
 ):
-    """Enumerate top parlay combinations via beam search.
+    """Build a game's entries: a beam ranks leg sets, the fitted chances price the best.
 
-    Extends parlays leg-by-leg up to ``len(payouts) + 1`` legs, keeping
-    only the top ``_BEAM_WIDTH`` candidates at each size by geometric-mean EV.
-    Full correlated-probability evaluation runs on the survivors.
+    Extends leg sets one leg at a time up to ``len(payouts) + 1`` legs, carrying the
+    ``_BEAM_WIDTH`` sets of each size with the highest geometric-mean pair value
+    (``g.EV``), no two legs of one subject (``team_legs.same_subject``). At each size the
+    first ``_EXACT_PRICED_PER_SIZE`` admissible sets of the beam (a player leg of each team,
+    each line beside a player of each of its teams, boost product in range) are priced on
+    the fitted chances through the copula, and the ``_KEPT_PER_SIZE`` worth most become
+    rows. No value floor applies: an entry's rank decides.
 
     Args:
-        idx: DataFrame of candidate legs (filtered from the game DataFrame).
-        g: Per-game leg arrays (correlation/boost matrices, EV grid, per-leg
-            model/book/push probabilities and boosts). See :class:`GameArrays`.
+        idx: DataFrame of candidate legs (filtered from the game DataFrame); every one
+            carries a fitted chance.
+        g: Per-game leg arrays (correlation/boost matrices, pair-value grid, per-leg
+            model/fitted/book/push probabilities and boosts). See :class:`GameArrays`.
         payouts: Search-list payout multipliers (length = max_size - 1),
-            indexed by ``bet_size - 2``. Drives the ranking heuristic and the
-            books-EV pre-check.
+            indexed by ``bet_size - 2``.
         full_payouts: Per-(size, miss-count) payout curve. Drives push-aware
             EV and the displayed ``Boost`` column.
         max_boost: Max allowed product boost for a parlay.
         bet_df: Dict of leg metadata keyed by DataFrame index.
         info: ``{Game, Date, League, Platform}`` metadata dict.
         team: One of the game's two team abbreviations.
-        opp: The other; a parlay must hold a leg of each.
-        full_refund_below_size: Threaded to :func:`payouts.expected_payout_with_pushes`
-            — entries at or below this size refund in full on any push
-            (Sleeper's 2-pick divergence). ``None`` keeps the generic
-            drop-and-reprice rule at every size.
+        opp: The other; a parlay must hold a player leg of each.
 
     Returns:
-        list[dict]: Parlay candidate dicts ready for DataFrame construction.
+        list[dict]: One row per kept entry, highest ``EV`` first. ``EV`` is the value of
+        a unit staked at the fitted chances; ``Model EV`` is the same pricing at the
+        model's own chances, a line's its fitted one.
     """
     max_bet_size = len(payouts) + 1
-    leg_indices = sorted(idx.index.to_numpy())
-    leg_players = {i: bet_df[i]["Player"] for i in leg_indices}
-    leg_teams = {i: bet_df[i]["Team"] for i in leg_indices}
+    leg_indices, clashes = _eligible_legs(idx, bet_df)
     stat_by_label = leg_market_map(info["League"], info["Platform"])
 
     candidates = [(i,) for i in leg_indices]
@@ -387,28 +352,45 @@ def beam_search_parlays(
     for target_size in tqdm(
         range(2, max_bet_size + 1), desc=f"{info['League']}, {team}/{opp} Parlays", leave=False
     ):
-        top_candidates = _expand_candidates(
-            candidates, leg_indices, leg_players, g.EV, target_size, _BEAM_WIDTH
+        candidates = _expand_candidates(
+            candidates, leg_indices, clashes, g.EV, target_size, _BEAM_WIDTH
         )
         payout_base = payouts[target_size - 2]
-        for parlay in top_candidates:
-            row = _evaluate_parlay(
-                parlay,
-                target_size,
-                payout_base,
-                g,
-                full_payouts,
-                max_boost,
-                bet_df,
-                info,
-                team,
-                opp,
-                leg_teams,
-                stat_by_label,
-                full_refund_below_size,
+        if payout_base == 0:
+            # A variant's list is zero-padded at the sizes it does not offer.
+            continue
+        pricing = (info["Platform"], full_payouts, bet_df)
+        priced = []
+        for bet_id in candidates:
+            boost = _parlay_admissible(
+                bet_id, bet_df, team, opp, g.M, g.boosts, target_size, max_boost
             )
-            if row is not None:
-                parlay_rows.append(row)
-        candidates = top_candidates
+            if boost is None:
+                continue
+            sig = psd_or_none(g.C[np.ix_(bet_id, bet_id)])
+            payout, ev = price_subset(g, g.p_fit, bet_id, boost, sig, *pricing)
+            if ev is None:
+                continue
+            priced.append((ev, payout, bet_id, boost, sig))
+            if len(priced) == _EXACT_PRICED_PER_SIZE:
+                break
+        priced.sort(key=itemgetter(0), reverse=True)
+        for ev, payout, bet_id, boost, sig in priced[:_KEPT_PER_SIZE]:
+            _, model_ev = price_subset(g, g.p_model, bet_id, boost, sig, *pricing)
+            parlay_rows.append(
+                _parlay_row(
+                    g,
+                    bet_id,
+                    boost,
+                    sig,
+                    payout_base,
+                    payout,
+                    ev,
+                    model_ev,
+                    bet_df,
+                    info,
+                    stat_by_label,
+                )
+            )
 
-    return parlay_rows
+    return sorted(parlay_rows, key=itemgetter("EV"), reverse=True)

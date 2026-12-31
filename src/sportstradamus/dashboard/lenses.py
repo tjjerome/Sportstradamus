@@ -1,72 +1,68 @@
-"""Board prophecy lenses — one-click preset filter views over the offers frame.
-
-You play against DFS, so both EV columns are scored against the app's payout: ``Model EV``
-is the model's return per $1 and ``Market EV`` the consensus book's return at the same
-payout, each break-even at 1.00. The lenses sort offers by betting stance — your edge,
-high-payout longshots, and whether the book agrees the line is soft (Consensus) or not
-(Contrarian) — before the manual filters apply. Pure: ``apply_lens(df, lens)`` returns a
-filtered frame; the registry order is the control's display order.
-"""
+"""Board views use the chosen entry's payout and preserve each offer's fitted probability."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import pandas as pd
 
-_EV_BREAK_EVEN = 1.0
-# "Sharp edges": model EV over this clears bankroll ROI; the book must not be against it.
-_SHARP_EV = 1.02
-_BOOK_NOT_AGAINST = 0.98
-# A boost at/above this signals a line move, not genuine edge, so sharp edges exclude it
-# and it doubles as the "Longshots" floor (the high-payout lottery).
-_LINE_MOVE_BOOST = 2.5
+from sportstradamus.dashboard.columns import EV_BREAK_EVEN
+from sportstradamus.helpers import archive_market
+from sportstradamus.leg_schema import leg_level
+from sportstradamus.prediction.entry_pricing import contextual_ev
+
+# Every page prices a player leg as one pick of a 3-pick Power entry (owner, 12-24); only the
+# astrolabe reads the slip's own size.
+BOARD_ENTRY_SIZE = 3
 
 
-def _sharp(df: pd.DataFrame) -> pd.DataFrame:
-    return df[
-        (df["Model EV"] > _SHARP_EV)
-        & (df["Market EV"] > _BOOK_NOT_AGAINST)
-        & (df["Boost"] <= _LINE_MOVE_BOOST)
-    ]
+def price_board(offers: pd.DataFrame) -> pd.DataFrame:
+    """Price player legs as picks of a ``BOARD_ENTRY_SIZE`` Power entry; game contracts keep
+    their own quotes.
 
-
-def _longshots(df: pd.DataFrame) -> pd.DataFrame:
-    return df[(df["Boost"] >= _LINE_MOVE_BOOST) & (df["Model EV"] > _EV_BREAK_EVEN)]
-
-
-def _contrarian(df: pd.DataFrame) -> pd.DataFrame:
-    """Model finds +EV vs DFS that the consensus book misses (book scores it under break-even)."""
-    return df[(df["Model EV"] > _EV_BREAK_EVEN) & (df["Market EV"] < _EV_BREAK_EVEN)]
-
-
-def _consensus(df: pd.DataFrame) -> pd.DataFrame:
-    """Model and book agree the DFS line is soft — both score it over break-even."""
-    return df[(df["Model EV"] > _EV_BREAK_EVEN) & (df["Market EV"] > _EV_BREAK_EVEN)]
-
-
-def _tonight(df: pd.DataFrame) -> pd.DataFrame:
-    """The soonest slate date in the frame — avoids wall-clock/timezone parsing
-    entirely and degrades gracefully when the board spans more than one date.
+    ``Kelly`` is restated from the Board's own price, ``strategies.kelly.kelly_edge`` at the
+    payout ``EV / Fit Prob`` implies, so it ranks what ``EV`` ranks: the snapshot's prices
+    ``Model EV`` at the raw boost. An unpriced leg, or one at or under break-even, stakes 0.
     """
-    if "Date" not in df.columns:
-        return df
-    return df[df["Date"] == df["Date"].min()]
+    board = offers.copy()
+    player = board["Market Level"].eq("player")
+    rows = board.loc[player]
+    for target, source in (
+        ("EV", "Fit Prob"),
+        ("Model EV", "Win Prob"),
+        ("Market EV", "Book Prob"),
+    ):
+        # Older boards lack a sportsbook quote at this line. Never imply consensus from the app.
+        board.loc[player, target] = (
+            contextual_ev(rows, BOARD_ENTRY_SIZE, source) if source in rows else float("nan")
+        )
+    payout = board["EV"] / board["Fit Prob"]
+    kelly = (board["EV"] - EV_BREAK_EVEN) / (payout - 1)
+    board["Kelly"] = kelly.where(payout > 1).clip(lower=0).fillna(0.0)
+    return board
 
 
-LENSES: dict[str, Callable[[pd.DataFrame], pd.DataFrame]] = {
-    "All": lambda df: df,
-    "Tonight": _tonight,
-    "Sharp edges": _sharp,
-    "Longshots": _longshots,
-    "Contrarian": _contrarian,
-    "Consensus": _consensus,
-}
-
-
-def apply_lens(df: pd.DataFrame, lens: str) -> pd.DataFrame:
-    """Apply a named lens; an unknown lens or missing EV columns leave the frame unchanged."""
-    fn = LENSES.get(lens)
-    if fn is None or not {"Model EV", "Market EV", "Boost"}.issubset(df.columns):
-        return df
-    return fn(df)
+def unlocked(offers: pd.DataFrame, slips: pd.DataFrame, edit_id: str | None) -> pd.DataFrame:
+    """Match each locked player-stat on its slate across apps, alternate lines and sides."""
+    if slips.empty:
+        return offers
+    used = {
+        (
+            leg["date"],
+            leg["league"],
+            leg["player"],
+            archive_market(leg["league"], leg.get("stat") or leg["market"]),
+        )
+        for slip in slips.itertuples()
+        if slip.slip_id != edit_id
+        for leg in slip.legs
+        if leg_level(leg) == "player"
+    }
+    stats = offers["Stat"].fillna(offers["Market"]) if "Stat" in offers else offers["Market"]
+    keys = zip(
+        offers["Date"].astype(str).str[:10],
+        offers["League"],
+        offers["Player"],
+        map(archive_market, offers["League"], stats.fillna("")),
+        strict=True,
+    )
+    free = pd.Series([key not in used for key in keys], index=offers.index)
+    return offers.loc[offers["Market Level"].ne("player") | free]

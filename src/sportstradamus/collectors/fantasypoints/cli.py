@@ -31,7 +31,7 @@ fp_fetch = build_source_cli(FP_SOURCE)
 def login() -> None:
     """Mint a fresh session cookie from the stored credentials.
 
-    ``run`` does this by itself the moment a call comes back 401, so this
+    run does this by itself the moment a call comes back 401, so this
     exists to prove the stored email and password work — right after you set
     them, rather than a week later when the cookie lapses mid-cron.
     """

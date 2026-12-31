@@ -14,9 +14,26 @@ A single ``(Player, League, Date, Market)`` never spans more than one
 ``Team`` is a prediction-level column, not part of the identity key.
 """
 
+from sportstradamus.game_lines import GAME_FIELDS, GAME_QUOTE_COLS
+
 PREDICTION_KEY = ["Player", "League", "Date", "Market"]
+HISTORY_RETENTION_DAYS = 365
+GAME_HISTORY_COLS = [
+    *(column for column in GAME_FIELDS.values() if column != "Commence"),
+    *GAME_QUOTE_COLS,
+    "Game Model Push Prob",
+    "Game Sim Push Prob",
+    "Game Published At",
+    "Game Result",
+]
+
+# The ``Model Version`` of a leg scored off devigged book odds: a withheld cell, or one with
+# no trained model.
+BOOK_FALLBACK_VERSION = "book_fallback"
 
 PREDICTION_LEVEL_COLS = [
+    # What the line is about: player, team, matchup or game (older rows read as player).
+    "Market Level",
     "Team",
     "Projection",
     "Market Projection",
@@ -56,10 +73,13 @@ OFFER_LEVEL_COLS = [
 
 # Decision-time context: what the scorer saw when it chose the side. Research reads it
 # back from history; reporting reads only the columns whose comment names the reader.
-# Offer-level, never backfilled, NaN on rows written before the column existed.
+# Offer-level, NaN before the column existed. Never backfill missing live forecasts.
 DECISION_COLS = [
-    # One UTC stamp per prophecize run, so a row joins the archive state that run saw.
-    # realized.settled_offers counts a prop at the lines its last scoring still held.
+    *GAME_HISTORY_COLS,
+    # One UTC stamp per prophecize run, so a row joins the archive state that run saw. A
+    # row is the last scoring whose board went out before its game
+    # (prediction.cli.recordable_rows); realized.settled_offers counts a prop at the lines
+    # that scoring still held.
     "Scored At",
     # The sportsbook consensus line, NaN when no sportsbook posts one.
     "Consensus Line",
@@ -99,6 +119,46 @@ DECISION_COLS = [
     "Market Prob Implied",
     # Scored At of the run that first wrote the key; a key older than this column stays NaN.
     "First Scored At",
+    # The EV stamp (blend/ev_stamp.py); live_fit.fit reads Book Prob, Book Class and Sim Prob.
+    #
+    # The sportsbooks' weighted consensus chance of the Bet side at this exact line
+    # (book_consensus); NaN when none prices it. Their plain mean on a row stamped before
+    # Book Mean existed.
+    "Book Prob",
+    # The plain mean of the same quotes, kept to read the consensus against.
+    "Book Mean",
+    # How many sportsbooks price this exact line.
+    "Book Count",
+    # A: a sportsbook prices this line. B: books price only other lines. C: none quotes the player.
+    "Book Class",
+    # When the newest quote behind Book Prob was observed.
+    "Book Observed At",
+    # The simulation's chance of the Bet side at this line; NaN where it did not price the offer.
+    "Sim Prob",
+    # The simulation's mean of the player's stat over the games he plays; NaN where Sim Prob is.
+    "Sim Mean",
+    # The EV fit's chance that the Bet side wins at this offer alone (live_fit.score): the control.
+    "Offer Fit Prob",
+    # The chance that the Bet side wins: its player-market's one curve (blend/fit_curve) read at
+    # the line, else Offer Fit Prob where no curve is drawn; NaN when that side is unposted.
+    "Fit Prob",
+    # The one-sided 95 % lower bound on Fit Prob.
+    "Fit Prob Low",
+    # Fit Prob times the Bet side's payout.
+    "EV",
+    # The served model's share of the fit's distribution (blend/fit_curve); NaN off a player line.
+    "Model Share",
+    # The books' share: each share is its pillar's part of the weight the EV fit earned.
+    "Book Share",
+    # The simulation's share; the three sum to 1.
+    "Sim Share",
+    # The mean of the player-market's one curve (blend/fit_curve); NaN where no curve is drawn.
+    "Fit Mean",
+    # The median of that curve, the board's Projection; NaN where Fit Mean is.
+    "Fit Median",
+    # True on the rows the board called picks: per platform, league, game date and pick kind,
+    # the players with the highest EV, each at their highest-EV offer (live_fit.picks).
+    "Pick",
 ]
 
 HISTORY_COLS = (

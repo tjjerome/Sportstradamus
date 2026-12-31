@@ -2,7 +2,7 @@
 
 Trains a deterministic SkewNormal model on the cached NBA_FGA features with the
 ``ratio_projvol`` forward transform, then drives the raw params through
-``model_prob._decode_skewnormal`` — the same helper the betting path uses.
+``model_prob.decode_served_params`` — the same helper the betting path uses.
 Asserts the decode reads the *persisted* projected-volume denominator (not the
 MeanYr fallback) and that Model EV equals ``raw_sn_mean * denominator``.
 
@@ -19,16 +19,14 @@ import pandas as pd
 import pytest
 
 from sportstradamus import data
-from sportstradamus.prediction.model_prob import _decode_skewnormal
+from sportstradamus.model.model_prob import decode_served_params
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training import baselines
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    _step_build_splits,
-    fit_predict_params,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.lss_fit import fit_predict_params
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
+from sportstradamus.training.splits import step_build_splits
 
 _GATE_N_ROWS = 4000
 _PROJ_MIN = "Player proj MIN mean"
@@ -43,7 +41,7 @@ def test_ratio_projvol_live_decode_uses_persisted_projected_volume():
     if _PROJ_MIN not in M.columns:
         pytest.skip("fixture lacks the projected-volume column")
 
-    splits = _step_build_splits(M, StatsNBA(), "FGA", "ratio_projvol")
+    splits = step_build_splits(M, StatsNBA(), "FGA", "ratio_projvol")
     X_train, X_test = splits["X_train"], splits["X_test"].reset_index(drop=True)
     y_train_labels = splits["y_train_labels"].astype(float)
     global_mean = float(y_train_labels.mean())
@@ -83,17 +81,14 @@ def test_ratio_projvol_live_decode_uses_persisted_projected_volume():
     raw_alpha = prob_params["alpha"].to_numpy().astype(np.float64)
 
     offset_meta = {"method": "projvol_ratio", "denom_col": denom_col, "fallback_col": "MeanYr"}
-    decoded = _decode_skewnormal(
-        prob_params,
-        X_test,
-        hist_gate=0.0,
-        offset_meta=offset_meta,
-        target_normalization="ratio_projvol",
-    )
+    decoded = prob_params.copy()
+    decode_served_params(decoded, "SkewNormal", X_test, 0.0, offset_meta, "ratio_projvol", None)
 
     # Decode must multiply the raw SkewNormal mean by the projected-volume
     # denominator (with the MeanYr fallback), exactly as the train forward divided.
-    denom = baselines._projvol_denominator(X_test, denom_col)
+    # A missing projection is 0 or NaN, and the denominator never drops below 0.5.
+    projected = X_test[denom_col].mask(X_test[denom_col].eq(0))
+    denom = projected.fillna(X_test["MeanYr"]).clip(lower=0.5).to_numpy()
     delta = raw_alpha / np.sqrt(1 + raw_alpha**2)
     raw_sn_mean = raw_loc + raw_scale * delta * np.sqrt(2 / np.pi)
     expected_ev = raw_sn_mean * denom

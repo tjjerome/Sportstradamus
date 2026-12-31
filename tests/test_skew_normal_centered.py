@@ -14,11 +14,10 @@ import torch
 
 from sportstradamus.skew_normal import SkewNormalTorch
 from sportstradamus.skew_normal_centered import (
-    _GAMMA1_MAX,
+    GAMMA1_MAX,
     CenteredSkewNormal,
     CenteredSkewNormalTorch,
-    _centered_to_direct,
-    _gamma1_response,
+    centered_to_direct,
 )
 
 # Max attainable skew-normal Pearson skewness sqrt(2)(4-pi)/(pi-2)^1.5.
@@ -55,7 +54,7 @@ def test_log_prob_matches_direct_at_mapped_params():
     mean = np.array([2.0, 5.0])
     sd = np.array([1.0, 2.5])
     g1 = np.array([0.6, -0.4])
-    loc, scale, alpha = _centered_to_direct(mean, sd, g1, np)
+    loc, scale, alpha = centered_to_direct(mean, sd, g1, np)
     centered = CenteredSkewNormalTorch(mean, sd, g1)
     direct = SkewNormalTorch(loc, scale, alpha)
     x = torch.tensor([[1.0, 4.0], [2.5, 6.0], [0.0, 9.0]])
@@ -66,20 +65,20 @@ def test_numpy_and_torch_mappings_agree():
     mean = np.linspace(-2.0, 8.0, 7)
     sd = np.linspace(0.5, 3.0, 7)
     g1 = np.linspace(-0.99, 0.99, 7)
-    np_out = _centered_to_direct(mean, sd, g1, np)
-    torch_out = _centered_to_direct(*(torch.tensor(v) for v in (mean, sd, g1)), torch)
+    np_out = centered_to_direct(mean, sd, g1, np)
+    torch_out = centered_to_direct(*(torch.tensor(v) for v in (mean, sd, g1)), torch)
     for a, b in zip(np_out, torch_out, strict=True):
         np.testing.assert_allclose(a, b.numpy(), rtol=1e-6)
 
 
 def test_gamma1_response_bounded_inside_attainable_max():
     raw = torch.tensor([-50.0, -3.0, 0.0, 3.0, 50.0])
-    g1 = _gamma1_response(raw)
-    assert torch.all(g1.abs() <= _GAMMA1_MAX)
-    assert _GAMMA1_MAX < _SN_GAMMA1_ATTAINABLE_MAX
+    g1 = CenteredSkewNormal().param_dict["gamma1"](raw)
+    assert torch.all(g1.abs() <= GAMMA1_MAX)
+    assert GAMMA1_MAX < _SN_GAMMA1_ATTAINABLE_MAX
     assert g1[2].item() == 0.0
     # Mapped alpha stays finite even railed against the response bound.
-    _, _, alpha = _centered_to_direct(
+    _, _, alpha = centered_to_direct(
         torch.tensor([0.0]), torch.tensor([1.0]), g1.max().reshape(1), torch
     )
     assert torch.isfinite(alpha).all()
@@ -97,6 +96,7 @@ def test_autograd_through_inversion():
             assert torch.isfinite(p.grad).all()
 
 
+@pytest.mark.slow
 def test_wrapper_contract_and_predict_reemits_direct_params():
     lgb = pytest.importorskip("lightgbm")
     from lightgbmlss.model import LightGBMLSS
@@ -121,7 +121,7 @@ def test_wrapper_contract_and_predict_reemits_direct_params():
     # (mean, log sd, atanh(gamma1/bound)) — the auto start-value fallback seeds
     # all heads at 0.5, which stalls the mean head under stabilization.
     g1_seed = float(np.clip(skew(y), -0.5, 0.5))
-    model.start_values = np.array([y.mean(), math.log(y.std()), math.atanh(g1_seed / _GAMMA1_MAX)])
+    model.start_values = np.array([y.mean(), math.log(y.std()), math.atanh(g1_seed / GAMMA1_MAX)])
     torch.manual_seed(0)
     model.train(
         {"num_leaves": 7, "learning_rate": 0.1, "verbose": -1, "seed": 1},

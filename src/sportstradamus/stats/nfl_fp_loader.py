@@ -30,8 +30,7 @@ from sportstradamus.stats.nfl_pbp_agg import compute_pbp_season_aggregates
 
 # Per-file column-name prefix scheme. Many FP files publish the same short
 # headers (``RTE``, ``YPRR``, ``FP/G``); prefixing on read keeps them
-# disambiguated when years/files are joined. See plan
-# ``before-we-move-on-squishy-squid.md`` §1A "Per-stat-type prefix scheme".
+# disambiguated when years/files are joined.
 _PER_PLAYER_FILE_PREFIXES: dict[str, str] = {
     "passingBasicExport.csv": "pass_basic_",
     "passingAdvancedExport.csv": "pass_adv_",
@@ -112,13 +111,13 @@ _TEAM_NAME_TO_FP_ABBR: dict[str, str] = {
 # Skill positions that participate in the comp space. ``HB``/``FB`` are
 # remapped to ``RB`` in :func:`load_one_year`; the loader filters on the
 # remapped set.
-_COMP_POSITIONS: frozenset[str] = frozenset({"QB", "RB", "WR", "TE"})
+COMP_POSITIONS: frozenset[str] = frozenset({"QB", "RB", "WR", "TE"})
 
 # FP CSVs encode running backs with the granular role labels ``HB`` and
 # ``FB`` while every other surface (gamelog, market config, comp filter)
 # bucket them as ``RB``. :func:`load_one_year` collapses both to ``RB``
 # before the position filter so per-year frames carry the canonical label.
-_RB_ROLE_ALIASES: frozenset[str] = frozenset({"HB", "FB"})
+RB_ROLE_ALIASES: frozenset[str] = frozenset({"HB", "FB"})
 
 # Per-player 3-year rolling mean dampens variance for moderate-stability
 # features; raises Y/Y r above the 0.55 keep threshold (Phase 1G gate).
@@ -204,7 +203,7 @@ def _collect_season_sources(fp_dir: object, year: int) -> pd.DataFrame:
         if team_cov is not None and "Team" in per_year.columns:
             per_year = _broadcast_team_columns(per_year, team_cov)
 
-    pbp = _load_pbp_named_by_player(year)
+    pbp = load_pbp_named_by_player(year)
     if pbp is not None and not per_year.empty:
         per_year = per_year.combine_first(pbp)
 
@@ -219,12 +218,12 @@ def _finalize_comp_profile(per_year: pd.DataFrame) -> pd.DataFrame:
     build_comp_profile) see one taxonomy.
     """
     if "POS" in per_year.columns:
-        per_year.loc[per_year["POS"].isin(_RB_ROLE_ALIASES), "POS"] = "RB"
-        per_year = per_year.loc[per_year["POS"].isin(_COMP_POSITIONS)]
+        per_year.loc[per_year["POS"].isin(RB_ROLE_ALIASES), "POS"] = "RB"
+        per_year = per_year.loc[per_year["POS"].isin(COMP_POSITIONS)]
 
     per_year = per_year.rename(columns={"POS": "position", "G": "player_game_count"})
     per_year = derive_comp_metrics(per_year)
-    return _join_nfl_players(per_year)
+    return join_nfl_players(per_year)
 
 
 def _add_comp_aliases(profile: pd.DataFrame) -> pd.DataFrame:
@@ -423,7 +422,7 @@ def apply_rolling_transforms(
     return out
 
 
-def _join_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
+def join_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
     """Join nfl.import_ids() age/height/bmi onto a player-name-indexed profile."""
     try:
         nfl_players = nfl.import_ids()
@@ -431,7 +430,7 @@ def _join_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
         logger.warning("nfl.import_ids() failed: %s", exc)
         return profile
 
-    nfl_players = nfl_players.loc[nfl_players["position"].isin(_COMP_POSITIONS)]
+    nfl_players = nfl_players.loc[nfl_players["position"].isin(COMP_POSITIONS)]
     nfl_players.index = nfl_players["name"].apply(remove_accents)
     nfl_players["bmi"] = nfl_players["weight"] / nfl_players["height"] / nfl_players["height"]
     nfl_players = nfl_players[["age", "height", "bmi"]].dropna()
@@ -451,7 +450,7 @@ def join_local_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
     if not os.path.exists(path):
         return profile
     nfl_players = pd.read_parquet(path)
-    nfl_players = nfl_players.loc[nfl_players["position"].isin(_COMP_POSITIONS)].copy()
+    nfl_players = nfl_players.loc[nfl_players["position"].isin(COMP_POSITIONS)].copy()
     nfl_players.index = nfl_players.index.to_series().astype(str).apply(remove_accents)
     nfl_players["bmi"] = nfl_players["weight"] / nfl_players["height"] / nfl_players["height"]
     nfl_players = nfl_players[["age", "height", "bmi"]].dropna()
@@ -563,7 +562,7 @@ def _broadcast_team_columns(per_year: pd.DataFrame, team_cov: pd.DataFrame) -> p
     return joined
 
 
-def _load_pbp_named_by_player(year: int) -> pd.DataFrame | None:
+def load_pbp_named_by_player(year: int) -> pd.DataFrame | None:
     """Pull PBP/NGS season aggregates and re-key from gsis_id -> player name."""
     try:
         pbp = compute_pbp_season_aggregates(year)
@@ -579,7 +578,7 @@ def _load_pbp_named_by_player(year: int) -> pd.DataFrame | None:
         logger.warning("import_ids() failed: %s", exc)
         return None
 
-    ids = ids.loc[ids["position"].isin(_COMP_POSITIONS), ["name", "gsis_id"]].copy()
+    ids = ids.loc[ids["position"].isin(COMP_POSITIONS), ["name", "gsis_id"]].copy()
     ids = ids.dropna(subset=["gsis_id"])
     ids["key"] = ids["name"].apply(remove_accents)
     # Multiple historical players can share a normalized name; mirror the

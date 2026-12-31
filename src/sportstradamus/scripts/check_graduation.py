@@ -108,13 +108,15 @@ def _print_summary(states: pd.Series) -> None:
 @click.command()
 @click.option("--league", default=None, help="Filter to one league (e.g. NBA).")
 @click.option(
-    "--model-stats-path",
+    "--model-stats",
+    "model_stats_path",
     type=click.Path(path_type=Path),
     default=None,
     help="Override Gate 1 parquet path (defaults to data/training/model_stats.parquet).",
 )
 @click.option(
-    "--live-metrics-path",
+    "--live-metrics",
+    "live_metrics_path",
     type=click.Path(path_type=Path),
     default=None,
     help="Override Gate 2 parquet path (defaults to data/runtime/live_metrics_per_market.parquet).",

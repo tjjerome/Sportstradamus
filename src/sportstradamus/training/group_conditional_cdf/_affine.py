@@ -1,9 +1,8 @@
 """Affine mean-correction and raw grouped-CDF kernels (affine strategy).
 
-These functions are moved verbatim from the affine calibrator. The only
-change is that the position codes are threaded in as ``codes`` rather than read
-from a frozen module literal, so the engine iterates the set discovered from data
-(and persisted as the ``position_cdf`` keys) instead of a hard-coded tuple.
+The position codes are threaded in as ``codes``, so the engine iterates the set
+discovered from data (and persisted as the ``position_cdf`` keys), never a
+hard-coded tuple.
 """
 
 from __future__ import annotations

@@ -2,9 +2,9 @@
 
 Three related jobs live here:
 
-1. **Odds-space conversion**: ``odds_to_prob`` / ``prob_to_odds`` /
-   ``no_vig_odds`` convert between American odds and raw probabilities and
-   strip the bookmaker's hold ("vig") so both sides sum to 1.
+1. **Odds-space conversion**: ``no_vig_odds`` turns decimal prices into
+   probabilities and strips the bookmaker's hold ("vig") so both sides sum
+   to 1.
 2. **Distribution inversion**: ``get_ev`` solves for the base-distribution
    mean that matches a (line, under-probability) pair under a given
    distribution family. ``get_odds`` runs the forward direction — given a
@@ -14,23 +14,25 @@ Three related jobs live here:
 3. **Model/book fusion**: ``fused_loc`` blends the model's per-observation
    distribution parameters with the bookmaker's implied distribution
    using either a log-opinion pool (NegBin, DPO) or a precision-weighted
-   blend (Gamma, SkewNormal) with weight ``w`` on the model. See CLAUDE.md
-   for the math and the diagnostic block that validates this.
+   blend (Gamma, SkewNormal) with weight ``w`` on the model.
 
 ``set_model_start_values`` prepares LightGBMLSS start values from the
 training matrix's per-player historical moments; kept here because it
 shares the distribution-family dispatch with the inversion code.
 ``apply_temperature`` / ``apply_cdf_recal`` apply a fitted calibration map at
-serve time; the fitters themselves live in ``training.posthoc``.
+serve time, and ``anchor_to_reference`` carries the calibrated price at a reference line
+to the other lines of a ladder; the fitters themselves live in ``training.posthoc``.
+``apply_book_pull`` pulls the served price toward the sportsbook's on quoted rows.
 """
 
+import functools
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq, minimize
+from scipy.optimize import brentq
 from scipy.special import beta as beta_fn
-from scipy.special import expit, gammaln, logit, logsumexp, xlogy
+from scipy.special import expit, gammaln, logit, logsumexp, ndtr, owens_t, xlogy
 from scipy.stats import gamma, nbinom, norm, poisson, skewnorm
 
 # Grid resolution for the continuous CRPS integrands (SkewNormal, gated Gamma).
@@ -41,11 +43,6 @@ _CRPS_GRID_POINTS = 500
 # Minimum support size for the NegBin CRPS sum: even when observed values and the
 # predictive mean are small, we sum at least this many terms to cover the tail.
 _NEGBIN_CRPS_K_FLOOR = 30
-
-# Weight on the lower-bound tail violation in ``fit_distro``'s objective: the
-# clamp cares far more about a left-tail breach (mass below ``lower_bound``)
-# than a right-tail one, so its penalty is scaled up relative to the upper tail.
-LOWER_TAIL_PENALTY = 100
 
 # Above this raw value softplus(x) ≈ x to machine precision; ``_softplus_inv``
 # returns x directly past it to dodge expm1 overflow.
@@ -65,6 +62,10 @@ NONZERO_DENOM_GATE = 0.05
 # Logit-space clip keeping temperature scaling clear of the 0/1 singularities.
 LOGIT_CLIP_EPS = 1e-6
 
+# The served price at a reference line is clipped this far inside (0, 1) before it anchors a
+# ladder: an isotonic 0 or 1 at the reference line must not pin a whole ladder.
+REFERENCE_ANCHOR_CLIP = 0.01
+
 # Double Poisson support-grid + parameter bounds. Mirror the torch constants in
 # ``sportstradamus.double_poisson`` (kept separate so this module's import graph
 # stays torch-free); cross-consistency is pinned by the numpy-vs-torch pmf
@@ -72,11 +73,13 @@ LOGIT_CLIP_EPS = 1e-6
 _DP_KMAX_MIN = 30
 _DP_GRID_SIGMAS = 12.0
 _DP_KMAX_CAP = 1024
-_DP_PHI_FLOOR = 0.02
-_DP_PHI_CEILING = 25.0
+DP_PHI_FLOOR = 0.02
+DP_PHI_CEILING = 25.0
 # Newton (multiplicative fixed-point) inversion of the exact DP mean back to the
-# mu parameter: relative tolerance and iteration cap before the brentq fallback.
+# mu parameter: relative tolerance and iteration cap before the brentq fallback. The
+# absolute tolerance stands in where a mean near zero makes the relative one unreachable.
 _DP_NEWTON_RTOL = 1e-6
+_DP_NEWTON_ATOL = 1e-9
 _DP_NEWTON_MAX_ITER = 8
 # Moment start values seed phi at clip(mean/var, floor, ceiling): a moment
 # estimate outside this band is small-sample noise, not a real dispersion read.
@@ -93,26 +96,15 @@ _SHAPE_FLOOR = 1e-6
 _BLEND_MODEL_SCALE_FLOOR = 0.8
 
 
-def odds_to_prob(odds):
-    """Convert American odds to an implied probability."""
-    if odds > 0:
-        return 100 / (odds + 100)
-    odds = -odds
-    return odds / (odds + 100)
-
-
-def prob_to_odds(p):
-    """Convert a probability to American odds (integer-rounded)."""
-    if p < 0.5:
-        return int(np.round((1 - p) / p * 100))
-    return int(np.round((p / (1 - p)) * -100))
-
-
 # Power de-vig applies only to lopsided quotes; on the body (near even money) it
 # is numerically identical to the proportional method, so gating it there is free.
 _DEVIG_LOPSIDED_FLAG = 0.3
 # Bracket ceiling for the power-exponent root-find; k stays near 1 for real vigs.
 _DEVIG_POWER_MAX = 50.0
+
+# The overround assumed on a line with one side posted: a conservative 6.5 % vig.
+# ``book_consensus.one_sided`` recognises such a quote in the archive by it.
+ONE_SIDED_JUICE = 1.0652
 
 
 def _power_devig_exponent(o: float, u: float) -> float:
@@ -125,10 +117,10 @@ def _power_devig_exponent(o: float, u: float) -> float:
 def no_vig_odds(over, under=None, method="proportional"):
     """Return ``[p_over, p_under]`` with the bookmaker's hold removed.
 
-    Accepts either American odds (``|x| >= 100``) or decimal odds. When
-    ``under`` is omitted, the caller is treated as offering a one-sided
-    line; we fabricate an under from a conservative 6.5% vig assumption
-    so the two-sided math still works.
+    Prices are decimal odds, as every caller holds them: a price of 100 or more
+    is a long shot. When ``under`` is omitted, the caller is treated as offering
+    a one-sided line; we fabricate an under from a conservative 6.5% vig
+    assumption so the two-sided math still works.
 
     ``method="power"`` switches lopsided two-sided quotes (``|p_over - 0.5| >
     _DEVIG_LOPSIDED_FLAG``) to the power (logarithmic) de-vig, which corrects
@@ -136,13 +128,12 @@ def no_vig_odds(over, under=None, method="proportional"):
     every one-sided line stay on the proportional default (identical at even
     money).
     """
-    o = odds_to_prob(over) if np.abs(over) >= 100 else 1 / over
+    o = 1 / over
     if under is None or under <= 0:
-        juice = 1.0652
-        u = juice - o
-        return [o / juice, u / juice]
+        u = ONE_SIDED_JUICE - o
+        return [o / ONE_SIDED_JUICE, u / ONE_SIDED_JUICE]
 
-    u = odds_to_prob(under) if np.abs(under) >= 100 else 1 / under
+    u = 1 / under
     if method == "power" and np.abs(o / (o + u) - 0.5) > _DEVIG_LOPSIDED_FLAG:
         k = _power_devig_exponent(o, u)
         return [o**k, u**k]
@@ -163,6 +154,12 @@ def no_vig_odds(over, under=None, method="proportional"):
 # already archived (``tail_scorecard.side_boosts`` decodes them by era).
 UNDERDOG_BOOST_BASELINE: float = 1.83
 
+# What an even pick pays on each platform, on the scored records' Boost scale (Underdog's raw
+# multiplier times UNDERDOG_BOOST_BASELINE). A player's rungs are ranked against it. Sleeper's
+# is its most common posted payout (history, 2026-07 to 10), kept apart from
+# UNDERDOG_BOOST_BASELINE so moving that cannot retrim Sleeper boards.
+EVEN_PICK_PAYOUT = {"Underdog": UNDERDOG_BOOST_BASELINE, "Sleeper": 1.78}
+
 # Underdog's raw multiplier on a pick it neither discounts nor boosts: an even pick
 # (docs/underdog_api.md §6.8). The app shows the same pick at its decimal price, 1.87 (§7.4).
 UNDERDOG_EVEN_PICK_MULTIPLIER: float = 1.0
@@ -181,6 +178,25 @@ def platform_payout(boost, platform):
     is already the posted decimal payout. Scalars or aligned array-likes.
     """
     return boost * np.where(np.asarray(platform) == "Underdog", UNDERDOG_BOOST_BASELINE, 1.0)
+
+
+def leg_kind(multiplier, platform) -> np.ndarray:
+    """Pick kind of each DFS side from its own multiplier (``history.parquet`` conventions).
+
+    Underdog's raw multiplier sorts a side into ``underdog_even`` (a pick it neither cuts nor
+    raises), ``underdog_raised`` or ``underdog_cut``; another platform's sides read as the
+    platform's name in lower case. Aligned array-likes.
+    """
+    multiplier, platform = np.asarray(multiplier, dtype=float), np.asarray(platform, dtype=str)
+    return np.select(
+        [
+            platform != "Underdog",
+            multiplier == UNDERDOG_EVEN_PICK_MULTIPLIER,
+            multiplier > UNDERDOG_EVEN_PICK_MULTIPLIER,
+        ],
+        [np.char.lower(platform), "underdog_even", "underdog_raised"],
+        "underdog_cut",
+    )
 
 
 # An unboosted symmetric DFS pick pays the same either way, so it prices even.
@@ -316,7 +332,7 @@ def negbin_crps(y, r, p, gate=None) -> np.ndarray:
     return np.sum((cdf - indicator) ** 2, axis=0)
 
 
-def _dp_log_pmf_grid(mu, phi):
+def dp_log_pmf_grid(mu, phi):
     """Normalized DP log-pmf over the support grid; returns ``(grid, log_pmf)``.
 
     Efron's (1986) double Poisson kernel, exactly normalized by logsumexp over
@@ -326,7 +342,7 @@ def _dp_log_pmf_grid(mu, phi):
     common ``(n,)``; output is ``grid (K,)``, ``log_pmf (K, n)``.
     """
     mu = np.clip(np.atleast_1d(np.asarray(mu, dtype=float)), 1e-6, None)
-    phi = np.clip(np.atleast_1d(np.asarray(phi, dtype=float)), _DP_PHI_FLOOR, _DP_PHI_CEILING)
+    phi = np.clip(np.atleast_1d(np.asarray(phi, dtype=float)), DP_PHI_FLOOR, DP_PHI_CEILING)
     mu, phi = np.broadcast_arrays(mu, phi)
     # An empty batch is legal (a slate with no player in a volume model's
     # positions); ``initial`` keeps the reduction defined and never beats a
@@ -351,11 +367,11 @@ def _dp_mean(mu, phi):
 
     Returns shape ``(n,)`` for any scalar/1-D input combination.
     """
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     return np.sum(grid[:, None] * np.exp(log_pmf), axis=0)
 
 
-def _dp_mu_from_mean(mean, phi):
+def dp_mu_from_mean(mean, phi):
     """Invert the exact DP mean back to the ``mu`` parameter; returns ``(n,)``.
 
     Multiplicative fixed-point (Newton on the log scale — d mean/d log mu ≈
@@ -368,7 +384,7 @@ def _dp_mu_from_mean(mean, phi):
 
     def _converged(current):
         err = np.abs(_dp_mean(current, phi) - mean)
-        return (err < np.abs(mean) * _DP_NEWTON_RTOL) | (err < 1e-9)
+        return (err < np.abs(mean) * _DP_NEWTON_RTOL) | (err < _DP_NEWTON_ATOL)
 
     for _ in range(_DP_NEWTON_MAX_ITER):
         ratio = mean / np.clip(_dp_mean(mu, phi), 1e-9, None)
@@ -392,14 +408,14 @@ def _dp_mu_from_mean(mean, phi):
     return mu
 
 
-def _dp_cdf_pmf(x, mu, phi):
+def dp_cdf_pmf(x, mu, phi):
     """Row-aligned DP ``(CDF(x), PMF(x))`` from one shared grid evaluation.
 
     ``x`` is a scalar or an array broadcastable to the ``(n,)`` parameter
     shape. CDF sums the normalized pmf up to ``floor(x)``; PMF is the point
     mass at ``x`` (zero off the integer lattice or below zero).
     """
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     pmf_grid = np.exp(log_pmf)
     cdf_grid = np.clip(np.cumsum(pmf_grid, axis=0), 0.0, 1.0)
     n = pmf_grid.shape[1]
@@ -416,26 +432,14 @@ def _dp_cdf_pmf(x, mu, phi):
     return cdf, pmf
 
 
-def _dp_ppf(q, mu, phi):
+def dp_ppf(q, mu, phi):
     """Row-aligned DP quantile: smallest k with ``CDF(k) >= q``."""
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     cdf_grid = np.clip(np.cumsum(np.exp(log_pmf), axis=0), 0.0, 1.0)
     q_arr = np.broadcast_to(np.asarray(q, dtype=float), (cdf_grid.shape[1],))
     hit = cdf_grid >= q_arr[None, :]
     idx = np.where(hit.any(axis=0), hit.argmax(axis=0), len(grid) - 1)
     return grid[idx]
-
-
-def dp_pmf_curve(xs, ev, phi):
-    """DP pmf on an integer grid for one ``(exact mean, phi)`` pair.
-
-    Chart/diagnostic surface: inverts the mean once, then evaluates the
-    normalized pmf at each ``xs``.
-    """
-    mu = _dp_mu_from_mean(np.array([float(ev)]), np.array([float(phi)]))[0]
-    n = len(xs)
-    _, pmf = _dp_cdf_pmf(np.asarray(xs, dtype=float), np.full(n, mu), np.full(n, float(phi)))
-    return pmf
 
 
 def dp_crps(y, mu, phi) -> np.ndarray:
@@ -445,7 +449,7 @@ def dp_crps(y, mu, phi) -> np.ndarray:
     the raw LightGBMLSS param frame the dispersion calibration re-scores.
     """
     y = np.asarray(y, dtype=float)
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     cdf_grid = np.clip(np.cumsum(np.exp(log_pmf), axis=0), 0.0, 1.0)
     mean = np.sum(grid[:, None] * np.exp(log_pmf), axis=0)
     k_max = int(max(y.max() * 2, np.mean(mean) * 4, _NEGBIN_CRPS_K_FLOOR))
@@ -503,6 +507,20 @@ def skewnorm_crps(y, loc, scale, alpha, gate=None) -> np.ndarray:
     return np.sum((cdf - indicator) ** 2, axis=0) * dx
 
 
+def ev_ceiling(line: float) -> float:
+    """The mean ``get_ev`` stops at for ``line``.
+
+    A mean at the ceiling is a bound on the price, not its mean: a price no mean up to the cap
+    reproduces (a hurdle cell's gate above the books' zero chance, or a family too tight for an
+    extreme price) inverts to exactly this value.
+    """
+    return max(SN_MAX_MEAN_FACTOR * float(line), 1.0)
+
+
+# Pure in its numbers: a run inverts the same price again for every app, market pass and
+# quote resolution that reads it, each a root-find. A board run holds about 14,000 distinct
+# prices; the bound keeps a training run's millions of quotes from growing it without end.
+@functools.lru_cache(maxsize=1 << 15)
 def get_ev(
     line, under, cv=1, dist="SkewNormal", gate=None, skew_alpha=None, sigma=None, phi=None, r=None
 ):
@@ -560,7 +578,7 @@ def get_ev(
         )
 
     lo = 1e-6
-    hi = max(SN_MAX_MEAN_FACTOR * float(line), 1.0)
+    hi = ev_ceiling(line)
     p_lo, p_hi = p_under(lo), p_under(hi)
     if p_lo <= p_hi:  # non-monotone bracket (e.g. a negative line) — no inversion
         return float(line)
@@ -594,8 +612,8 @@ def _dp_odds(line, ev, cv, phi):
     """
     ev_arr = np.atleast_1d(np.asarray(ev, dtype=float))
     phi_arr = 1.0 / (1.0 + cv * ev_arr) if phi is None else np.asarray(phi, dtype=float)
-    mu = _dp_mu_from_mean(ev_arr, phi_arr)
-    cdf, pmf = _dp_cdf_pmf(line, mu, phi_arr)
+    mu = dp_mu_from_mean(ev_arr, phi_arr)
+    cdf, pmf = dp_cdf_pmf(line, mu, phi_arr)
     out = cdf - pmf / 2
     return float(out[0]) if np.ndim(ev) == 0 else out
 
@@ -628,35 +646,15 @@ def _gamma_odds(high, low, ev, cv, alpha, gate, dist):
     return cdf_high - push / 2
 
 
-# Mixture-normal quantile bisection: a ±8-sigma bracket around the component
-# locations contains any practical quantile, and 80 halvings resolve it far
-# past the 4-decimal CDF round-trip the golden test pins.
-_MIXNORM_BRACKET_SIGMAS = 8.0
-_MIXNORM_BISECT_ITERS = 80
-
-
-def _mixnorm_cdf(y, w1, loc1, scale1, loc2, scale2):
+def mixnorm_cdf(y, w1, loc1, scale1, loc2, scale2):
     cdf1 = norm.cdf(y, loc=loc1, scale=scale1)
     cdf2 = norm.cdf(y, loc=loc2, scale=scale2)
     return w1 * cdf1 + (1 - w1) * cdf2
 
 
-def _mixnorm_ppf(q, w1, loc1, scale1, loc2, scale2):
-    """Scalar-q mixture quantile by per-row bisection (no closed-form inverse)."""
-    span = _MIXNORM_BRACKET_SIGMAS * np.maximum(scale1, scale2)
-    lo = np.minimum(loc1, loc2) - span
-    hi = np.maximum(loc1, loc2) + span
-    for _ in range(_MIXNORM_BISECT_ITERS):
-        mid = 0.5 * (lo + hi)
-        below = _mixnorm_cdf(mid, w1, loc1, scale1, loc2, scale2) < q
-        lo = np.where(below, mid, lo)
-        hi = np.where(below, hi, mid)
-    return 0.5 * (lo + hi)
-
-
 def _mixnorm_odds(high, low, w1, loc1, scale1, loc2, scale2):
-    cdf_high = _mixnorm_cdf(high, w1, loc1, scale1, loc2, scale2)
-    cdf_low = _mixnorm_cdf(low, w1, loc1, scale1, loc2, scale2)
+    cdf_high = mixnorm_cdf(high, w1, loc1, scale1, loc2, scale2)
+    cdf_low = mixnorm_cdf(low, w1, loc1, scale1, loc2, scale2)
     push = cdf_high - cdf_low
     return cdf_high - push / 2
 
@@ -701,11 +699,9 @@ def get_odds(
     high = np.floor((line + step) / step) * step
     low = np.ceil((line - step) / step) * step
 
-    # Poisson (discrete count data).
-    # NegBin without model params falls back to Poisson only when cv==1 (old encoding);
-    # when cv!=1 the archive EV was Gaussian-encoded by get_ev, so fall through to the
-    # Gaussian/Gamma branch for a consistent round-trip.
-
+    # A count cell with no fitted r and a CV of exactly 1 (a cell missing from the
+    # calibration) prices as a Poisson, the old encoding; any other CV prices as a NegBin
+    # with r = 1/cv.
     if dist == "Poisson" or (dist in ("NegBin", "ZINB") and r is None and cv == 1):
         return poisson.cdf(line, ev) - poisson.pmf(line, ev) / 2
     if dist in ("NegBin", "ZINB"):
@@ -726,11 +722,81 @@ def get_odds(
     return _gamma_odds(high, low, ev, cv, alpha, gate, dist)
 
 
+def predictive_cdf(
+    x: np.ndarray | float,
+    dist: str,
+    mean: float,
+    cv: float,
+    param: float,
+    skew: float,
+    gate: float,
+) -> np.ndarray:
+    """P(X <= x) of the predictive distribution ``get_odds`` prices a line off.
+
+    Parameterised as ``get_odds`` is, so the two agree at every line: on a count family
+    ``get_odds`` at a half line ``L`` is ``predictive_cdf(L)`` and at a whole one the mean of
+    ``predictive_cdf(L)`` and ``predictive_cdf(L - 1)``, the push counted half; on a continuous
+    family it is the mean of ``predictive_cdf`` at its ``high`` and ``low`` step points. As in
+    ``get_odds`` only ZINB, SkewNormal and ZAGamma take the gate. ``get_odds`` adds the gate to
+    its CDF at every point; here it is an atom at 0, the same at every ``x >= 0`` and so at
+    every line, which keeps the distribution proper at every ``x``.
+
+    Args:
+        x: The points, any shape.
+        dist: ``"NegBin"``, ``"ZINB"``, ``"DPO"``, ``"SkewNormal"``, ``"Gamma"`` or
+            ``"ZAGamma"``.
+        mean: The base distribution's mean, before the gate: ``get_odds``' ``ev``.
+        cv: The cell's CV, which sets the shape where ``param`` is NaN as in ``get_odds``.
+        param: The leg's shape as a record keeps it (``Model Param`` for the served model,
+            ``Book Param`` for the books): NegBin/ZINB ``r``, DPO ``phi``, SkewNormal ``sigma``,
+            Gamma/ZAGamma ``alpha``. NaN reads the ``cv`` default.
+        skew: SkewNormal skewness; NaN reads 0.
+        gate: Zero-inflation probability; NaN or 0 is none.
+
+    Returns:
+        P(X <= x), shaped as ``x``.
+
+    Raises:
+        ValueError: ``dist`` is a family a record keeps too little to rebuild: a Mixture's
+            component parameters never reach it.
+    """
+    # style: allow-complexity  flat per-family dispatch mirroring get_odds; each branch reads
+    # its own cv default, as each of get_odds' family helpers does.
+    x = np.asarray(x, dtype=float)
+    if dist in ("NegBin", "ZINB") and pd.isna(param) and cv == 1:
+        # get_odds' old encoding: no r and a CV of exactly 1 price as a Poisson, ungated.
+        return poisson.cdf(x, mean)
+    if dist in ("NegBin", "ZINB"):
+        r = 1 / cv if pd.isna(param) else param
+        base = nbinom.cdf(x, r, r / (r + mean))
+    elif dist == "DPO":
+        phi = 1.0 / (1.0 + cv * mean) if pd.isna(param) else param
+        mu = dp_mu_from_mean(mean, phi)[0]
+        flat = x.ravel()
+        cdf, _ = dp_cdf_pmf(flat, np.full(flat.size, mu), np.full(flat.size, phi))
+        base = cdf.reshape(x.shape)
+    elif dist == "SkewNormal":
+        sigma = mean * cv if pd.isna(param) else param
+        alpha = 0.0 if pd.isna(skew) else skew
+        z = (x - skewnormal_loc_from_mean(mean, sigma, alpha)) / sigma
+        # Owen's closed form: skewnorm.cdf integrates its far left tail numerically, about a
+        # thousand times slower over the span the fit's distribution bins.
+        base = ndtr(z) - 2 * owens_t(z, alpha)
+    elif dist in ("Gamma", "ZAGamma"):
+        alpha = 1 / cv**2 if pd.isna(param) else param
+        base = gamma.cdf(x, alpha, scale=mean / alpha)
+    else:
+        raise ValueError(f"a record keeps too little to rebuild a {dist}")
+    if dist not in ("ZINB", "SkewNormal", "ZAGamma") or pd.isna(gate):
+        return base
+    return gate * (x >= 0) + (1 - gate) * base
+
+
 def _dp_push_pmf(line_arr, ev_arr, cv, phi):
     """Row-aligned Double Poisson point mass at the line, for ``get_push_prob``."""
     line_1d, ev_1d = (np.atleast_1d(a) for a in np.broadcast_arrays(line_arr, ev_arr))
     phi_1d = 1.0 / (1.0 + cv * ev_1d) if phi is None else np.asarray(phi, dtype=float)
-    _, pmf = _dp_cdf_pmf(line_1d, _dp_mu_from_mean(ev_1d, phi_1d), phi_1d)
+    _, pmf = dp_cdf_pmf(line_1d, dp_mu_from_mean(ev_1d, phi_1d), phi_1d)
     return pmf if np.ndim(line_arr) or np.ndim(ev_arr) else float(pmf[0])
 
 
@@ -904,8 +970,8 @@ def resolve_std(projection_std: float | None, ev: float, cv: float) -> float:
     Prefers the model's ``Projection STD``; book-fallback offers carry none, so it falls
     back to the CV-implied ``ev * cv`` (``cv`` is always present), then
     ``ev * _FALLBACK_CV``. The NaN guard matters: ``NaN or default`` keeps the NaN (NaN is
-    truthy), which would blank the deep-dive curve's x-range and every fair line the
-    line-movement snapshot scales by this spread.
+    truthy), which would blank every fair line the line-movement snapshot scales by this
+    spread.
     """
     if pd.notna(projection_std) and projection_std > 0:
         return float(projection_std)
@@ -926,45 +992,60 @@ def apply_temperature(p_over, temperature):
     return expit(logit(clipped) / temperature)
 
 
+def anchor_to_reference(
+    raw_over: np.ndarray, raw_ref: np.ndarray, served_ref: np.ndarray
+) -> np.ndarray:
+    """Price a line off its reference line: the served price there, moved by the model's own odds.
+
+    Temperature and a probability-stage post-hoc are fit at each row's own line; applied at a
+    far alternate line, a temperature up to 10 flattens what the model knows there. This keeps
+    the served price at the reference line and moves the rest of the ladder by the raw
+    model alone: ``expit(logit raw_over - logit raw_ref + logit clip(served_ref))``.
+
+    Args:
+        raw_over: Over-probability at the row's line after the whole-CDF recal, before
+            temperature.
+        raw_ref: The same at the reference line.
+        served_ref: The served over-probability at the reference line (temperature and
+            post-hoc applied). Clipped here to ``REFERENCE_ANCHOR_CLIP`` from 0 and 1.
+
+    Returns:
+        The anchored over-probability; ``clip(served_ref)`` where ``raw_over == raw_ref``.
+        The raw values are clipped to ``LOGIT_CLIP_EPS`` before the logit.
+    """
+    over, ref = (np.clip(p, LOGIT_CLIP_EPS, 1 - LOGIT_CLIP_EPS) for p in (raw_over, raw_ref))
+    served = np.clip(served_ref, REFERENCE_ANCHOR_CLIP, 1 - REFERENCE_ANCHOR_CLIP)
+    return expit(logit(over) - logit(ref) + logit(served))
+
+
+def apply_book_pull(
+    p_over: np.ndarray | pd.Series, p_book: np.ndarray | pd.Series, pull: float
+) -> np.ndarray:
+    """Pull a served over-probability toward the sportsbook's: ``pull·p_book + (1 - pull)·p_over``.
+
+    ``pull`` is the cell's ``book_pull``, the share of the way to the book's price, in [0, 1].
+    The convex form keeps both ends exact: ``pull`` 0 returns ``p_over`` bit for bit and
+    ``pull`` 1 returns ``p_book``. A row whose ``p_book`` is NaN (no authentic sportsbook
+    quote) keeps ``p_over``.
+    """
+    p_over = np.asarray(p_over, dtype=float)
+    p_book = np.asarray(p_book, dtype=float)
+    return np.where(np.isfinite(p_book), pull * p_book + (1 - pull) * p_over, p_over)
+
+
 def apply_cdf_recal(blob: dict | None, u):
     """Apply a §6.1 Rung C whole-CDF recalibration map to CDF value(s) ``u = F(point)``.
 
     ``blob`` is fit by :func:`sportstradamus.training.posthoc.fit_isotonic_pit` /
     ``select_pit_recal`` on the validation PIT; shared here (not left in
-    ``training.posthoc``) because both prediction (:mod:`sportstradamus.prediction.model_prob`,
-    the dashboard deep-dive) and training (``pipeline``, ``scorecard``) apply the same fitted
+    ``training.posthoc``) because both prediction (:mod:`sportstradamus.model.model_prob`,
+    the dashboard deep-dive) and training (``pipeline``, ``gate_shape``) apply the same fitted
     map. Identity when ``blob`` is ``None`` (no map fitted, or a pre-Rung-C pickle).
     """
     u = np.asarray(u, dtype=float)
     if blob is None:
         return u
     return np.clip(np.interp(u, blob["x"], blob["y"]), 0.0, 1.0)
-
-
-def fit_distro(mean, std, lower_bound, upper_bound, lower_tol=0.1, upper_tol=0.001):
-    """Solve for a scaling factor ``w`` that pulls (mean, std) into the bounds.
-
-    Used for sanity-clamping distribution moments before feeding downstream
-    consumers. The objective penalizes over/under-shooting the specified
-    tail probabilities plus any deviation of ``w`` away from 1.
-    """
-
-    def objective(w, m, s):
-        v = w if w >= 1 else 1 / w
-        if s > 0:
-            return (
-                LOWER_TAIL_PENALTY * max((norm.cdf(lower_bound, w * m, v * s) - lower_tol), 0)
-                + max((norm.sf(upper_bound, w * m, v * s) - upper_tol), 0)
-                + np.power(1 - v, 2)
-            )
-        return (
-            LOWER_TAIL_PENALTY * max((poisson.cdf(lower_bound, w * m) - lower_tol), 0)
-            + max((poisson.sf(upper_bound, w * m) - upper_tol), 0)
-            + np.power(1 - v, 2)
-        )
-
-    res = minimize(objective, [1], args=(mean, std), bounds=[(0.5, 2)], tol=1e-3, method="TNC")
-    return res.x[0]
 
 
 def fused_loc(
@@ -1050,7 +1131,7 @@ def fused_loc(
         mean_blend = np.exp(w * np.log(ev_a) + (1 - w) * np.log(ev_b))
         phi_book = 1.0 / (1.0 + cv * ev_b)
         # No model phi (volume-stats decode) — no model precision to pool.
-        phi_model = phi_book if phi is None else np.clip(phi, _DP_PHI_FLOOR, _DP_PHI_CEILING)
+        phi_model = phi_book if phi is None else np.clip(phi, DP_PHI_FLOOR, DP_PHI_CEILING)
         phi_blend = np.exp(w * np.log(phi_model) + (1 - w) * np.log(phi_book))
         return mean_blend, phi_blend, gate_blend
 
@@ -1124,10 +1205,10 @@ def _softplus_inv(x):
     )
 
 
-# Mirrors skew_normal_centered._GAMMA1_MAX (the tanh response bound on the
+# Mirrors skew_normal_centered.GAMMA1_MAX (the tanh response bound on the
 # centered gamma1 head); duplicated so this module's import graph stays
-# torch-free, cross-pinned by tests/golden/test_centered_sn_seed.py.
-_SN_CENTERED_GAMMA1_BOUND = 0.99
+# torch-free, cross-pinned by tests/golden/test_distributions.py.
+SN_CENTERED_GAMMA1_BOUND = 0.99
 # Exactly-0 gamma1 has an infinite cube-root gradient in the CP→DP inversion
 # (R2 brief risk iii), so the centered seed starts slightly off-zero; positive
 # because X carries no skew-sign information.
@@ -1155,7 +1236,7 @@ def _skewnormal_start_values(mu, std, n, offset_mode, normalized, sn_param):
     if sn_param == "centered":
         # The direct alpha seed is 0, so loc/scale above are exactly the
         # predictive mean/sd — the centered (mean, sd) heads reuse them as is.
-        gamma1_raw = np.arctanh(_SN_CENTERED_GAMMA1_SEED / _SN_CENTERED_GAMMA1_BOUND)
+        gamma1_raw = np.arctanh(_SN_CENTERED_GAMMA1_SEED / SN_CENTERED_GAMMA1_BOUND)
         return np.column_stack([loc, log_scale, np.full(n, gamma1_raw)])
     alpha_skew = np.zeros(n)  # Start symmetric.
     return np.column_stack([loc, log_scale, alpha_skew])
@@ -1238,7 +1319,7 @@ def shape_from_moments(
     if dist in ("NegBin", "ZINB"):
         return "Model R", mean**2 / np.clip(var - mean, _SHAPE_FLOOR, None)
     if dist == "DPO":
-        return "Model Phi", np.clip(mean / var, _DP_PHI_FLOOR, _DP_PHI_CEILING)
+        return "Model Phi", np.clip(mean / var, DP_PHI_FLOOR, DP_PHI_CEILING)
     if dist in ("Gamma", "ZAGamma"):
         return "Model Alpha", mean**2 / var
     if dist == "SkewNormal":

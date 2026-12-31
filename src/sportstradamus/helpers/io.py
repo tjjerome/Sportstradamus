@@ -1,11 +1,11 @@
 """Atomic parquet/JSON IO + schema converters for the data hot path.
 
-All writers stage to a ``<path>.tmp`` and then ``os.replace()`` to the target
-path, so the dashboard never reads a torn file when a pipeline writes
-mid-render.
+All writers stage to a temp file of their own beside the target
+(``<name>.<random hex>.tmp``) and then ``os.replace()`` it onto the target path,
+so the dashboard never reads a torn file when a pipeline writes mid-render, and
+two writers of one target never share a temp file.
 
-Writes target parquet only. The legacy ``.dat`` klepto pickles have been
-removed from the data package; readers no longer fall back to them.
+Writes target parquet only.
 """
 
 from __future__ import annotations
@@ -14,10 +14,15 @@ import hashlib
 import importlib.resources as pkg_resources
 import json
 import math
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from importlib.resources.abc import Traversable
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from sportstradamus import data
 
@@ -34,6 +39,10 @@ PARLAY_HIST_PATH = _RUNTIME_DIR / "parlay_hist.parquet"
 # hot-path writers (prophecize upsert, reflect resolution) rewrite only the
 # days they touch instead of the whole multi-million-row history each slot.
 PARLAY_HIST_DIR = _RUNTIME_DIR / "parlay_hist"
+# A sample of each board's stories with the legs their text was written from, one parquet
+# per game date: the record a later audit of story text reads (prediction/stories/log.py).
+STORY_LOG_DIR = _RUNTIME_DIR / "story_log"
+_STORY_LOG_KEY = ["platform", "League", "Date", "Game", "story_id"]
 CURRENT_OFFERS_PATH = _RUNTIME_DIR / "current_offers.parquet"
 CURRENT_PARLAYS_PATH = _RUNTIME_DIR / "current_parlays.parquet"
 CURRENT_GAME_CORR_PATH = _RUNTIME_DIR / "current_game_corr.parquet"
@@ -41,12 +50,27 @@ CURRENT_GAME_CORR_PATH = _RUNTIME_DIR / "current_game_corr.parquet"
 # dropped), keyed Player|Market|Bet like the corr slice so the dashboard joins
 # without positions.
 CURRENT_PAIR_MODIFIERS_PATH = _RUNTIME_DIR / "current_pair_modifiers.parquet"
-PAIR_MODIFIER_COLS = ["Platform", "League", "Game", "leg_a", "leg_b", "modifier"]
+PAIR_MODIFIER_COLS = ["Platform", "League", "Date", "Game", "leg_a", "leg_b", "modifier"]
 CURRENT_GAME_CONTEXT_PATH = _RUNTIME_DIR / "current_game_context.parquet"
 CURRENT_GAME_STORIES_PATH = _RUNTIME_DIR / "current_game_stories.parquet"
 # Per-offer deep-dive detail prerender (comps-vs-opponent, volume trend, SHAP "other
 # stats"), keyed by (League, Date, Player, Market, Opponent). Written by prophecize.
 CURRENT_OFFER_DETAILS_PATH = _RUNTIME_DIR / "current_offer_details.parquet"
+# Each simulated player-market's distribution (``Values`` and their ``Mass``), keyed by
+# SIM_LEG_KEYS, for the offers of the current snapshot. Written by prophecize; the deep dive
+# draws the fit's distribution from it (``blend.fit_curve``).
+CURRENT_SIM_LEGS_PATH = _RUNTIME_DIR / "current_sim_legs.parquet"
+SIM_LEG_KEYS = ["League", "Date", "Player", "Stat"]
+# Each simulated game of the current snapshot, keyed by SIM_GAME_KEYS (``Game`` as the board
+# names one: its two teams' codes, sorted, with a slash between): its scores, win chance and
+# the distribution of each game line (``simulation.snapshot``). Written by prophecize.
+CURRENT_SIM_GAMES_PATH = _RUNTIME_DIR / "current_sim_games.parquet"
+CURRENT_GAME_FORECASTS_PATH = _RUNTIME_DIR / "current_game_forecasts.parquet"
+SIM_GAME_KEYS = ["League", "Date", "Game"]
+# What a board's player offer carries of its script read (``simulation.scripts.offer_reads``):
+# the game script that most lifts the bet's side ("" where none does), that side's chance
+# inside it, the threshold the script is cut at and, for a win, the team that wins.
+SCRIPT_COLS = ["Script", "Script Prob", "Script Mark", "Script Team"]
 # Per-offer trajectory of the DFS book's main line, and of the fair line its price
 # implies, since the offer went up. Written by prophecize; the dashboard left-joins it
 # onto current_offers on the key columns, so producer and reader share one spelling of
@@ -80,30 +104,78 @@ TAIL_SCORECARD_PATH = _TRAINING_DIR / "tail_scorecard.parquet"
 # Live half of that read: the recommended cohort's (read - hit) per cell over the
 # graduation window, written nightly by reflect.
 LIVE_GAP_PATH = _RUNTIME_DIR / "live_gap_per_cell.parquet"
+# Offline realized-money replay, one row per scope, written by `admin realized-replay --parquet`;
+# a report beside the tail scorecard, never a gate (docs/ship_gate.md).
+REALIZED_REPLAY_PATH = _TRAINING_DIR / "realized_replay.parquet"
 # Precomputed strategy x horizon profit-sim grid (Receipts reads it instead of
 # running the Monte-Carlo backtest at page load). Written nightly by reflect.
+ENTRY_BOARDS_DIR = _RUNTIME_DIR / "entry_boards"
+ENTRY_RESULTS_PATH = _RUNTIME_DIR / "entry_results.parquet"
 PROFIT_SIM_SUMMARY_PATH = _RUNTIME_DIR / "profit_sim_summary.parquet"
 # Realized hit rate / ROI by bet side at the platform payouts (Receipts reads it to
 # answer whether each side makes money). Written nightly by reflect.
 REALIZED_BY_SIDE_PATH = _RUNTIME_DIR / "realized_by_side.parquet"
+# The money table: what each play's legs returned over the trailing window, per league and
+# pick kind (`plays.trailing_record`). Written nightly by reflect.
+PLAY_RECORD_PATH = _RUNTIME_DIR / "play_record.parquet"
+# The EV fit's weights per league, pick kind and class of sportsbook coverage
+# (`live_fit.fit`); prophecize prices every offer's EV with it. Written nightly by reflect.
+LIVE_FIT_PATH = _RUNTIME_DIR / "live_fit.parquet"
+# What each finished game said of the pair table's correlations against the simulation's, the
+# evidence `pair_correlation.mixes` weighs the two on. Written nightly by reflect.
+PAIR_MIX_PATH = _RUNTIME_DIR / "pair_mix.parquet"
+# Each pillar's accuracy on the EV fit's settled window, against the app's price and on the
+# rows every pillar prices, and its calibration bins (``blend.pillar_scores``). Written
+# nightly by reflect; Lab Diagnostics draws them.
+PILLAR_SCORES_PATH = _RUNTIME_DIR / "pillar_scores.parquet"
+PILLAR_CALIBRATION_PATH = _RUNTIME_DIR / "pillar_calibration.parquet"
+# Each league's sportsbook weights (`book_consensus.refit`); the scoring run pools a line's
+# book quotes with them. Written nightly by reflect.
+BOOK_CONSENSUS_PATH = _RUNTIME_DIR / "book_consensus.json"
 # Precomputed reliability (prob bin x alt-line split) grid (Receipts reads it instead
 # of re-binning history at page load). Written nightly by reflect.
 CALIBRATION_SUMMARY_PATH = _RUNTIME_DIR / "calibration_summary.parquet"
-# User-built slips saved from the dashboard ("Lock it in"); graded by nightly.
+# User-built slips saved from the dashboard ("Lock it in"); graded by nightly, which moves each
+# settled slip to the archive below so the sidebar shelf holds only pending ones.
 USER_SLIPS_PATH = _RUNTIME_DIR / "user_slips.parquet"
+# Every settled (or voided) user slip, appended nightly; Receipts reads it.
+USER_SLIPS_SETTLED_PATH = _RUNTIME_DIR / "user_slips_settled.parquet"
 # Dashboard-captured correlation modifiers/rakes awaiting fold-in to the
 # committed configs (helpers.config merges it at load; the CLI folds it).
 MODIFIER_OVERRIDES_PATH = _RUNTIME_DIR / "modifier_overrides.json"
+GAME_APP_REPLAY_DIR = _RUNTIME_DIR / "game_app_replay"
+GAME_APP_REPLAY_SCORECARD_PATH = _RUNTIME_DIR / "game_app_replay_scorecard.parquet"
 # Serve-time feature log: "date=YYYY-MM-DD/{LEAGUE}_{market}.parquet", partitioned by
 # game date. Train/serve parity diagnostics model_prob writes as it scores; the dashboard
 # never reads it.
 FEATURE_LOG_DIR = _RUNTIME_DIR / "feature_log"
+# Forward captures of what each run could know at decision time: per-poll Underdog line
+# states and pill entry counts and per-run MLB, NHL and NBA starters (the T2a news guard and
+# T2b popularity reads), per-run game-window weather forecasts and ESPN injury lists (the
+# model build's features). Written only by prophecize; the dashboard never reads them.
+UNDERDOG_CAPTURE_DIR = _RUNTIME_DIR / "underdog_capture"
+LINEUP_CAPTURE_DIR = _RUNTIME_DIR / "lineups"
+WEATHER_CAPTURE_DIR = _RUNTIME_DIR / "weather"
+INJURY_CAPTURE_DIR = _RUNTIME_DIR / "injuries"
+# Each upcoming game's simulated games, "{LEAGUE}/{YYYY-MM-DD}/{AWAY}@{HOME}.npz", kept until
+# the game's date passes (simulation/store.py). The dashboard never reads them.
+SIM_DRAWS_DIR = _RUNTIME_DIR / "sim_draws"
+# The simulation's record of itself (docs/simulation.md): each step that failed (the last 90
+# days), the settings each weekly refit chose, the finished games replayed on the table then
+# serving, and every night's health checks, for Lab Diagnostics to draw.
+SIM_FAILURES_PATH = _RUNTIME_DIR / "sim_failures.parquet"
+SIM_SCORES_PATH = _RUNTIME_DIR / "sim_scores.parquet"
+SIM_FITS_PATH = _RUNTIME_DIR / "sim_fits.parquet"
+SIM_REPLAY_DIR = _RUNTIME_DIR / "sim_replay"
+SIM_HEALTH_PATH = _RUNTIME_DIR / "sim_health.parquet"
 
 # Root for trained model pickles. model_pickle_path builds the per-cell path
 # from this root; prune_model_pickle deletes a withheld cell's.
 MODELS_DIR = pkg_resources.files(data) / "models"
+# Root of each league's stored data: gamelogs, game starts, weather history.
+LEAGUES_DIR = pkg_resources.files(data) / "leagues"
 
-# Serve-time volume denominators Stats.load_volume_model_params reads for every other cell
+# Serve-time volume denominators stats.volume.load_volume_model_params reads for every other cell
 # of the league; a withheld one keeps its pickle (its own offers still serve the book consensus).
 VOLUME_STATS: dict[str, tuple[str, ...]] = {
     "NBA": ("MIN",),
@@ -170,7 +242,8 @@ def resolve_model_version(filepath: str, filedict: dict) -> str:
     key = (filepath, Path(filepath).stat().st_mtime)
     cached = _MODEL_VERSION_CACHE.get(key)
     if cached is None:
-        cached = "legacy." + hashlib.sha1(Path(filepath).read_bytes()).hexdigest()[:10]
+        digest = hashlib.sha1(Path(filepath).read_bytes(), usedforsecurity=False)
+        cached = "legacy." + digest.hexdigest()[:10]
         _MODEL_VERSION_CACHE[key] = cached
     return cached
 
@@ -180,7 +253,7 @@ def prune_model_pickle(league: str, market: str) -> bool:
 
     Used by ``meditate`` on a cell marked ``shipped="withheld"`` in
     ``stat_meta.json``. Serving already prices such a cell at the book consensus
-    (``prediction.scoring.match_offers``), so this only keeps a stale model off disk.
+    (``model.serve.match_offers``), so this only keeps a stale model off disk.
     A volume denominator (``VOLUME_STATS``) is never deleted: the league's other
     cells project their volume from it.
 
@@ -200,35 +273,72 @@ def prune_model_pickle(league: str, market: str) -> bool:
     return existed
 
 
-def _atomic_tmp(path) -> tuple[Path, Path]:
-    """Resolve ``(target, target.tmp)`` for an atomic write, creating the parent.
+@contextmanager
+def atomic_tmp(path) -> Iterator[Path]:
+    """Yield a fresh temp path beside ``path``; it replaces ``path`` when the block succeeds.
 
-    Snapshot dirs (``runtime/``, ``training/``) are gitignored and so absent on a
-    fresh checkout or install; the write-temp-then-rename fails on a missing
-    parent. Mirrors the mkdir the model-pickle writer does in training/pipeline.py.
+    Each call names its own temp file, so writers racing on one target (parallel re-quotes
+    rewriting a league's ``game_starts.parquet``) never share one: every rename lands a whole
+    file and the last wins. If the block raises, the temp file is removed and the error
+    propagates. The temp file stays in the target's directory so the rename is atomic, and
+    that directory is created first: snapshot dirs (``runtime/``, ``training/``) are
+    gitignored and so absent on a fresh checkout or install. Mirrors the mkdir the
+    model-pickle writer does in training/artifacts.py.
     """
     path = Path(str(path))
     path.parent.mkdir(parents=True, exist_ok=True)
-    return path, path.with_suffix(path.suffix + ".tmp")
+    # Not tempfile.mkstemp: its 0600 mode would survive the rename and hide the target
+    # from any other user, where a plain write follows the umask.
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        yield tmp
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
-def _atomic_write_parquet(df: pd.DataFrame, path, compression: str | None = None) -> None:
-    path, tmp = _atomic_tmp(path)
-    df.to_parquet(tmp, engine="pyarrow", index=False, compression=compression)
-    tmp.replace(path)
+def atomic_write_parquet(df: pd.DataFrame, path, compression: str | None = None) -> None:
+    with atomic_tmp(path) as tmp:
+        df.to_parquet(tmp, engine="pyarrow", index=False, compression=compression)
 
 
-def _atomic_write_json(obj, path) -> None:
-    path, tmp = _atomic_tmp(path)
-    with tmp.open("w") as f:
+def write_capture_parquet(
+    frame: pd.DataFrame, table_dir: Traversable, polled_at: pd.Timestamp
+) -> None:
+    """Write one forward-capture table to ``table_dir/date=YYYY-MM-DD/HHMMSS.parquet``.
+
+    ``polled_at`` is the run's ``Scored At``, naive UTC: every row carries it and the file is
+    named by its date and clock, so a leg's ``Scored At`` finds the captures of its own run.
+    """
+    day, clock = polled_at.strftime("%Y-%m-%d"), polled_at.strftime("%H%M%S")
+    atomic_write_parquet(frame, table_dir / f"date={day}" / f"{clock}.parquet")
+
+
+def newest_capture(table_dir: Path, at: pd.Timestamp) -> Path | None:
+    """The newest capture ``write_capture_parquet`` left in ``table_dir`` no later than ``at``.
+
+    Returns:
+        Its path; None where no capture is that old.
+    """
+    day, clock = f"date={at:%Y-%m-%d}", f"{at:%H%M%S}.parquet"
+    days = sorted(path.name for path in table_dir.glob("date=*"))
+    for held in reversed([name for name in days if name <= day]):
+        # Only ``.parquet``: a write killed mid-way leaves its ``.tmp`` (``atomic_tmp``) here.
+        polls = sorted(path.name for path in (table_dir / held).glob("*.parquet"))
+        polls = [name for name in polls if held < day or name <= clock]
+        if polls:
+            return table_dir / held / polls[-1]
+    return None
+
+
+def atomic_write_json(obj, path) -> None:
+    with atomic_tmp(path) as tmp, tmp.open("w") as f:
         json.dump(obj, f, indent=2, default=str)
-    tmp.replace(path)
 
 
-def _atomic_write_csv(df: pd.DataFrame, path) -> None:
-    path, tmp = _atomic_tmp(path)
-    df.to_csv(tmp, index=False)
-    tmp.replace(path)
+def atomic_write_csv(df: pd.DataFrame, path) -> None:
+    with atomic_tmp(path) as tmp:
+        df.to_csv(tmp, index=False)
 
 
 def read_parquet_safe(path, columns: list[str] | None = None) -> pd.DataFrame:
@@ -244,7 +354,13 @@ def read_parquet_safe(path, columns: list[str] | None = None) -> pd.DataFrame:
     return pd.read_parquet(p, engine="pyarrow", columns=columns)
 
 
-def _read_json(path, default):
+def read_parquet_columns(path, columns: list[str]) -> pd.DataFrame:
+    """Read ``columns`` of a history day file, blank where the file predates one."""
+    held = set(pq.read_schema(path).names)
+    return pd.read_parquet(path, columns=[c for c in columns if c in held]).reindex(columns=columns)
+
+
+def read_json(path, default):
     """Parse the JSON at ``path``, or return ``default`` when the file is absent."""
     p = Path(str(path))
     if not p.is_file():
@@ -253,24 +369,43 @@ def _read_json(path, default):
         return json.load(f)
 
 
-# ---------------------------------------------------------------------------
-# History parquet (flat, one row per prediction x book offer)
-# ---------------------------------------------------------------------------
-
-
 def write_history(df: pd.DataFrame) -> None:
     """Atomically write the prediction history parquet."""
-    _atomic_write_parquet(df, HISTORY_PATH)
+    atomic_write_parquet(df, HISTORY_PATH)
 
 
-def read_history() -> pd.DataFrame:
-    """Read the prediction history."""
-    return read_parquet_safe(HISTORY_PATH)
+# What a history file written before a column existed reads as there: every row it holds is a
+# player's, and no run recorded its simulation, its fit distribution (shares, mean, median) or the
+# offer fit's own chance beside the curve's.
+_HISTORY_FILL = {
+    "Market Level": "player",
+    **dict.fromkeys(
+        [
+            "Sim Prob",
+            "Sim Mean",
+            "Offer Fit Prob",
+            "Model Share",
+            "Book Share",
+            "Sim Share",
+            "Fit Mean",
+            "Fit Median",
+        ],
+        np.nan,
+    ),
+}
 
 
-# ---------------------------------------------------------------------------
-# Parlay history homogeneous tuple cols <-> parquet list<float>
-# ---------------------------------------------------------------------------
+def read_history(path: Path | str | None = None) -> pd.DataFrame:
+    """Read the prediction history, or the copy at ``path`` (a frozen file, say).
+
+    Columns a file predates are filled as ``_HISTORY_FILL`` says. A caller that writes the
+    frame back, as prophecize and the nightly job do, heals the file.
+    """
+    history = read_parquet_safe(HISTORY_PATH if path is None else path)
+    for column, fill in _HISTORY_FILL.items():
+        if column not in history:
+            history[column] = fill
+    return history
 
 
 def _seq_to_list(v):
@@ -298,7 +433,7 @@ def _write_parlay_day(day_df: pd.DataFrame, day) -> None:
     for col in _PARLAY_LIST_COLS:
         if col in out.columns:
             out[col] = out[col].apply(_seq_to_list)
-    _atomic_write_parquet(out, _parlay_day_path(day))
+    atomic_write_parquet(out, _parlay_day_path(day))
 
 
 def write_parlay_hist(df: pd.DataFrame, days: list[str] | None = None) -> None:
@@ -373,19 +508,24 @@ def read_parlay_hist(
 
     ``columns`` projects the read (pyarrow-level) for callers that only need scalar
     columns; the list<->tuple normalization then only touches whichever list columns
-    were actually requested. ``days`` restricts the read to those date partitions,
-    for callers that resolve a handful of recent days -- reading the whole history
-    materializes every nested ``legs`` list as Python objects and costs GBs.
+    were actually requested, and a column older day files lack reads blank there.
+    ``days`` restricts the read to those date partitions, for callers that resolve a
+    handful of recent days -- reading the whole history materializes every nested
+    ``legs`` list as Python objects and costs GBs.
 
     A ``days`` read deliberately skips the legacy single file, which is not
     date-partitioned: callers that pass ``days`` migrate it first (see
     ``write_parlay_hist``) so the partitions are the sole source.
     """
     if days is not None:
-        frames = [read_parquet_safe(_parlay_day_path(d), columns=columns) for d in days]
+        paths = [_parlay_day_path(d) for d in days]
     else:
-        frames = [read_parquet_safe(p, columns=columns) for p in _parlay_day_files()]
-        frames.append(read_parquet_safe(PARLAY_HIST_PATH, columns=columns))
+        paths = [*_parlay_day_files(), Path(str(PARLAY_HIST_PATH))]
+    frames = [
+        read_parquet_columns(p, columns) if columns else pd.read_parquet(p)
+        for p in paths
+        if p.is_file()
+    ]
     frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame()
@@ -396,9 +536,27 @@ def read_parlay_hist(
     return df
 
 
-# ---------------------------------------------------------------------------
-# User-built slips (dashboard "Lock it in" -> nightly grading)
-# ---------------------------------------------------------------------------
+def upsert_story_log(rows: pd.DataFrame) -> None:
+    """Merge logged stories into their day files; a story a later run retells keeps that text."""
+    for day, told in rows.groupby("Date"):
+        path = Path(str(STORY_LOG_DIR)) / f"{day}.parquet"
+        logged = read_parquet_safe(path)
+        stories = told if logged.empty else pd.concat([told, logged], ignore_index=True)
+        atomic_write_parquet(
+            stories.drop_duplicates(subset=_STORY_LOG_KEY, ignore_index=True), path
+        )
+
+
+def read_story_log(days: list[str] | None = None) -> pd.DataFrame:
+    """The logged stories of ``days``, every logged day when omitted."""
+    folder = Path(str(STORY_LOG_DIR))
+    paths = (
+        sorted(folder.glob("*.parquet"))
+        if days is None
+        else [folder / f"{day}.parquet" for day in days]
+    )
+    frames = [pd.read_parquet(path) for path in paths if path.is_file()]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
 def read_user_slips() -> pd.DataFrame:
@@ -418,12 +576,12 @@ def upsert_user_slip(row: dict) -> None:
         combined = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
     else:
         combined = pd.DataFrame([row])
-    _atomic_write_parquet(combined, USER_SLIPS_PATH)
+    atomic_write_parquet(combined, USER_SLIPS_PATH)
 
 
 def write_user_slips(df: pd.DataFrame) -> None:
     """Atomically rewrite the whole user-slips table (nightly grading writeback)."""
-    _atomic_write_parquet(df, USER_SLIPS_PATH)
+    atomic_write_parquet(df, USER_SLIPS_PATH)
 
 
 def delete_user_slip(slip_id: str) -> None:
@@ -431,87 +589,101 @@ def delete_user_slip(slip_id: str) -> None:
     existing = read_user_slips()
     if existing.empty or "slip_id" not in existing.columns:
         return
-    _atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
+    atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
 
 
-# ---------------------------------------------------------------------------
-# Upcoming-events ledger (close-line scheduler input) and close-line capture spool
-# ---------------------------------------------------------------------------
+def read_settled_slips() -> pd.DataFrame:
+    """Return archived settled slips, or an empty DataFrame before the first one settles."""
+    return read_parquet_safe(USER_SLIPS_SETTLED_PATH)
+
+
+def archive_settled_slips(settled: pd.DataFrame) -> None:
+    """Append settled slips to the archive; a ``slip_id`` already there is replaced.
+
+    The replace makes a rerun after a failed clear of the live file idempotent.
+    """
+    existing = read_settled_slips()
+    if not existing.empty:
+        existing = existing.loc[~existing["slip_id"].isin(settled["slip_id"])]
+    atomic_write_parquet(pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
+
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"
-# Close-lines' fetches, held until a tick that gets the archive lock archives them. Only
-# close-lines writes it, so it never races the broad confer's rewrite of the ledger above.
+# vigil's fetches, held until a tick that gets the archive lock archives them. Only
+# vigil writes it, so it never races the broad confer's rewrite of the ledger above.
 CLOSE_LINE_CAPTURES_PATH = _RUNTIME_DIR / "close_line_captures.json"
 ODDS_USAGE_LEDGER_PATH = _RUNTIME_DIR / "odds_api_usage.jsonl"
+# Each due-gated cron stage's last success date (helpers/stages.py), so a weekly or monthly
+# stage that missed its night runs on the next one.
+STAGE_STAMPS_PATH = _RUNTIME_DIR / "stage_stamps.json"
+# The scored records prophecize hands to the entry search, one row per offer with its
+# ``Platform``: confer's ledger stage searches them again instead of rescoring the board.
+LEDGER_POOL_PATH = _RUNTIME_DIR / "ledger_pool.parquet"
 
 
 def read_upcoming_events() -> list[dict]:
     """Return the list of upcoming events, or empty list if the file is absent."""
-    return _read_json(UPCOMING_EVENTS_PATH, [])
+    return read_json(UPCOMING_EVENTS_PATH, [])
 
 
 def write_upcoming_events(events: list[dict]) -> None:
     """Atomically write the upcoming-events ledger as JSON."""
-    cleaned = [e for e in events if isinstance(e, dict) and not _has_nan(e.values())]
-    _atomic_write_json(cleaned, UPCOMING_EVENTS_PATH)
-
-
-def _has_nan(values) -> bool:
-    return any(isinstance(v, float) and math.isnan(v) for v in values)
+    atomic_write_json(events, UPCOMING_EVENTS_PATH)
 
 
 def read_close_line_captures() -> list[dict]:
-    """Return close-lines' spooled captures, or empty list if the file is absent."""
-    return _read_json(CLOSE_LINE_CAPTURES_PATH, [])
+    """Return vigil's spooled captures, or empty list if the file is absent."""
+    return read_json(CLOSE_LINE_CAPTURES_PATH, [])
 
 
 def write_close_line_captures(captures: list[dict]) -> None:
-    """Atomically write close-lines' capture spool as JSON."""
-    _atomic_write_json(captures, CLOSE_LINE_CAPTURES_PATH)
+    """Atomically write vigil's capture spool as JSON."""
+    atomic_write_json(captures, CLOSE_LINE_CAPTURES_PATH)
 
 
-# ---------------------------------------------------------------------------
-# League-activity snapshot (feed-derived season windows)
-# ---------------------------------------------------------------------------
+def write_ledger_pool(records: dict[str, list[dict]]) -> None:
+    """Atomically write each platform's scored records, tagged with their ``Platform``."""
+    rows = [{**rec, "Platform": platform} for platform, recs in records.items() for rec in recs]
+    # A day with nothing posted in our leagues still leaves the reader its Platform column.
+    pool = pd.DataFrame(rows) if rows else pd.DataFrame(columns=["Platform"])
+    atomic_write_parquet(pool, LEDGER_POOL_PATH)
+
+
+def read_ledger_pool() -> dict[str, list[dict]]:
+    """Return the pool's records by platform, as ``write_ledger_pool`` got them."""
+    pool = pd.read_parquet(LEDGER_POOL_PATH)
+    return {
+        platform: rows.drop(columns="Platform").to_dict("records")
+        for platform, rows in pool.groupby("Platform", sort=False)
+    }
+
 
 LEAGUE_ACTIVITY_PATH = _RUNTIME_DIR / "league_activity.json"
 
 
 def read_league_activity() -> dict:
     """Return the league-activity snapshot, or empty dict if the file is absent."""
-    return _read_json(LEAGUE_ACTIVITY_PATH, {})
+    return read_json(LEAGUE_ACTIVITY_PATH, {})
 
 
 def write_league_activity(activity: dict) -> None:
     """Atomically write the league-activity snapshot as JSON."""
-    _atomic_write_json(activity, LEAGUE_ACTIVITY_PATH)
-
-
-# ---------------------------------------------------------------------------
-# Modifier overrides (dashboard-captured correlation modifiers/rakes awaiting
-# fold-in to the committed configs — see MODIFIER_OVERRIDES_PATH above).
-# ---------------------------------------------------------------------------
+    atomic_write_json(activity, LEAGUE_ACTIVITY_PATH)
 
 
 def read_modifier_overrides() -> dict:
     """Return the modifier-overrides overlay, or the empty shape if absent."""
-    return _read_json(MODIFIER_OVERRIDES_PATH, {"modifiers": {}, "rake": {}})
+    return read_json(MODIFIER_OVERRIDES_PATH, {"modifiers": {}, "rake": {}})
 
 
 def write_modifier_overrides(overlay: dict) -> None:
     """Atomically write the modifier-overrides overlay as JSON."""
-    _atomic_write_json(overlay, MODIFIER_OVERRIDES_PATH)
+    atomic_write_json(overlay, MODIFIER_OVERRIDES_PATH)
 
 
-# ---------------------------------------------------------------------------
-# Per-league gamelog: parquet for the two DataFrames + JSON/parquet sidecar
-# for the heterogeneous ``players`` payload.
-# ---------------------------------------------------------------------------
-
-
-def _gamelog_paths(league: str):
+def gamelog_paths(league: str):
     league = league.lower()
-    base = pkg_resources.files(data) / "leagues" / league
+    base = LEAGUES_DIR / league
     return {
         "gamelog": base / "gamelog.parquet",
         "teamlog": base / "teamlog.parquet",
@@ -592,19 +764,14 @@ def _write_players(players, paths) -> None:
     parquet_path = Path(str(paths["players_parquet"]))
     if isinstance(players, pd.DataFrame):
         # Preserve the index — NFL's players DataFrame is indexed by player name.
-        tmp = parquet_path.with_suffix(parquet_path.suffix + ".tmp")
-        players.to_parquet(tmp, engine="pyarrow", compression="zstd")
-        tmp.replace(parquet_path)
-        if json_path.is_file():
-            json_path.unlink()
+        with atomic_tmp(parquet_path) as tmp:
+            players.to_parquet(tmp, engine="pyarrow", compression="zstd")
+        json_path.unlink(missing_ok=True)
         return
     payload = _stringify_keys(players if isinstance(players, dict) else {})
-    tmp = json_path.with_suffix(json_path.suffix + ".tmp")
-    with tmp.open("w") as f:
+    with atomic_tmp(json_path) as tmp, tmp.open("w") as f:
         json.dump(payload, f, default=_json_default)
-    tmp.replace(json_path)
-    if parquet_path.is_file():
-        parquet_path.unlink()
+    parquet_path.unlink(missing_ok=True)
 
 
 def _read_players(paths):
@@ -624,7 +791,7 @@ def read_gamelog(league: str) -> dict:
     Returns empty DataFrames and an empty ``players`` dict when the parquet
     files are absent.
     """
-    paths = _gamelog_paths(league)
+    paths = gamelog_paths(league)
     gp = Path(str(paths["gamelog"]))
     if gp.is_file():
         gamelog = pd.read_parquet(gp, engine="pyarrow")
@@ -644,10 +811,10 @@ def read_gamelog(league: str) -> dict:
 
 def write_gamelog(league: str, gamelog: pd.DataFrame, teamlog: pd.DataFrame, players) -> None:
     """Atomic-write per-league gamelog/teamlog parquet + players sidecar."""
-    paths = _gamelog_paths(league)
+    paths = gamelog_paths(league)
     gamelog = _coerce_object_columns_to_str(gamelog.copy())
-    _atomic_write_parquet(gamelog, paths["gamelog"], compression="zstd")
+    atomic_write_parquet(gamelog, paths["gamelog"], compression="zstd")
     if isinstance(teamlog, pd.DataFrame) and not teamlog.empty:
         teamlog = _coerce_object_columns_to_str(teamlog.copy())
-        _atomic_write_parquet(teamlog, paths["teamlog"], compression="zstd")
+        atomic_write_parquet(teamlog, paths["teamlog"], compression="zstd")
     _write_players(players, paths)

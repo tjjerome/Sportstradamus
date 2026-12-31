@@ -1,11 +1,13 @@
 """Serve-time feature log: upsert, retention, exact round trip, failure isolation.
 
-``prediction/feature_log.py`` records what each model was fed, so train/serve parity can
+``model/feature_log.py`` records what each model was fed, so train/serve parity can
 be checked and a leg re-scored offline under another model file. The log sits on the
 serving path, so the last tests drive the real ``model_prob``: every scored player is
 logged, and a log that cannot be written costs no prediction. The same harness pins what a
-scored record keeps for an offline replay: the model's own price beside the served one, and
-a SkewNormal price rebuilt from its row.
+scored record keeps for an offline replay: the model's own price beside the served one, a
+SkewNormal price rebuilt from its row, an offer off its quote line anchored at the price served
+there, and a quoted price pulled toward its book's. The replay's ``serve_live`` rebuilds the last
+two from the log.
 """
 
 from __future__ import annotations
@@ -22,19 +24,20 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from sportstradamus.helpers.training_quotes import ArchivedBookQuote, TrainingQuote
-from sportstradamus.prediction import book_quotes, feature_log, offer_records, persist
-from sportstradamus.prediction.feature_log import (
+from sportstradamus.helpers.training_quotes import ArchivedBookQuote
+from sportstradamus.model import book_quotes, feature_log, offer_records
+from sportstradamus.model.feature_log import (
     FEATURE_LOG_KEY,
     FEATURE_LOG_RETENTION_DAYS,
     prune_feature_log,
     upsert_feature_log,
 )
+from sportstradamus.prediction import persist
 from sportstradamus.scripts import feature_parity
-from sportstradamus.stats.base import Stats
+from sportstradamus.scripts.tail_pricing import serve_live
+from sportstradamus.stats.mlb import StatsMLB
 
-# The package __init__ re-exports the model_prob *function*, shadowing the submodule.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _DATE = "2026-10-04"
 _NEXT_DATE = "2026-10-05"
@@ -162,42 +165,6 @@ def test_fed_values_round_trip_exactly(log_dir):
     pd.testing.assert_frame_equal(stats, fed)
 
 
-def test_book_leg_columns_follow_each_rows_quote(log_dir):
-    quote = TrainingQuote(
-        line=1.5,
-        over_probability=0.55,
-        ev=1.6,
-        source="book_direct",
-        authenticity="authentic",
-        synthetic_reason=None,
-        observed_at=_OBSERVED_AT,
-        book_count=2,
-    )
-    _upsert(_features({"A": 1.0, "B": 2.0}), quotes=[quote, None])
-
-    logged = _read(log_dir, "NBA_PTS").set_index("Player")[["Quote Over Prob", "Quote EV"]]
-    assert logged.loc["A"].tolist() == [0.55, 1.6]
-    assert logged.loc["B"].isna().all()
-
-
-def test_mlb_rows_carry_the_probable_pitcher_of_the_legs_team(log_dir):
-    offers = [*_offers(["A"], team="NYY"), *_offers(["B"], team="SEA")]
-    upcoming = Stats()
-    upcoming.upcoming_games = {"NYY": {"Opponent Pitcher": "Logan Gilbert"}}
-    _upsert(
-        _features({"A": 1.0, "B": 2.0}),
-        league="MLB",
-        market="hits",
-        offers=offers,
-        stat_data=upcoming,
-    )
-    _upsert(_features({"A": 1.0}))
-
-    pitchers = _read(log_dir, "MLB_hits").set_index("Player")["Opponent Pitcher"]
-    assert pitchers.to_dict() == {"A": "Logan Gilbert", "B": None}
-    assert "Opponent Pitcher" not in _read(log_dir, "NBA_PTS")
-
-
 def test_mlb_rows_carry_the_probable_pitcher_of_the_legs_own_game_date(log_dir):
     """NYY plays on both days and SEA only tomorrow: the next-game map names neither's
     starter for tomorrow.
@@ -208,7 +175,7 @@ def test_mlb_rows_carry_the_probable_pitcher_of_the_legs_own_game_date(log_dir):
         *_offers(["B"], date=tomorrow, team="NYY"),
         *_offers(["C"], date=tomorrow, team="SEA"),
     ]
-    schedule = Stats()
+    schedule = StatsMLB()
     schedule.upcoming_games = {"NYY": {"Opponent Pitcher": "Today Arm"}}
     schedule.upcoming_games_by_date = {
         ("NYY", _DATE): {"Opponent Pitcher": "Today Arm"},
@@ -226,6 +193,38 @@ def test_mlb_rows_carry_the_probable_pitcher_of_the_legs_own_game_date(log_dir):
     assert _read(log_dir, "MLB_hits")["Opponent Pitcher"].tolist() == ["Today Arm"]
     later = _read(log_dir, "MLB_hits", date=tomorrow).set_index("Player")["Opponent Pitcher"]
     assert later.to_dict() == {"B": "Tomorrow Arm", "C": "Sea Arm"}
+
+
+def test_mlb_rows_carry_where_get_depth_took_the_batting_slot(log_dir):
+    """A hitter in his game's posted order is ``posted`` and one placed at his usual slot
+    ``fallback``; a hitter with neither gets no slot and a blank source.
+    """
+    # get_depth reads a posted lineup only for a game from today on.
+    game_date = datetime.date(2099, 7, 1)
+    stats = StatsMLB()
+    # A profile already built for the date, so get_depth's base_profile keeps it.
+    stats.profile_latest_date = game_date
+    stats.playerProfile = pd.DataFrame(index=["Posted", "Usual", "New"])
+    stats.short_gamelog = pd.DataFrame({"playerName": ["Usual"] * 3, "battingOrder": [6, 6, 2]})
+    stats.upcoming_games = {"NYY": {"Batting Order": ["Leadoff", "Posted"]}}
+    offers = _offers(["Posted", "Usual", "New"], date=game_date.isoformat(), team="NYY")
+
+    stats.get_depth(offers, game_date)
+    _upsert(
+        _features({"Posted": 1.0, "Usual": 2.0, "New": 3.0}),
+        league="MLB",
+        market="hits",
+        offers=offers,
+        stat_data=stats,
+    )
+
+    assert stats.playerProfile["depth"].dropna().to_dict() == {"Posted": 2, "Usual": 6}
+    logged = _read(log_dir, "MLB_hits", date=game_date.isoformat()).set_index("Player")
+    assert logged["Lineup Source"].to_dict() == {
+        "Posted": "posted",
+        "Usual": "fallback",
+        "New": None,
+    }
 
 
 def test_prune_removes_only_partitions_past_retention(log_dir):
@@ -275,20 +274,28 @@ _FILEDICT = {
 
 
 class _StubArchive:
-    """The two archive surfaces model_prob reads: the book cohort and the league totals."""
+    """The two archive surfaces model_prob reads: the book cohort and the league totals.
+
+    A player in ``unquoted`` has no book row, so his blend runs model-only.
+    """
 
     default_totals = {_LEAGUE: 220.0}
 
-    def get_training_quote_inputs(self, league, market, date, entities, at=None):
+    def __init__(self, unquoted=()):
+        self.unquoted = set(unquoted)
+
+    def get_training_quote_inputs(self, league, market, date, entities, at=None, levelled=False):
         rows = [
             ArchivedBookQuote(book, None, _BOOK_UNDER, _LINE, _OBSERVED_AT)
             for book in ("fanduel", "draftkings")
         ]
-        return dict.fromkeys(entities, (rows, _LINE))
+        return {
+            entity: ([], None) if entity in self.unquoted else (rows, _LINE) for entity in entities
+        }
 
 
 def _predict(_filedict, _market, _stat_data, player_stats, *_args) -> pd.DataFrame:
-    """Stand in for the booster, keeping ``_build_prob_params``' in-place category cast."""
+    """Stand in for the booster, keeping ``build_prob_params``' in-place category cast."""
     for column in ("Home", "Player position"):
         player_stats[column] = player_stats[column].astype("category")
     return pd.DataFrame(
@@ -298,20 +305,30 @@ def _predict(_filedict, _market, _stat_data, player_stats, *_args) -> pd.DataFra
 
 
 def _score(
-    monkeypatch, tmp_path, also_next_day=(), *, filedict=None, predict=_predict, stat_zi=None
+    monkeypatch,
+    tmp_path,
+    also_next_day=(),
+    *,
+    filedict=None,
+    predict=_predict,
+    stat_zi=None,
+    lines=None,
+    unquoted=(),
 ) -> pd.DataFrame:
     """Serve three NBA BLK offers through the real ``model_prob``; return its records.
 
     A player named in ``also_next_day`` is offered again a day later, listed last.
     ``filedict`` and ``predict`` default to the NegBin pickle and its booster stand-in.
+    ``lines`` offers a player off the quote line ``_LINE``; a player in ``unquoted`` has no
+    book quote.
     """
     pickle_path = tmp_path / "NBA_BLK.mdl"
     with open(pickle_path, "wb") as outfile:
         pickle.dump(filedict or _FILEDICT, outfile)
-    stub_archive = _StubArchive()
+    stub_archive = _StubArchive(unquoted)
     monkeypatch.setattr(mp, "model_pickle_path", lambda _league, _market: str(pickle_path))
     monkeypatch.setattr(mp, "stat_zi", stat_zi or {})
-    monkeypatch.setattr(mp, "_build_prob_params", predict)
+    monkeypatch.setattr(mp, "build_prob_params", predict)
     monkeypatch.setattr(book_quotes, "archive", stub_archive)
     monkeypatch.setattr(offer_records, "archive", stub_archive)
     offers = [
@@ -322,7 +339,8 @@ def _score(
             "Opponent": "BOS",
             "Date": _DATE,
             "Market": _MARKET,
-            "Line": _LINE,
+            "Market Level": "player",
+            "Line": (lines or {}).get(player, _LINE),
             "Boost": 1.0,
             "Boost_Over": 1.0,
             "Boost_Under": 1.0,
@@ -385,27 +403,42 @@ def test_model_prob_logs_each_scored_player(log_dir, monkeypatch, tmp_path):
     assert served["Player"].tolist() == _PLAYERS
 
 
-@pytest.mark.parametrize(("weight", "temperature"), [(0.6, 1.0), (1.0, 1.5), (1.0, 1.0)])
-def test_standalone_prob_is_the_models_own_price_of_the_chosen_side(
-    weight, temperature, log_dir, monkeypatch, tmp_path
-):
-    """The offline replay of the logged outputs at the offer line; only Win Prob is blended."""
-    filedict = _FILEDICT | {"weight": weight, "temperature": temperature}
-    served = _score(monkeypatch, tmp_path, filedict=filedict)
+class _PlainAnchor:
+    """A plain booster stand-in on one spaced column, which LightGBM names with an underscore."""
 
-    outputs = _read(log_dir, "NBA_BLK").set_index("Player").loc[served["Player"]]
-    over = feature_parity.over_probability(outputs, filedict, served["Line"])
-    np.testing.assert_allclose(
-        served["Standalone Prob"], np.where(served["Bet"] == "Over", over, 1 - over)
-    )
-    # A book blend or a temperature moves the served price; with neither the two agree.
-    unmoved = weight == 1.0 and temperature == 1.0
-    np.testing.assert_array_equal(
-        np.isclose(served["Standalone Prob"], served["Win Prob"]), [unmoved] * len(served)
-    )
-    assert (served["Hist Gate"] == 0).all()
-    assert (served["Skew Cal"] == 0).all()
-    assert served["Served Skew"].isna().all()
+    def feature_name(self):
+        return ["Defense_avg"]
+
+    def predict(self, rows):
+        return 1.0 + rows["Defense avg"].to_numpy()
+
+
+def test_model_prob_serves_the_pickles_mean_anchor(log_dir, monkeypatch, tmp_path):
+    """An anchored pickle's plain booster sets the model's own Projection on the market path."""
+    _score(monkeypatch, tmp_path, filedict={**_FILEDICT, "mean_anchor": _PlainAnchor()})
+
+    np.testing.assert_allclose(_read(log_dir, "NBA_BLK")["Projection"], [1.1, 0.8, 1.3])
+
+
+def test_standalone_prob_is_the_models_own_price_of_the_chosen_side(log_dir, monkeypatch, tmp_path):
+    """The offline replay of the logged outputs at the offer line; only Win Prob is blended."""
+    for weight, temperature in [(0.6, 1.0), (1.0, 1.5), (1.0, 1.0)]:
+        filedict = _FILEDICT | {"weight": weight, "temperature": temperature}
+        served = _score(monkeypatch, tmp_path, filedict=filedict)
+
+        outputs = _read(log_dir, "NBA_BLK").set_index("Player").loc[served["Player"]]
+        over = feature_parity.over_probability(outputs, filedict, served["Line"])
+        np.testing.assert_allclose(
+            served["Standalone Prob"], np.where(served["Bet"] == "Over", over, 1 - over)
+        )
+        # A book blend or a temperature moves the served price; with neither the two agree.
+        unmoved = weight == 1.0 and temperature == 1.0
+        np.testing.assert_array_equal(
+            np.isclose(served["Standalone Prob"], served["Win Prob"]), [unmoved] * len(served)
+        )
+        assert (served["Hist Gate"] == 0).all()
+        assert (served["Skew Cal"] == 0).all()
+        assert served["Served Skew"].isna().all()
 
 
 _SN_FILEDICT = _FILEDICT | {
@@ -461,7 +494,7 @@ def test_a_skewnormal_win_prob_reprices_from_its_record(log_dir, monkeypatch, tm
         # Projection is the gated marginal mean; the pricing reads the mean of the ungated part.
         base_mean = (served["Projection"] / (1 - served["Gate"])).to_numpy()
         step = served["Step"].iat[0]
-        over = mp._model_over_and_push(shape, "SkewNormal", served["CV"].iat[0], step, base_mean)[0]
+        over = mp.model_over_and_push(shape, "SkewNormal", served["CV"].iat[0], step, base_mean)[0]
         return np.where(served["Bet"] == "Over", over, 1 - over)
 
     assert served[["Hist Gate", "Skew Cal"]].drop_duplicates().to_dict("records") == [
@@ -472,10 +505,117 @@ def test_a_skewnormal_win_prob_reprices_from_its_record(log_dir, monkeypatch, tm
     unshifted = reprice(served["Served Skew"] - served["Skew Cal"])
     assert not np.isclose(unshifted, served["Win Prob"]).any()
 
-    # The dashboard snapshot keeps its NaN Model Skew and none of the history-only columns.
-    snapshot = persist._normalize_offers(served)
-    assert snapshot["Model Skew"].isna().all()
-    assert snapshot.columns.intersection(_RECORD_DECISION_COLS).empty
+    # The dashboard snapshot keeps the served shape the fit's curve is drawn from, and none of
+    # the other history-only columns. It orders by the stamp's EV, which a scoring run lays on
+    # after this test's records.
+    for name in ("CURRENT_OFFERS_PATH", "CURRENT_PARLAYS_PATH", "CURRENT_META_PATH"):
+        monkeypatch.setattr(persist, name, tmp_path / getattr(persist, name).name)
+    persist.write_current_offers(served.assign(EV=np.nan), pd.DataFrame(), [_LEAGUE], [_PLATFORM])
+    snapshot = pd.read_parquet(persist.CURRENT_OFFERS_PATH)
+    shape = ["Player", "Model Param", "Served Skew"]
+    pd.testing.assert_frame_equal(
+        snapshot[shape].sort_values("Player", ignore_index=True), served[shape]
+    )
+    assert snapshot.columns.intersection(_RECORD_DECISION_COLS).tolist() == ["Served Skew"]
+
+
+def _overwrite_quote_column(monkeypatch, column: str, value) -> None:
+    """Have the next ``_score`` record every row's quote with ``column`` set to ``value``."""
+
+    def annotate(frame, quotes):
+        book_quotes.annotate_quote_provenance(frame, quotes)
+        frame[column] = value
+
+    monkeypatch.setattr(mp, "annotate_quote_provenance", annotate)
+
+
+def _served_over(served: pd.DataFrame) -> np.ndarray:
+    return np.where(served["Bet"] == "Over", served["Win Prob"], 1 - served["Win Prob"])
+
+
+def _replay_rows(served: pd.DataFrame, logged: pd.DataFrame) -> pd.DataFrame:
+    """The served offers as ``tail_pricing`` rung rows, each from its feature-log row."""
+    return pd.DataFrame(
+        {
+            "Line": served["Line"].to_numpy(),
+            "Test Line": logged["Quote Line"].to_numpy(),
+            "QuoteAuthenticity": logged["Quote Authenticity"].to_numpy(),
+            "EV": logged["Projection"].to_numpy(),
+            "Book_EV": logged["Market Projection"].to_numpy(),
+            "R_model": logged["Model R"].to_numpy(),
+        }
+    )
+
+
+def test_an_offer_off_its_quote_line_is_anchored_there(log_dir, monkeypatch, tmp_path):
+    """Off its sportsbook quote's line an offer serves the price at that line, moved by the
+    model's own odds; at the quote line, or with no quote, it serves the unanchored price.
+    The replay's ``serve_live`` prices every row alike from the logged inputs.
+    """
+    filedict = _FILEDICT | {"temperature": 2.5}
+    lines, unquoted = {"Player B": 2.5, "Player C": 2.5}, ("Player C",)
+    anchored = _score(monkeypatch, tmp_path, filedict=filedict, lines=lines, unquoted=unquoted)
+    logged = _read(log_dir, "NBA_BLK").set_index("Player").loc[anchored["Player"]]
+    _overwrite_quote_column(monkeypatch, "Quote Line", np.nan)
+    unanchored = _score(monkeypatch, tmp_path, filedict=filedict, lines=lines, unquoted=unquoted)
+
+    assert anchored["Player"].tolist() == _PLAYERS
+    moved = (anchored["Player"] == "Player B").to_numpy()
+    pd.testing.assert_frame_equal(
+        anchored.loc[~moved, ["Bet", "Win Prob"]], unanchored.loc[~moved, ["Bet", "Win Prob"]]
+    )
+    # The temperature pulls a line above the quote toward even; the anchor keeps the model's drop.
+    assert _served_over(anchored)[moved] < _served_over(unanchored)[moved]
+    replayed = serve_live(_replay_rows(anchored, logged), filedict | {"hist_gate": 0.0})[0]
+    np.testing.assert_allclose(replayed, _served_over(anchored), rtol=1e-12)
+
+
+def test_a_quote_that_is_not_a_sportsbooks_never_anchors(log_dir, monkeypatch, tmp_path):
+    """A derived component sum's quote sits at the DFS line, and a DFS line never anchors."""
+    filedict, lines = _FILEDICT | {"temperature": 2.5}, {"Player B": 2.5}
+    _overwrite_quote_column(monkeypatch, "Quote Authenticity", "derived")
+    derived = _score(monkeypatch, tmp_path, filedict=filedict, lines=lines)
+    _overwrite_quote_column(monkeypatch, "Quote Line", np.nan)
+    unanchored = _score(monkeypatch, tmp_path, filedict=filedict, lines=lines)
+
+    pd.testing.assert_frame_equal(derived[["Bet", "Win Prob"]], unanchored[["Bet", "Win Prob"]])
+
+
+# Off one half, where the pull's two weights are equal and swapping them would go unseen.
+_BOOK_PULL = 0.25
+
+
+def test_a_quoted_price_is_pulled_toward_its_book(log_dir, monkeypatch, tmp_path):
+    """A pickle's ``book_pull`` serves ``pull * book + (1 - pull) * price`` on a row with an
+    authentic sportsbook quote, Player B's from his anchored price; the unquoted Player C keeps
+    his, as does a pick'em quote's book price. The replay's ``serve_live`` rebuilds the pulled
+    prices from the logged inputs.
+    """
+    filedict = _FILEDICT | {"temperature": 2.5}
+    lines, unquoted = {"Player B": 2.5, "Player C": 2.5}, ("Player C",)
+    unpulled = _score(monkeypatch, tmp_path, filedict=filedict, lines=lines, unquoted=unquoted)
+    pulling = filedict | {"book_pull": _BOOK_PULL}
+    pulled = _score(monkeypatch, tmp_path, filedict=pulling, lines=lines, unquoted=unquoted)
+    logged = _read(log_dir, "NBA_BLK").set_index("Player").loc[pulled["Player"]]
+
+    quoted = (pulled["Player"] != "Player C").to_numpy()
+    pd.testing.assert_frame_equal(
+        pulled.loc[~quoted, ["Bet", "Win Prob"]], unpulled.loc[~quoted, ["Bet", "Win Prob"]]
+    )
+    # On a quoted record Market Prob is the book's price of the chosen side at the offer's line.
+    book = np.where(pulled["Bet"] == "Over", pulled["Market Prob"], 1 - pulled["Market Prob"])
+    expected = _BOOK_PULL * book + (1 - _BOOK_PULL) * _served_over(unpulled)
+    np.testing.assert_allclose(_served_over(pulled)[quoted], expected[quoted], rtol=1e-12)
+    assert not np.isclose(_served_over(pulled), _served_over(unpulled))[quoted].any()
+    knobs = pulling | {"hist_gate": 0.0, "league": _LEAGUE, "market": _MARKET}
+    replayed = serve_live(_replay_rows(pulled, logged), knobs)[0]
+    np.testing.assert_allclose(replayed, _served_over(pulled), rtol=1e-12)
+
+    _overwrite_quote_column(monkeypatch, "Quote Authenticity", "pickem")
+    pd.testing.assert_frame_equal(
+        _score(monkeypatch, tmp_path, filedict=pulling, lines=lines, unquoted=unquoted),
+        _score(monkeypatch, tmp_path, filedict=filedict, lines=lines, unquoted=unquoted),
+    )
 
 
 def test_a_two_date_player_is_priced_and_logged_for_his_earlier_game(
@@ -498,18 +638,18 @@ def test_a_two_date_player_is_priced_and_logged_for_his_earlier_game(
     assert not (log_dir / f"date={_NEXT_DATE}").exists()
 
 
-@pytest.mark.parametrize(
-    "error", [OSError("disk full"), pa.ArrowInvalid("mixed column"), KeyError("Date")]
-)
-def test_failed_log_write_costs_no_prediction(error, log_dir, monkeypatch, tmp_path, caplog):
+def test_failed_log_write_costs_no_prediction(log_dir, monkeypatch, tmp_path, caplog):
     served = _score(monkeypatch, tmp_path)
 
-    def fail(*_args, **_kwargs):
-        raise error
+    for error in (OSError("disk full"), pa.ArrowInvalid("mixed column"), KeyError("Date")):
 
-    monkeypatch.setattr(feature_log, "_atomic_write_parquet", fail)
-    with caplog.at_level(logging.ERROR, logger="log"):
-        served_without_log = _score(monkeypatch, tmp_path)
+        def fail(*_args, error=error, **_kwargs):
+            raise error
 
-    assert "NBA_BLK feature log not written" in caplog.text
-    pd.testing.assert_frame_equal(served_without_log, served)
+        monkeypatch.setattr(feature_log, "atomic_write_parquet", fail)
+        caplog.clear()
+        with caplog.at_level(logging.ERROR, logger="log"):
+            served_without_log = _score(monkeypatch, tmp_path)
+
+        assert "NBA_BLK feature log not written" in caplog.text, error
+        pd.testing.assert_frame_equal(served_without_log, served)

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
+import pytest
 from click.testing import CliRunner
 
 from sportstradamus.nightly import LIVE_METRICS_COLUMNS
@@ -53,6 +54,7 @@ def _build_history(span_days: int = 100, n_per_cell: int = 8) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+@pytest.mark.slow
 def test_backfill_walks_window_endpoints(monkeypatch, tmp_path):
     history = _build_history(span_days=60, n_per_cell=10)
     monkeypatch.setattr(
@@ -60,7 +62,7 @@ def test_backfill_walks_window_endpoints(monkeypatch, tmp_path):
     )
     out = tmp_path / "live_metrics.parquet"
     runner = CliRunner()
-    result = runner.invoke(main, ["--days", "30", "--step", "7", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "30", "--step", "7", "--out", str(out)])
     assert result.exit_code == 0, result.output
     assert out.exists()
     written = pd.read_parquet(out)
@@ -73,6 +75,7 @@ def test_backfill_walks_window_endpoints(monkeypatch, tmp_path):
         assert set(ep_rows["window_days"].unique()) == {7, 30}
 
 
+@pytest.mark.slow
 def test_backfill_idempotent_rerun_dedupes_on_key(monkeypatch, tmp_path):
     history = _build_history(span_days=40, n_per_cell=8)
     monkeypatch.setattr(
@@ -80,9 +83,9 @@ def test_backfill_idempotent_rerun_dedupes_on_key(monkeypatch, tmp_path):
     )
     out = tmp_path / "live_metrics.parquet"
     runner = CliRunner()
-    runner.invoke(main, ["--days", "21", "--step", "7", "--output", str(out)])
+    runner.invoke(main, ["--days", "21", "--step", "7", "--out", str(out)])
     first = pd.read_parquet(out)
-    runner.invoke(main, ["--days", "21", "--step", "7", "--output", str(out)])
+    runner.invoke(main, ["--days", "21", "--step", "7", "--out", str(out)])
     second = pd.read_parquet(out)
     key = ["league", "market", "computed_at", "window_days"]
     assert not second.duplicated(subset=key).any()
@@ -117,7 +120,7 @@ def test_backfill_merges_with_existing_parquet(monkeypatch, tmp_path):
     seed["n_settled"] = seed["n_settled"].astype("int64")
     seed.to_parquet(out, engine="pyarrow", index=False)
 
-    result = runner.invoke(main, ["--days", "21", "--step", "7", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "21", "--step", "7", "--out", str(out)])
     assert result.exit_code == 0, result.output
     written = pd.read_parquet(out)
     assert (written["league"] == "LEGACY").any()
@@ -127,7 +130,7 @@ def test_backfill_empty_history_exits_zero(monkeypatch, tmp_path):
     monkeypatch.setattr("sportstradamus.scripts.backfill_live_metrics.read_history", pd.DataFrame)
     runner = CliRunner()
     out = tmp_path / "out.parquet"
-    result = runner.invoke(main, ["--days", "30", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "30", "--out", str(out)])
     assert result.exit_code == 0
     assert "empty" in result.output.lower() or "no" in result.output.lower()
 
@@ -136,6 +139,6 @@ def test_backfill_rejects_step_zero(monkeypatch, tmp_path):
     monkeypatch.setattr("sportstradamus.scripts.backfill_live_metrics.read_history", pd.DataFrame)
     runner = CliRunner()
     out = tmp_path / "out.parquet"
-    result = runner.invoke(main, ["--days", "30", "--step", "0", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "30", "--step", "0", "--out", str(out)])
     assert result.exit_code != 0
     assert "step" in result.output.lower()

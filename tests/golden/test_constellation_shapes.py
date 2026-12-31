@@ -29,7 +29,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from sportstradamus.dashboard.assets import LINE_ALPHA
 from sportstradamus.dashboard.components import constellation_shapes as cs
+from sportstradamus.dashboard.components.constellation_layout import SEAT_BAND
+from sportstradamus.dashboard.components.constellation_slate import template_strokes
 
 _REPO = Path(__file__).resolve().parents[2]
 _CATALOG_PATH = _REPO / "src" / "sportstradamus" / "data" / "config" / "constellation_shapes.json"
@@ -56,10 +59,8 @@ _MIN_STAR_GAP = 0.18
 _MIN_SPAN = 1.0
 _DRAWING_SPAN_SHARE = 0.8
 
-# S5: two of the art tool's sixteen alpha steps, the faintest stored line that still
-# shows at ART_OPACITY, and how near a star must sit to one (about ten px of a 600 px
-# layer, under a glyph's radius at the phone floor).
-_LINE_ALPHA = 34
+# S5: how near a star must sit to a stored line (about ten px of a 600 px layer, under a
+# glyph's radius at the phone floor).
 _ON_DRAWING_TOL = 0.035
 
 _SANE_TUNING = {
@@ -126,40 +127,46 @@ def test_tuning_block_is_exactly_the_shipped_knobs_in_range(raw):
         assert cs.in_bounds(value, low, high), f"{key}={value} outside ({low}, {high})"
 
 
-@pytest.mark.parametrize("slug", json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))["templates"])
-def test_template_obeys_authoring_rules(raw, slug):
-    tpl = raw["templates"][slug]
-    assert slug == slug.lower() and " " not in slug
-    assert set(tpl) == _TEMPLATE_KEYS, "every key a template carries has its S-rule"
-    assert tpl["label"].strip(), "S7: the cockpit's name for the shape is non-empty"
+def test_template_obeys_authoring_rules(raw, subtests):
+    for slug, tpl in raw["templates"].items():
+        with subtests.test(slug=slug):
+            assert slug == slug.lower() and " " not in slug
+            assert set(tpl) == _TEMPLATE_KEYS, "every key a template carries has its S-rule"
+            assert tpl["label"].strip(), "S7: the cockpit's name for the shape is non-empty"
 
-    leagues = tpl["leagues"]
-    assert leagues == "all" or (leagues and set(leagues) <= set(_LEAGUES))
+            leagues = tpl["leagues"]
+            assert leagues == "all" or (leagues and set(leagues) <= set(_LEAGUES))
 
-    topo = tpl["topology"]
-    assert topo["primary"] in _CLASSES, "S7: primary is the class the vertex graph is"
-    assert len(topo["secondary"]) <= 2
-    assert set(topo["secondary"]) <= set(_CLASSES)
-    assert topo["primary"] not in topo["secondary"]
+            topo = tpl["topology"]
+            assert topo["primary"] in _CLASSES, "S7: primary is a class a game can be"
+            assert len(topo["secondary"]) <= 2
+            assert set(topo["secondary"]) <= set(_CLASSES)
+            assert topo["primary"] not in topo["secondary"]
 
-    verts = tpl["vertices"]
-    assert _MIN_VERTS <= len(verts) <= _MAX_VERTS, "S2"
-    assert [v["id"] for v in verts] == list(range(len(verts))), "ids contiguous from 0"
-    # Mirror pairs deliberately tie, so prominence is a ranking, not a permutation.
-    ranks = {v["prominence"] for v in verts}
-    assert ranks == set(range(1, len(ranks) + 1)), "S2: prominence ranks run 1..k with no gaps"
-    for v in verts:
-        assert -1.0 <= v["x"] <= 1.0 and -1.0 <= v["y"] <= 1.0, "S1"
-        assert v["side"] in ("L", "R", "C")
-    assert {"L", "R"} <= {v["side"] for v in verts}, "S3: a two-team split needs both halves"
+            verts = tpl["vertices"]
+            assert _MIN_VERTS <= len(verts) <= _MAX_VERTS, "S2"
+            assert [v["id"] for v in verts] == list(range(len(verts))), "ids contiguous from 0"
+            # Mirror pairs deliberately tie, so prominence is a ranking, not a permutation.
+            ranks = {v["prominence"] for v in verts}
+            assert ranks == set(range(1, len(ranks) + 1)), (
+                "S2: prominence ranks run 1..k with no gaps"
+            )
+            for v in verts:
+                assert -1.0 <= v["x"] <= 1.0 and -1.0 <= v["y"] <= 1.0, "S1"
+                assert v["side"] in ("L", "R", "C")
+            assert {"L", "R"} <= {v["side"] for v in verts}, (
+                "S3: a two-team split needs both halves"
+            )
 
-    assert 2 <= tpl["min_nodes"] <= min(5, len(verts)), "S6"
+            assert 2 <= tpl["min_nodes"] <= min(5, len(verts)), "S6"
 
-    ids = {v["id"] for v in verts}
-    for a, b in tpl["outline"]:
-        assert a in ids and b in ids and a != b, "S4: outline refs real, distinct ids"
+            ids = {v["id"] for v in verts}
+            for a, b in tpl["outline"]:
+                assert a in ids and b in ids and a != b, "S4: outline refs real, distinct ids"
 
-    assert tpl["image"] is None or (cs.ART_DIR / tpl["image"]).is_file(), "S5: a shipped layer"
+            assert tpl["image"] is None or (cs.ART_DIR / tpl["image"]).is_file(), (
+                "S5: a shipped layer"
+            )
 
 
 def _drawing(tpl: dict) -> tuple[np.ndarray, float] | None:
@@ -181,7 +188,7 @@ def test_templates_use_the_box(raw):
         extent = (2.0, 2.0)
         if (drawing := _drawing(tpl)) is not None:
             alpha, px_per_unit = drawing
-            rows, cols = np.nonzero(alpha >= _LINE_ALPHA)
+            rows, cols = np.nonzero(alpha >= LINE_ALPHA)
             extent = (np.ptp(cols) / px_per_unit, np.ptp(rows) / px_per_unit)
         for axis, reach in zip("xy", extent, strict=True):
             coords = [v[axis] for v in tpl["vertices"]]
@@ -213,9 +220,18 @@ def test_every_star_sits_on_its_drawing(raw):
             window = alpha[
                 max(row - reach, 0) : row + reach + 1, max(col - reach, 0) : col + reach + 1
             ]
-            assert window.size and window.max() >= _LINE_ALPHA, (
+            assert window.size and window.max() >= LINE_ALPHA, (
                 f"{slug}: star {v['id']} is off its drawing"
             )
+
+
+def test_every_side_of_every_drawing_has_line_for_extra_stars(raw):
+    """A busy game's extra legs are seated on their own half's lines, a game line's about the axis."""
+    for slug, tpl in raw["templates"].items():
+        strokes = template_strokes(tpl)
+        for side, (low, high) in SEAT_BAND.items():
+            seats = np.count_nonzero((strokes[:, 0] >= low) & (strokes[:, 0] <= high))
+            assert seats > _MAX_VERTS, f"{slug} has {seats} places on side {side}"
 
 
 def test_shape_catalog_and_tuning_read_the_shipped_file(raw):

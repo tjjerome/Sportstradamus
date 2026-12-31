@@ -1,10 +1,10 @@
 """The Receipts verdict hero: the model's recommended legs at the platform payout.
 
-The hero is ``realized.cohort_summary`` of the page window's ``Recommended`` legs, the rule
-the story menu and the nightly ledger share; a context row beneath sets every posted side in
-the same window against it, so the tail the model picks reads against the board it picked
-from. ``window_offers`` cuts the page window and ``cohort_figures`` formats one summary, both
-pure; ``render_receipts_hero`` draws the card.
+The hero is ``realized.cohort_summary`` of the page window's ``Recommended`` legs, the 5 %-edge
+rule the board ran before EV led it (the paper play ``model_edge``); a context row beneath sets
+every posted side in the same window against it, so the tail the model picks reads against the
+board it picked from. ``window_offers`` cuts the page window and ``cohort_figures`` formats one
+summary, both pure; ``render_receipts_hero`` draws the card.
 """
 
 from datetime import datetime
@@ -15,15 +15,14 @@ import streamlit as st
 from sportstradamus import realized
 from sportstradamus.analysis import TIMEFRAMES
 from sportstradamus.dashboard.assets import ambient_css
-from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GREEN, RED, SURFACE
 
 # Nebula wash (DESIGN.md §3): blue radial stop + gold held at 7% opacity, both well under
 # the hero-card 12% gold ceiling — literal values ported from the mockup's own .hero
 # background (docs/mockups/p8-receipts.html:29-30).
 _HERO_BG_FALLBACK = (
     "radial-gradient(ellipse at 88% -20%, rgba(46,107,230,.15), transparent 48%),"
-    "radial-gradient(ellipse at 8% 130%, rgba(201,162,39,.07), transparent 46%),#1A1D24"
+    f"radial-gradient(ellipse at 8% 130%, rgba(201,162,39,.07), transparent 46%),{SURFACE}"
 )
 # ambient_css swaps in the ambient_receipts_hero manifest slot's art once a file lands;
 # until then this resolves to _HERO_BG_FALLBACK unchanged.
@@ -83,7 +82,7 @@ def cohort_figures(summary: dict[str, float]) -> dict[str, str]:
 def _hero_stat(label: str, value: str, *, size: str, color: str = "") -> str:
     """One Cinzel-kicker / Plex-mono-value stat span for the hero's stats row.
 
-    ``size`` is ``"xl"`` (38px, gold) for the single hero number or ``"lg"`` (26px,
+    ``size`` is ``"xl"`` (38px, green or red by its sign) for the single hero number or ``"lg"`` (26px,
     default text color) for the supporting stats beside it — the mockup's own
     ``.v.xl``/``.v.lg`` weight split (only ROI gets the hero treatment; the rest read as
     normal-weight context).
@@ -106,9 +105,15 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
     """
     rec = cohort_figures(recommended)
     ctx = cohort_figures(posted)
+    # ROI is the card's verdict, so it takes the semantic colors (gold is never a data mark).
+    roi_color = GRAY if not recommended["n"] else GREEN if recommended["roi"] >= 0 else RED
+    rule = (
+        f"Model edge ≥ {realized.RECOMMENDED_EDGE_MIN:.0%} at the platform payout, payout ≤ "
+        f"{realized.RECOMMENDED_PAYOUT_MAX:g}x: the rule the board ran before EV led it."
+    )
     stats = "".join(
         (
-            _hero_stat("ROI", rec["roi"], size="xl", color=GOLD),
+            _hero_stat("ROI", rec["roi"], size="xl", color=roi_color),
             _hero_stat("Hit rate", rec["hit_rate"], size="lg"),
             _hero_stat("Model read", rec["pred_rate"], size="lg"),
             _hero_stat("Breakeven", rec["breakeven_rate"], size="lg"),
@@ -119,23 +124,16 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
     st.markdown(
         f'<div style="position:relative;overflow:hidden;border:1px solid {BORDER};'
         f'border-radius:4px;padding:18px 20px;background:{_HERO_BG}">'
-        f"<div style=\"font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.18em;"
-        f"text-transform:uppercase;color:{GOLD}\">The model's recommendations</div>"
+        f'<div title="{rule}" style="font-family:\'Cinzel\',serif;font-size:9.5px;'
+        f'letter-spacing:.18em;text-transform:uppercase;color:{GOLD};cursor:help">◈ The '
+        f"{_MONO.format(f'{realized.RECOMMENDED_EDGE_MIN:.0%}')}-edge rule (old)</div>"
         f'<div style="display:flex;gap:34px;align-items:flex-end;flex-wrap:wrap;'
         f'margin-top:6px">{stats}</div>'
         f'<div style="color:{GRAY};font-size:12px;margin-top:12px">'
-        f"{_MONO.format(rec['units'])} units across {_MONO.format(rec['n'])} recommended "
-        f"legs — model edge ≥ {realized.RECOMMENDED_EDGE_MIN:.0%} at the platform payout, "
-        f"payout ≤ {realized.RECOMMENDED_PAYOUT_MAX:g}x, the rule the story menu and the "
-        "nightly ledger share.</div>"
+        f"{_MONO.format(rec['units'] + 'u')} · {_MONO.format(rec['n'])} legs</div>"
         f'<div style="color:{GRAY};font-size:12px;margin-top:8px;padding-top:8px;'
         f'border-top:1px solid {BORDER}">All posted sides in the window: '
         f"{_MONO.format(ctx['n'])} legs · hit {_MONO.format(ctx['hit_rate'])} · breakeven "
         f"{_MONO.format(ctx['breakeven_rate'])} · ROI {_MONO.format(ctx['roi'])}</div></div>",
         unsafe_allow_html=True,
-    )
-    st.caption(
-        "Each leg is graded at the platform's posted payout (Underdog boost × "
-        f"{UNDERDOG_BOOST_BASELINE} per pick, Sleeper's posted multiplier): posted sides "
-        "only, one bet per platform, pushes excluded."
     )

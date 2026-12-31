@@ -24,9 +24,10 @@ _SHIP = ("deterministic_train", "full_hpo", "score", "serve", "confirm")
 _RESEARCH = ("deterministic_train", "full_hpo", "score")
 _SERVE_ONLY = ("serve",)
 
-# Above this target mean the count branch's dispersion cap (pipeline._COUNT_BRANCH_R_CAP = 50)
-# pins r below the empirical spread, so a count corner can only fail Gate 4 — pure budget
-# waste. Kills count families on NFL passing yards (mean 227) and admits NBA PTS (13.1).
+# Above this target mean the count branch's dispersion cap
+# (distribution_selection.COUNT_BRANCH_R_CAP = 50) pins r below the empirical spread, so a
+# count corner can only fail Gate 4 — pure budget waste. Kills count families on NFL passing
+# yards (mean 227) and admits NBA PTS (13.1).
 COUNT_ADMISSION_MEAN_CEILING: float = 50.0
 
 # Every base family is offered on both classes: which family fits is decided from the cell's own
@@ -108,7 +109,7 @@ _POSTHOC = (
 # which the holdout does not share. prob_recal_book_citl anchors that level to the book's mean
 # over-probability instead of to outcomes, which is why it is in the pool.
 
-# pipeline gates the whole-CDF stage on ``posthoc_slug in CDF_STAGE and dist == "SkewNormal"``; on
+# dispersion.py gates the whole-CDF stage on ``posthoc_slug in CDF_STAGE and dist == "SkewNormal"``; on
 # any other family it falls through to the scalar path, so the corner would train identically to
 # ``none`` while carrying a different fingerprint.
 _POSTHOC_SKEWNORMAL = (*_POSTHOC, "cdf_recal_isotonic")

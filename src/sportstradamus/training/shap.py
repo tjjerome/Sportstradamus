@@ -1,11 +1,10 @@
 """Post-training SHAP importance diagnostics.
 
 After the 2026-05-27 no-filter rewire, this module no longer drives feature
-selection — ``get_stat_columns`` returns the full unfiltered candidate set
-unconditionally. The remaining job is drift monitoring: compute |SHAP| per
-feature on the held-out test set after each model trains and stash the result
-in ``data/training/feature_importances.csv`` so the dashboard can show
-importance trends over time.
+selection — ``Stats.get_stat_columns`` owns it. The remaining job is drift
+monitoring: compute |SHAP| per feature on the held-out test set after each
+model trains and stash the result in ``data/training/feature_importances.csv``
+so the dashboard can show importance trends over time.
 """
 
 import importlib.resources as pkg_resources
@@ -123,7 +122,7 @@ def see_features() -> None:
     feature_correlations = []
     for model_str in tqdm(model_list, desc="Analyzing feature importances...", unit="market"):
         with open(pkg_resources.files(data) / f"models/{model_str}", "rb") as infile:
-            filedict = pickle.load(infile)
+            filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
         test_path = pkg_resources.files(data) / ("test_sets/" + model_str.replace(".mdl", ".csv"))
         test_df = pd.read_csv(test_path, index_col=0)
         shap_dict, corr_dict = _compute_shap_and_corr(filedict["model"], test_df)

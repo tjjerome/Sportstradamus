@@ -1,9 +1,8 @@
 """Shared diagnostic-filter panel over ``stat_meta.json`` axes (DESIGN spec §3.7).
 
-Diagnostics, Correlations, and Training are one "Lab" made of three surfaces sharing a
-single granular filter over the real training-config dimensions (distribution family,
-target normalization, post-hoc corrector, and the sparser Optuna search axes). Widget
-keys are ``lab_filter_{axis}`` so the selection follows the user across all three pages.
+Diagnostics and Training share a single granular filter over the real training-config
+dimensions (distribution family, target normalization, post-hoc corrector, and the sparser
+Optuna search axes). The selection follows the user from one page to the other.
 
 :func:`render_lab_filters` renders the panel (full multiselect grid or a collapsed
 one-line chip strip + expander) and returns the selection dict.
@@ -41,6 +40,10 @@ _AXIS_LABELS = {
     "shipped": "Shipped",
 }
 
+# The selection as a Lab page last left it. Streamlit drops a widget's value when another page
+# opens, whatever its key, so each page hands its widgets this one before it draws them.
+_SELECTION = "lab_filter_selection"
+
 
 def _widget_key(axis: str) -> str:
     return f"lab_filter_{axis}"
@@ -62,9 +65,9 @@ def _render_full(meta: pd.DataFrame) -> dict[str, list[str]]:
 def _render_collapsed(meta: pd.DataFrame) -> dict[str, list[str]]:
     sel = {axis: st.session_state.get(_widget_key(axis), []) for axis in FILTER_AXES}
     active = [f"{_AXIS_LABELS[axis]}: {', '.join(vals)}" for axis, vals in sel.items() if vals]
-    chip_line = " · ".join(active) if active else "No filters active"
-    st.caption(chip_line)
-    with st.expander("Filters"):
+    if active:
+        st.caption(" · ".join(active))
+    with st.expander(":material/tune: Filters"):
         return _render_full(meta)
 
 
@@ -72,10 +75,9 @@ def render_lab_filters(meta: pd.DataFrame, *, collapsed: bool) -> dict[str, list
     """Render the shared Lab filter panel and return the current selection.
 
     ``collapsed=False`` (Diagnostics) renders every axis as its own multiselect.
-    ``collapsed=True`` (Correlations, Training) renders a one-line chip summary of
+    ``collapsed=True`` (Training) renders a one-line chip summary of
     the active selection with an expander that reveals the same multiselects.
-    Widget keys are ``lab_filter_{axis}``, so a selection made on one Lab page is
-    still selected when the user navigates to another.
+    A selection made on one Lab page is still selected when the user opens another.
 
     Args:
         meta: Frame from :func:`~sportstradamus.dashboard.data.load_stat_meta`.
@@ -84,6 +86,10 @@ def render_lab_filters(meta: pd.DataFrame, *, collapsed: bool) -> dict[str, list
     Returns:
         ``{axis: selected_values}`` for every axis in :data:`FILTER_AXES`.
     """
+    kept = st.session_state.setdefault(_SELECTION, {})
+    for axis in FILTER_AXES:
+        key = _widget_key(axis)
+        st.session_state[key] = kept[axis] = st.session_state.get(key, kept.get(axis, []))
     return _render_collapsed(meta) if collapsed else _render_full(meta)
 
 

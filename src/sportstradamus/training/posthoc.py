@@ -13,7 +13,7 @@ the GBDT *target* (and its loc/scale decode); a corrector adjusts either the dec
 ``prob_recal_book_citl``) after the distribution is already formed.
 
 *Structural methods* (:data:`STRUCTURAL_STAGE`) reshape the target/CDF earlier in the
-fit rather than after it, so they are dispatched by ``training.pipeline`` to their own
+fit rather than after it, so they are dispatched by ``training.calibration_chain`` to their own
 group-conditional-CDF stage (context build + fit/apply) — never through
 :func:`fit_posthoc`, which treats a structural slug as identity. Their fitted state
 persists under the ``structural_calibration`` pickle key; serving dispatches on the
@@ -59,7 +59,7 @@ POSTHOC_SLUGS: frozenset[str] = PROB_STAGE | MEAN_STAGE | CDF_STAGE | STRUCTURAL
 
 # Below this many finite rows a corrector overfits more than it calibrates; fall
 # back to identity (the offline ship gate then judges the uncorrected cell).
-_MIN_FIT_ROWS: int = 10
+MIN_FIT_ROWS: int = 10
 _PROB_CLIP: float = 1e-4
 # Effectively unregularized Platt scaling — we want the calibration MLE, not a
 # shrunk-toward-zero slope.
@@ -123,14 +123,19 @@ def fit_posthoc(
     y = np.asarray(y, dtype=float)
     finite = np.isfinite(x) & np.isfinite(y)
     x, y = x[finite], y[finite]
-    if len(x) < _MIN_FIT_ROWS or np.ptp(x) == 0.0:
+    if len(x) < MIN_FIT_ROWS or np.ptp(x) == 0.0:
         return None
     if slug == "prob_recal_book_citl":
         return _fit_book_citl(x, np.asarray(book, dtype=float)[finite])
-    if slug == "prob_recal_platt_cv":
-        return _fit_platt_cv(x, y, None if clusters is None else np.asarray(clusters)[finite])
-    if slug == "prob_recal_platt":
-        return _fit_platt(x, y)
+    if slug in ("prob_recal_platt", "prob_recal_platt_cv"):
+        if slug == "prob_recal_platt":
+            blob = _fit_platt(x, y)
+        else:
+            blob = _fit_platt_cv(x, y, None if clusters is None else np.asarray(clusters)[finite])
+        # A slope <= 0 reverses the model's ordering, so served P(over) would rise with the
+        # line (NFL attempts, 2026-11-22: a = -0.29 on a validation split the temperature had
+        # already flattened to its cap). Serving the probabilities unmapped beats inverting them.
+        return blob if blob is not None and blob["a"] > 0 else None
     if slug in ("prob_recal_isotonic", "isotonic_mean"):
         return _fit_isotonic(x, y)
     return _fit_affine(x, y)
@@ -205,7 +210,7 @@ def fit_isotonic_pit(
     """
     pit = np.asarray(pit, dtype=float)
     pit = pit[np.isfinite(pit)]
-    if len(pit) < _MIN_FIT_ROWS:
+    if len(pit) < MIN_FIT_ROWS:
         return None
     n = len(pit)
     sorted_pit = np.sort(pit, kind="stable")
@@ -248,7 +253,7 @@ def select_pit_recal(
     is the number to gate on; ``blob`` is ``None`` (apply nothing) below the fit-row floor.
     """
     draws = _pit_draw_matrix(pit)
-    if draws.shape[1] < _MIN_FIT_ROWS:
+    if draws.shape[1] < MIN_FIT_ROWS:
         return None, float("nan")
     best_lam, best_ks = lambdas[0], float("inf")
     for lam in lambdas:
@@ -271,7 +276,7 @@ def _crossfit_pit_ks(pit: np.ndarray, lam: float, k: int) -> float:
     """
     draws = _pit_draw_matrix(pit)
     n = draws.shape[1]
-    folds_n = max(2, min(k, n // _MIN_FIT_ROWS))
+    folds_n = max(2, min(k, n // MIN_FIT_ROWS))
     if folds_n < 2:
         blob = fit_isotonic_pit(draws.reshape(-1), lam=lam)
         return float(np.mean([_pit_ks(apply_cdf_recal(blob, draw)) for draw in draws]))
@@ -322,7 +327,7 @@ def _fit_book_citl(x: np.ndarray, book: np.ndarray) -> dict | None:
     market consensus never consults outcomes, so it cannot overfit the fold.
     """
     quoted = np.isfinite(book)
-    if quoted.sum() < _MIN_FIT_ROWS:
+    if quoted.sum() < MIN_FIT_ROWS:
         return None
     feat = logit(np.clip(x[quoted], _PROB_CLIP, 1 - _PROB_CLIP))
     target = float(book[quoted].mean())

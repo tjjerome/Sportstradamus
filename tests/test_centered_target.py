@@ -264,7 +264,7 @@ def test_strategy_slugs_publishes_registered_options():
 def test_encode_inverts_decode_for_loc_and_scale(slug):
     """encode_loc/encode_scale must exactly invert decode_loc/decode_scale.
 
-    The Gate-4 served-predictive dump (pipeline ``_step_persist_artifacts``) writes
+    The Gate-4 served-predictive dump (pipeline ``step_persist_artifacts``) writes
     EV-space blended params back into the model's normalized space via ``encode`` so
     the scorecard's existing ``decode`` recovers them byte-for-byte at re-score time.
     A round-trip miss would re-introduce exactly the train/predict decode drift this

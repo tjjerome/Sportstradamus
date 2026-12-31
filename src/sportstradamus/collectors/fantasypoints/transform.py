@@ -24,42 +24,20 @@ from typing import Any
 
 import pandas as pd
 
-from sportstradamus import data
 from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.fantasypoints.column_map import apply_column_map
+from sportstradamus.collectors.tabular import PLAYER_DATA_BASE, TEAM_DATA_BASE
 
-# Base of the package data tree. ``sportstradamus.data`` is a namespace
-# package — its ``importlib.resources.files()`` returns a
-# ``MultiplexedPath`` whose ``str()`` is ``MultiplexedPath('/real/path')``
-# (literally with the wrapper text), not the path itself. Using that
-# directly silently writes parquets into a directory named
-# ``MultiplexedPath('...')`` and the user can't find anything.
-# ``__path__[0]`` gives the real filesystem path of the package's
-# first search location, which is what we want.
-_DATA_BASE = Path(data.__path__[0])
-PLAYER_DATA_BASE = _DATA_BASE / "player_data"
-TEAM_DATA_BASE = _DATA_BASE / "team_data"
-
-# Catalog entries are named ``{context}_{slug_underscore}`` (as the archived
-# src/deprecated/fantasypoints_discover.py wrote them). ``opponent`` rows are
-# defensive aggregates — still team-level data — so they land under team_data
-# with an ``_opp`` suffix to keep them separate from the offensive view of the
-# same tool.
-_PLAYER_PREFIX = "player_"
-_TEAM_PREFIX = "team_"
-_OPPONENT_PREFIX = "opponent_"
-
-# Contexts we know how to route. Anything else routes to team_data with
-# the raw context as a filename suffix, since we have no evidence of where
-# such tools should live.
+# Catalog entries are named ``{context}_{slug_underscore}``, in the order the prefixes are
+# tried. ``opponent`` rows are defensive aggregates — still team-level data — so they land
+# under team_data with an ``_opp`` suffix to keep them separate from the offensive view of
+# the same tool.
 _CONTEXT_TO_PREFIX = {
-    "player": _PLAYER_PREFIX,
-    "team": _TEAM_PREFIX,
-    "opponent": _OPPONENT_PREFIX,
+    "player": "player_",
+    "team": "team_",
+    "opponent": "opponent_",
 }
 
-# Per-file-kind new -> legacy column translation, keyed the same way the
-# stats layer's FILE_KINDS are.
 # Sub-object on every new-API row holding the counts behind the rates.
 _RAW_KEY = "__raw"
 
@@ -87,10 +65,9 @@ _MODE_SUFFIX = {
 # NFL regular season is 18 weeks; postseason rounds (wildcard,
 # divisional, conference, super bowl) are surfaced as continuation
 # weeks 19..22 on disk so the per-week folder structure stays flat.
-# Mirrors the ``NFL_REGULAR_SEASON_WEEKS`` constant in
-# :mod:`collectors.fantasypoints.source` — duplicated here rather than
-# imported to keep ``transform`` free of source/CLI dependencies.
-_REGULAR_SEASON_WEEKS = 18
+# Defined here, the module ``source`` and ``season`` both import, so the
+# package holds it once.
+NFL_REGULAR_SEASON_WEEKS = 18
 
 
 def parse_table_response(
@@ -133,7 +110,7 @@ def parse_table_response(
     if week is not None:
         df["gameWeek"] = week
     if spec is not None:
-        df = apply_column_map(df, *_route_spec(spec))
+        df = apply_column_map(df, *route_spec(spec))
     for col in df.columns:
         if df[col].map(lambda v: isinstance(v, list | dict)).any():
             df[col] = df[col].map(_to_json_string)
@@ -227,14 +204,14 @@ def parquet_path_for_spec(
         Absolute path to the parquet file (not yet created).
 
     Raises:
-        ValueError: When none of the three routing sources match a
-            known context, or when ``mode`` is not recognised.
+        ValueError: When neither routing rule matches a known context,
+            or when ``mode`` is not recognised.
     """
-    context, tool = _route_spec(spec)
+    context, tool = route_spec(spec)
     mode_suffix = _MODE_SUFFIX.get(mode)
     if mode_suffix is None:
         raise ValueError(f"Unknown mode {mode!r}. Use weekly / season_to_date / postseason.")
-    folder_week = week + _REGULAR_SEASON_WEEKS if mode == "postseason" else week
+    folder_week = week + NFL_REGULAR_SEASON_WEEKS if mode == "postseason" else week
     week_dir = f"week_{folder_week:02d}"
     if context == "player":
         base = PLAYER_DATA_BASE / league / str(season) / week_dir
@@ -254,15 +231,11 @@ def parquet_path_for_spec(
     return base / filename
 
 
-def _route_spec(spec: EndpointSpec) -> tuple[str, str]:
+def route_spec(spec: EndpointSpec) -> tuple[str, str]:
     """Return ``(context, tool_slug)`` for one spec, preferring the name prefix."""
-    for prefix, ctx in (
-        (_PLAYER_PREFIX, "player"),
-        (_TEAM_PREFIX, "team"),
-        (_OPPONENT_PREFIX, "opponent"),
-    ):
+    for context, prefix in _CONTEXT_TO_PREFIX.items():
         if spec.name.startswith(prefix):
-            return ctx, spec.name[len(prefix) :]
+            return context, spec.name[len(prefix) :]
     first_segment = (spec.output_subdir or "").split("/", 1)[0]
     if first_segment in _CONTEXT_TO_PREFIX:
         tool_slug = spec.name.removeprefix(f"{first_segment}_")

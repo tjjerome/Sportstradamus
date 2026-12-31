@@ -1,16 +1,21 @@
 # Lane record — low-weight models: the model legs the book is hiding
 
-**Status: ACTIVE (opened 2026-09-01; first campaign wave closed 2026-09-02).** Context spine: CLAUDE.md,
-[docs/ARCHITECTURE.md](../ARCHITECTURE.md), [ship_gate.md](../ship_gate.md),
-[model_improvement_track.md](model_improvement_track.md) §6.5 / §8.2.
+**Status: CLOSED 2026-11-24 (opened 2026-09-01).** Rule PR-1 ([ship_gate.md](../ship_gate.md),
+"Recipe choice on priced rows") replaced this lane's criterion: a priced cell's recipe is chosen
+on the rows we price, the gates decide eligibility only, and there is no weight floor, so
+`ship sweep --min-model-weight` is gone. A book-riding weight stands wherever the book prices those
+rows better (AGENTS.md, "Judging model changes"). What follows is the lane's record; its owner
+packets were not re-checked at the close. Context spine: AGENTS.md,
+[docs/ARCHITECTURE.md](../ARCHITECTURE.md), [model_improvement_track.md](model_improvement_track.md)
+§6.5 / §8.2.
 
-## Mission
+## Mission (retired by PR-1)
 
-Breadth-75 is met in every league, but some cells pass the six ship gates only because the
-model↔book blend weight `model_weight` sits at its 0.05 floor: the served predictive is the
-sportsbook line and the cell's model contributes nothing. Diagnose those model legs and repair
-them until each cell passes all six gates with the **free** weight fit landing at **≥ 0.3**. No
-forced floor — the model has to earn the weight.
+Breadth-75 is met in every league, but some cells passed the six ship gates only because the
+model↔book blend weight `model_weight` sat at its 0.05 floor: the served predictive was the
+sportsbook line and the cell's model contributed nothing. The lane diagnosed those model legs and
+set out to repair them until each cell passed all six gates with the **free** weight fit landing
+at **≥ 0.3**.
 
 ## Owner constraints (binding)
 
@@ -18,7 +23,7 @@ forced floor — the model has to earn the weight.
    on existing sweep axes (`sn_param`, `blending_loss_fn`, `posthoc`, `normalization`, `dist`);
    a new method enters as a slug in the matching pool, wired through the three control sites
    (`_CONTROL_FLAGS`, `runtime_controls`, the CLI resolve), and a method piloted on one cell is
-   graduated by the `experiment-graduation-specialist`. A bug fix that changes how an artifact is
+   graduated by hand into the pool. A bug fix that changes how an artifact is
    produced is an `implementation_version` bump so the board re-scores the whole family.
 2. **Everything keeps working as training data accumulates.** Thresholds are minima or ratios,
    never tuned to today's row counts; guards relax on their own as evidence arrives; verdicts are
@@ -53,24 +58,24 @@ derived from the class labels and `w` on every run.
 Board slack is the minimum gate headroom on the served predictive and Gate 1 is zero at the book,
 so on a weak-model cell the lowest weight wins. The ledger has passed over 6/6 arms at healthy
 weights twice (MLB hits allowed DPO at 0.90; NFL passing yards at 0.315), and the live S2/S3
-supersession tests cannot separate two legs that both sit on the book at the line. The
-`--min-model-weight` knob on `ship sweep` (nomination constraint, ship-time check, S1-only
-waiver against a book-riding incumbent) is the lane's answer; see [ship_gate.md](../ship_gate.md).
+supersession tests cannot separate two legs that both sit on the book at the line. The lane's
+answer was the `--min-model-weight` knob on `ship sweep` (nomination constraint, ship-time check,
+S1-only waiver against a book-riding incumbent); PR-1 removed it with the floor.
 
 ## Guards landed by this lane
 
-- Weight fit requires `calibration._ONE_SE_MIN_CLUSTERS` distinct authentic validation clusters
+- Weight fit requires `calibration.ONE_SE_MIN_CLUSTERS` distinct authentic validation clusters
   (players; dates for team markets); below it the cell serves model-only (`w = 1.0`), logs why,
   and its skill / Kelly columns are NaN — the same rows are no book to score against (batter
   strikeouts carried `kelly_shrinkage` 0.052 from two rows). `n_authentic_validation` and
   `n_blend_fit_clusters` are persisted per cell (`model_stats`; the board carries the rows).
 - The cluster ids behind that fit — and the 1-SE clustered SE and the post-hoc cluster folds —
-  now align by label. `_blend_fit_clusters` picked positionally against an index-sorted mask,
+  now align by label. `blend_fit_clusters` picked positionally against an index-sorted mask,
   so on the production path 88–99% of rows carried another player's id (pre-existing; the
   cross-fit board was unaffected, so no `implementation_version` bump; served `crps_1se` weights
   refit honestly on the next retrain).
 - Gate 1 / BSS blank on fewer than the same number of distinct priced players (dates when the
-  dump has no `Player`) in `scorecard._priced_rows` — a one-row book is no book.
+  dump has no `Player`) in `gate_probability._priced_rows` — a one-row book is no book.
 - The test-set dump carries the book base mean (`Book_EV`) and the model-only shape
   (`SN_Sigma_model` / `SN_Alpha_model`, `R_model`, `Gate_model`, `DP_PHI_model`) so
   `research/scripts/blend_weight_probe/reblend.py` can re-run the pool at any `w`.
@@ -168,9 +173,9 @@ all (S2 +0.0048 [+0.0021, +0.0074], S3 z +1.78).
 
 ## Do not retry without new evidence
 
-Raising `_MODEL_WEIGHT_MAX`; a Brier-at-line weight objective; a second book-quality weight;
+Raising `MODEL_WEIGHT_MAX`; a Brier-at-line weight objective; a second book-quality weight;
 shaped book inside the blend; BLP / decoupled blend; model-only quality as an HPO objective
-(Goodharts). Lowering `_MODEL_WEIGHT_MIN` is an owner policy call. Sources:
+(Goodharts). Lowering `MODEL_WEIGHT_MIN` is an owner policy call. Sources:
 `docs/archive/researcher_blend_weight_slug.md`, `docs/archive/researcher_passing_g1.md`,
 [mean_corrector_stage_order.md](../archive/mean_corrector_stage_order.md).
 
@@ -178,11 +183,12 @@ shaped book inside the blend; BLP / decoupled blend; model-only quality as an HP
 
 - The `WEAK` cells (model at par with or slightly below the line) are the honest sharp-book case;
   the levers there are model-quality research (hierarchical pooling, more seasons).
-- `model_prob._blend_with_book` applies the scalar `w` to every row and still pools the book's
+- `model_prob.blend_with_book` applies the scalar `w` to every row and still pools the book's
   constant-CV dispersion on rows with no quote, while training pins such rows at `w = 1.0`.
 
 ## Changelog
 
+- 2026-11-24 closed: PR-1 picks recipes on priced rows, no weight floor; knob gone.
 - 2026-09-02 wave 1 swept: MLB hits allowed + NHL hits superseded, four held; census re-run.
 - 2026-09-02 guards, cluster-id alignment fix, `--min-model-weight`, probes landed on devel.
 - 2026-09-01 lane opened.

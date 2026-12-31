@@ -1,0 +1,39 @@
+# Known gitleaks findings, by fingerprint (commit:file:rule:line; no secret text).
+#
+# All but one sit in history only, in files deleted since: API keys and tokens committed
+# between 2023-05 and 2026-05, before credentials moved to the gitignored creds/keys.json.
+# History is not rewritten, so anything listed here that was ever live must be treated as
+# public and rotated. The one live line is the Firebase web API key in
+# collectors/fantasypoints/session.py, which names a project and authorizes nothing.
+#
+# This file is a baseline, not a waiver list: a new finding is fixed, never added here.
+0cbc854274f826ec2738323f59c00c3338d57a43:src/sportstradamus/moneylines_hist.py:generic-api-key:13
+16a2c57275c3d328fedd2fc3162463952eb9679e:src/sportsbook_spider/books.py:generic-api-key:638
+195c38e2d6e9c5c17bcb8ebfe215efa2b9a18958:src/sportstradamus/collectors/fantasypoints/session.py:gcp-api-key:40
+318a11dd64a93a92c4dc82c08760bc3372e836a0:tests/test_fantasypoints.py:curl-auth-header:517
+3639e427421354cc70a299d5ff4dafefa70b8d49:get_lines.ipynb:generic-api-key:34
+3639e427421354cc70a299d5ff4dafefa70b8d49:src/sportsbook_spider/get_lines.py:generic-api-key:51
+3639e427421354cc70a299d5ff4dafefa70b8d49:src/sportsbook_spider/moneylines_hist.py:generic-api-key:13
+3a26a802f3ba6595bc28ddaabf4d146fa6084197:src/sportsbook_spider/books.py:jwt:619
+3a26a802f3ba6595bc28ddaabf4d146fa6084197:src/sportsbook_spider/moneylines_hist.py:generic-api-key:13
+467a4ac90cde0524ae6db7171d47bc40c46f9402:test.ipynb:generic-api-key:19
+4817d915dec9cb0aee40f6062ab5e45189a439fc:src/sportstradamus/books.py:generic-api-key:311
+4817d915dec9cb0aee40f6062ab5e45189a439fc:src/sportstradamus/books.py:jwt:905
+4817d915dec9cb0aee40f6062ab5e45189a439fc:src/sportstradamus/get_lines.py:generic-api-key:51
+4817d915dec9cb0aee40f6062ab5e45189a439fc:src/sportstradamus/moneylines_hist.py:generic-api-key:13
+50bbe1277be06defd848cbe22eca327a1bb50d13:src/sportstradamus/moneylines_hist.py:generic-api-key:13
+53092ad5e6a93f7376c251e602c9a6478dff40dd:src/sportstradamus/test.py:generic-api-key:17
+53092ad5e6a93f7376c251e602c9a6478dff40dd:src/sportstradamus/test.py:generic-api-key:30
+5a5410d801d1985b42b0514ec56bb63642bfd9c2:src/sportstradamus/test.py:generic-api-key:17
+5a5410d801d1985b42b0514ec56bb63642bfd9c2:src/sportstradamus/test.py:generic-api-key:30
+74da64bea32f093ea4226d1e8e2bb1c267251ff6:src/sportsbook_spider/books.py:jwt:619
+9b1e51ba00edeff6001b30ab955fedb9887ab1cf:sportsbook_scraper.py:jwt:738
+a258c62d868fae24bc18bfc412045bd5102cb43c:src/deprecated/books_deprecated.py:generic-api-key:362
+a258c62d868fae24bc18bfc412045bd5102cb43c:src/deprecated/books_deprecated.py:jwt:821
+ad54ed703183faad1f38eb92e56167d7fbd83db3:src/sportsbook_spider/books.py:generic-api-key:205
+ad54ed703183faad1f38eb92e56167d7fbd83db3:src/sportsbook_spider/books.py:generic-api-key:417
+ad54ed703183faad1f38eb92e56167d7fbd83db3:src/sportsbook_spider/books.py:jwt:601
+b81514dbe1e8146b74e79735f1b3179aa7e85d58:nhl_test.py:generic-api-key:44
+b81514dbe1e8146b74e79735f1b3179aa7e85d58:sportsbook_scraper.py:generic-api-key:390
+b81514dbe1e8146b74e79735f1b3179aa7e85d58:sportsbook_scraper.py:generic-api-key:549
+dd7ee08df1d05f088cc45b27c024ae4d6803588c:src/sportsbook_spider/books.py:jwt:602

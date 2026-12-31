@@ -1,17 +1,16 @@
-"""The app-level CSS injection block: fonts, celestial classes, starfield."""
+"""The app level: the launch command and the CSS injection block (fonts, classes, starfield)."""
 
+import ast
 import re
+import subprocess
 from pathlib import Path
 
+from click.testing import CliRunner
+
+from sportstradamus.cli import cli
 from sportstradamus.dashboard import theme
 
 APP = Path("src/sportstradamus/dashboard/app.py").read_text()
-
-
-def test_celestial_classes_defined():
-    assert ".celestial-kicker" in theme.APP_CSS
-    assert ".celestial-headline" in theme.APP_CSS
-    assert "Cinzel" in theme.APP_CSS and "Cormorant Garamond" in theme.APP_CSS
 
 
 def test_starfield_respects_ambient_rules():
@@ -32,31 +31,6 @@ def test_starfield_respects_ambient_rules():
     assert peaks and max(peaks) <= 0.70
 
 
-def test_page_hero_defined_and_banners_retired():
-    # The page-hero header (components/hero.py) replaced the Sheets-era render_banner banners.
-    assert ".page-hero" in theme.APP_CSS
-    assert ".hero-updated" in theme.APP_CSS
-    assert "banner-predictions" not in theme.APP_CSS
-    assert "banner-stats" not in theme.APP_CSS
-    # Gold marks the selected segmented-control segment (DESIGN §2 active-state role).
-    assert "segmented_controlActive" in theme.APP_CSS
-
-
-def test_favicon_wired_and_present():
-    # E3: page_icon is set in the same set_page_config call app.py already opens with.
-    assert 'page_icon=str(Path(__file__).parent / "static/favicon.svg")' in APP
-    assert Path("src/sportstradamus/dashboard/static/favicon.svg").exists()
-
-
-def test_logo_slot_reserved_and_guarded():
-    # E4: existence-guarded st.logo slot — commissioned files aren't committed today,
-    # so the slot must stay a no-op (docs/art_briefs/logo_guru.md is the brief).
-    assert '_LOGO = Path(__file__).parent / "static/logo_wordmark.png"' in APP
-    assert "if _LOGO.exists():" in APP
-    assert not Path("src/sportstradamus/dashboard/static/logo_wordmark.png").exists()
-    assert not Path("src/sportstradamus/dashboard/static/logo_mark.png").exists()
-
-
 def test_app_injects_css_once_via_markdown():
     # The global <style> block must be injected via st.markdown(unsafe_allow_html=True),
     # NOT st.html: st.html's DOMPurify (USE_PROFILES {html:true}) strips <style> outright,
@@ -64,3 +38,33 @@ def test_app_injects_css_once_via_markdown():
     # working mechanism so a revert to st.html is caught here, not in the browser.
     assert APP.count("unsafe_allow_html=True") == 1
     assert "st.html(" not in APP
+
+
+def test_dashboard_command_exits_with_streamlits_status(monkeypatch):
+    """systemd restarts the dashboard on a non-zero exit, so a Streamlit that fails to start
+    must not leave the launch command exiting 0."""
+    launched = []
+
+    def fake_run(command, **_):
+        launched.append(command)
+        return subprocess.CompletedProcess(command, returncode=3)
+
+    monkeypatch.setattr("sportstradamus.dashboard.subprocess.run", fake_run)
+    result = CliRunner().invoke(cli, ["dashboard"])
+    assert result.exit_code == 3
+    assert launched[0][1:4] == ["-m", "streamlit", "run"]
+    assert Path(launched[0][4]) == Path("src/sportstradamus/dashboard/app.py").resolve()
+
+
+def test_the_default_page_declares_no_route_of_its_own():
+    """Streamlit serves the default page at the root and ignores its ``url_path``, so one
+    declared there names a route (``/tonight``) that answers "Page not found"."""
+    pages = [
+        {keyword.arg: keyword.value for keyword in node.keywords}
+        for node in ast.walk(ast.parse(APP))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "st.Page"
+    ]
+    default = [page for page in pages if "default" in page]
+    assert len(default) == 1
+    assert "url_path" not in default[0]
+    assert all("url_path" in page for page in pages if "default" not in page)

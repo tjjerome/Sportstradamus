@@ -1,8 +1,8 @@
 """Pipeline adapter: attach the per-leg-set ``Thesis`` headline to parlays.
 
 ``attach_parlay_theses`` parses each parlay row's legs, enriches them against the
-scored offers, builds per-game context, and routes each *distinct leg-set*
-through the v2 engine. A slate-uniqueness pass guarantees no two leg-sets in the
+scored offers, and composes a headline for each *distinct leg-set*
+(``compose.thesis_variants``). A slate-uniqueness pass guarantees no two leg-sets in the
 same ``(League, Date)`` render the same headline.
 """
 
@@ -13,9 +13,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from sportstradamus.prediction.stories.context import build_game_context, ctxs_from_frame
-from sportstradamus.prediction.stories.engine import thesis_variants
-from sportstradamus.prediction.stories.legs import enrich_legs
+from sportstradamus.prediction.stories.compose import thesis_variants
+from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 
 
 @dataclass
@@ -27,32 +26,20 @@ class _Pick:
     text: str
 
 
-def attach_parlay_theses(
-    parlays: pd.DataFrame,
-    offers: pd.DataFrame,
-    *,
-    corr=None,
-    context: pd.DataFrame | None = None,
-) -> pd.DataFrame:
+def attach_parlay_theses(parlays: pd.DataFrame, offers: pd.DataFrame) -> pd.DataFrame:
     """Add a ``Thesis`` column: one headline per distinct leg-set, written on every row.
 
-    ``context`` is the precomputed ``current_game_context`` frame and ``corr`` the
-    ``current_game_corr`` slices; when ``context`` is omitted it is built from
-    ``offers`` directly (the dashboard rail's live-edit path). The frame is
-    mutated in place and returned.
+    The frame is mutated in place and returned.
     """
     if parlays.empty:
         parlays["Thesis"] = pd.Series(dtype=str)
         return parlays
 
-    if context is None:
-        context = build_game_context(offers, {})
-    ctxs = ctxs_from_frame(context, corr)
-
+    index = offer_index(offers)
     picks: dict[tuple, _Pick] = {}
     row_keys: list[tuple] = []
     for _, row in parlays.iterrows():
-        legs = enrich_legs(row.get("legs") or [], offers)
+        legs = enrich_legs(row.get("legs") or [], index)
         key = (
             row["League"],
             str(row.get("Date", "")),
@@ -60,7 +47,7 @@ def attach_parlay_theses(
         )
         row_keys.append(key)
         if key not in picks:
-            variants, idx, _ = thesis_variants(legs, ctxs)
+            variants, idx = thesis_variants(legs)
             picks[key] = _Pick(variants, idx, variants[idx] if variants else "")
     _dedupe_slate(picks)
 

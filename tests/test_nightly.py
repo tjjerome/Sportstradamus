@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import datetime, timedelta
 
@@ -9,20 +10,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus import nightly
+from sportstradamus import nightly, plays
+from sportstradamus.blend import live_fit, pillar_scores
+from sportstradamus.helpers import io
+from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
-    _MIN_BETS_FOR_PRECISION,
     LIVE_METRICS_COLUMNS,
     LIVE_METRICS_WINDOWS,
-    _compute_live_metrics,
-    _precompute_calibration,
-    _precompute_realized_by_side,
-    _profit_sim_kelly_yield,
-    _profit_sim_yield,
-    _settled_offers,
-    _side_precision,
+    MIN_BETS_FOR_PRECISION,
+    compute_live_metrics,
+    precompute_calibration,
+    precompute_live_fit,
+    precompute_pillar_scores,
+    precompute_play_record,
+    precompute_realized_by_side,
 )
-from sportstradamus.realized import REALIZED_BY_SIDE_COLS
+from sportstradamus.realized import REALIZED_BY_SIDE_COLS, settled_offers
 
 NOW = datetime(2026, 5, 20, 12, 0, 0)
 
@@ -90,7 +93,7 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
 
 def test_compute_live_metrics_schema_and_key_uniqueness():
     history = _build_history_fixture()
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
 
     assert list(metrics.columns) == list(LIVE_METRICS_COLUMNS)
     assert set(metrics["window_days"].unique()) == set(LIVE_METRICS_WINDOWS)
@@ -108,7 +111,7 @@ def test_compute_live_metrics_schema_and_key_uniqueness():
 
 def test_compute_live_metrics_includes_all_six_cells_in_30d_window():
     history = _build_history_fixture()
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     cells_30d = metrics.loc[metrics["window_days"] == 30, ["league", "market"]]
     assert len(cells_30d.drop_duplicates()) == 6
 
@@ -142,7 +145,7 @@ def test_compute_live_metrics_handles_empty_window():
             }
         )
     history = pd.DataFrame(rows)
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     row_7d = metrics[(metrics["window_days"] == 7) & (metrics["league"] == "NBA")].iloc[0]
     assert row_7d["n_settled"] == 0
     assert math.isnan(row_7d["book_bss"])
@@ -153,7 +156,7 @@ def test_compute_live_metrics_handles_empty_window():
 
 
 def test_compute_live_metrics_empty_history_returns_empty_schema():
-    metrics = _compute_live_metrics(pd.DataFrame(), now=NOW)
+    metrics = compute_live_metrics(pd.DataFrame(), now=NOW)
     assert metrics.empty
     assert list(metrics.columns) == list(LIVE_METRICS_COLUMNS)
 
@@ -172,7 +175,7 @@ def test_compute_live_metrics_no_settled_returns_empty():
                 "Actual": np.nan,
             }
         )
-    metrics = _compute_live_metrics(pd.DataFrame(rows), now=NOW)
+    metrics = compute_live_metrics(pd.DataFrame(rows), now=NOW)
     assert metrics.empty
     assert list(metrics.columns) == list(LIVE_METRICS_COLUMNS)
 
@@ -208,10 +211,7 @@ def test_settled_offers_excludes_legacy_and_push_rows():
         ]
     )
 
-    settled = _settled_offers(history)
-    assert sorted(settled["Player"]) == ["Hit_1", "Hit_2", "Miss"]
-
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     row_30d = metrics[metrics["window_days"] == 30].iloc[0]
     assert row_30d["n_settled"] == 3
     # 2 Overs of 3 decided; a leaked push or legacy row would give 2/4 or 2/5.
@@ -254,44 +254,51 @@ def test_compute_live_metrics_profit_sim_yield_signs():
             }
         )
     history = pd.DataFrame(win_rows + lose_rows)
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     nba_30d = metrics[(metrics["league"] == "NBA") & (metrics["window_days"] == 30)].iloc[0]
     wnba_30d = metrics[(metrics["league"] == "WNBA") & (metrics["window_days"] == 30)].iloc[0]
     assert nba_30d["profit_sim_yield"] == pytest.approx(1.0, abs=1e-6)
     assert wnba_30d["profit_sim_yield"] == pytest.approx(-1.0, abs=1e-6)
 
 
+def _settled_bet(bet: str, result: str, **offer) -> dict:
+    """An NBA PTS history row dated ``NOW``: ``bet`` on a 10.0 line that came in ``result``."""
+    return {
+        "Player": "P",
+        "League": "NBA",
+        "Date": NOW.strftime("%Y-%m-%d"),
+        "Market": "PTS",
+        "Projection": 10.0,
+        **_build_offer(10.0, bet, 0.6, 0.5),
+        **offer,
+        "Actual": 12.0 if result == "Over" else 8.0,
+    }
+
+
+def _cell_metrics(rows: list[dict]) -> pd.Series:
+    """The 30-day live-metrics row of a history that holds one (league, market) cell."""
+    metrics = compute_live_metrics(pd.DataFrame(rows), now=NOW)
+    ((_, cell),) = metrics[metrics["window_days"] == 30].iterrows()
+    return cell
+
+
 def test_profit_sim_yield_prices_the_chosen_side():
     # Market Prob is already the bet side's book probability, so an 0.88 Under favourite
     # pays 1 / 0.88 exactly like an 0.88 Over one.
     for bet in ("Under", "Over"):
-        row = {
-            "Platform": "Underdog",
-            "Bet": bet,
-            "Result": bet,
-            "Hit": 1,
-            "Boost": 1.0,
-            "Market Prob": 0.88,
-        }
-        assert math.isclose(_profit_sim_yield(pd.DataFrame([row])), 1 / 0.88 - 1)
+        cell = _cell_metrics([_settled_bet(bet, bet, **{"Market Prob": 0.88})])
+        assert math.isclose(cell["profit_sim_yield"], 1 / 0.88 - 1)
 
 
 def test_profit_sim_yields_skip_unoffered_rows():
     # Boost 0 means the platform never posted that side: not a bet, so in neither sim.
-    posted = {
-        "Platform": "Underdog",
-        "Bet": "Under",
-        "Result": "Under",
-        "Hit": 1,
-        "Boost": 1.0,
-        "Market Prob": 0.55,
-        "Win Prob": 0.62,
-    }
-    both = pd.DataFrame([posted, {**posted, "Boost": 0.0}])
-    alone = pd.DataFrame([posted])
-    assert _profit_sim_yield(alone) == pytest.approx(1 / 0.55 - 1)
-    assert _profit_sim_yield(both) == _profit_sim_yield(alone)
-    assert _profit_sim_kelly_yield(both) == _profit_sim_kelly_yield(alone)
+    posted = _settled_bet("Under", "Under", **{"Market Prob": 0.55, "Win Prob": 0.62})
+    both = _cell_metrics([posted, {**posted, "Boost": 0.0}])
+    alone = _cell_metrics([posted])
+    assert both["n_settled"] == 2
+    assert alone["profit_sim_yield"] == pytest.approx(1 / 0.55 - 1)
+    assert both["profit_sim_yield"] == alone["profit_sim_yield"]
+    assert both["profit_sim_kelly_yield"] == alone["profit_sim_kelly_yield"]
 
 
 @pytest.mark.parametrize(
@@ -300,85 +307,60 @@ def test_profit_sim_yields_skip_unoffered_rows():
 )
 def test_profit_sim_yield_prices_sleeper_at_fair_odds_not_its_payout(platform, boost, fair_payout):
     # Sleeper's Boost is its posted payout: scaling the 1 / 0.6 fair price by it pays 2.5.
-    bet = pd.DataFrame(
-        [
-            {
-                "Platform": platform,
-                "Bet": "Over",
-                "Result": "Over",
-                "Hit": 1,
-                "Boost": boost,
-                "Market Prob": 0.6,
-                "Win Prob": 0.7,
-            }
-        ]
-    )
-    assert _profit_sim_yield(bet) == pytest.approx(fair_payout - 1)
+    offer = {"Platform": platform, "Boost": boost, "Market Prob": 0.6, "Win Prob": 0.7}
+    cell = _cell_metrics([_settled_bet("Over", "Over", **offer)])
+    assert cell["profit_sim_yield"] == pytest.approx(fair_payout - 1)
     # A lone winning Kelly bet returns its decimal odds less the stake.
-    assert _profit_sim_kelly_yield(bet) == pytest.approx(fair_payout - 1)
+    assert cell["profit_sim_kelly_yield"] == pytest.approx(fair_payout - 1)
 
 
 def test_side_precision_reports_hit_rate_per_side():
-    """`_side_precision` returns the side-conditional hit rate, NaN when too few bets."""
+    """Each side's precision is its own bets' hit rate."""
     # 40 Over bets, 24 hit -> precision_over = 0.60.
     # 40 Under bets, 16 hit -> precision_under = 0.40.
-    over_bets = pd.DataFrame(
-        {
-            "Bet": ["Over"] * 40,
-            "Result": (["Over"] * 24) + (["Under"] * 16),
-            "Boost": 1.0,
-        }
+    cell = _cell_metrics(
+        [_settled_bet("Over", "Over")] * 24
+        + [_settled_bet("Over", "Under")] * 16
+        + [_settled_bet("Under", "Under")] * 16
+        + [_settled_bet("Under", "Over")] * 24
     )
-    under_bets = pd.DataFrame(
-        {
-            "Bet": ["Under"] * 40,
-            "Result": (["Under"] * 16) + (["Over"] * 24),
-            "Boost": 1.0,
-        }
-    )
-    group = pd.concat([over_bets, under_bets], ignore_index=True)
-    assert _side_precision(group, "Over") == pytest.approx(0.60)
-    assert _side_precision(group, "Under") == pytest.approx(0.40)
+    assert cell["precision_over_live"] == pytest.approx(0.60)
+    assert cell["precision_under_live"] == pytest.approx(0.40)
 
 
 def test_side_precision_returns_nan_when_n_below_threshold():
-    """Below `_MIN_BETS_FOR_PRECISION`, return NaN — small-n hit rates are noise."""
-    n_small = _MIN_BETS_FOR_PRECISION - 1
-    group = pd.DataFrame(
-        {
-            "Bet": ["Over"] * n_small + ["Under"] * 50,
-            "Result": ["Over"] * n_small + ["Under"] * 25 + ["Over"] * 25,
-            "Boost": 1.0,
-        }
+    """Below `MIN_BETS_FOR_PRECISION`, return NaN — small-n hit rates are noise."""
+    n_small = MIN_BETS_FOR_PRECISION - 1
+    cell = _cell_metrics(
+        [_settled_bet("Over", "Over")] * n_small
+        + [_settled_bet("Under", "Under")] * 25
+        + [_settled_bet("Under", "Over")] * 25
     )
-    assert math.isnan(_side_precision(group, "Over"))
-    assert _side_precision(group, "Under") == pytest.approx(0.50)
+    assert math.isnan(cell["precision_over_live"])
+    assert cell["precision_under_live"] == pytest.approx(0.50)
 
 
 def test_side_precision_excludes_unposted_rows():
     # Unposted Unders (Boost 0) hit ~83% in history; counting them would mask Under failures.
-    def _unders(n_posted: int, n_unposted_hits: int = 10) -> pd.DataFrame:
+    def _unders(n_posted: int, n_unposted_hits: int = 10) -> float:
         hits = n_posted // 2
-        return pd.DataFrame(
-            {
-                "Bet": "Under",
-                "Result": ["Under"] * hits
-                + ["Over"] * (n_posted - hits)
-                + ["Under"] * n_unposted_hits,
-                "Boost": [1.0] * n_posted + [0.0] * n_unposted_hits,
-            }
+        cell = _cell_metrics(
+            [_settled_bet("Under", "Under")] * hits
+            + [_settled_bet("Under", "Over")] * (n_posted - hits)
+            + [_settled_bet("Under", "Under", Boost=0.0)] * n_unposted_hits
         )
+        return cell["precision_under_live"]
 
-    assert _side_precision(_unders(_MIN_BETS_FOR_PRECISION), "Under") == pytest.approx(0.5)
-    assert math.isnan(_side_precision(_unders(_MIN_BETS_FOR_PRECISION - 1), "Under"))
+    assert _unders(MIN_BETS_FOR_PRECISION) == pytest.approx(0.5)
+    assert math.isnan(_unders(MIN_BETS_FOR_PRECISION - 1))
 
 
 def test_compute_live_metrics_populates_precision_columns():
-    """`_compute_live_metrics` plumbs precision_{over,under}_live through to the parquet schema."""
+    """`compute_live_metrics` plumbs precision_{over,under}_live through to the parquet schema."""
     # 120 rows/cell with random 50/50 sides yields ~60 per side — comfortably
-    # above _MIN_BETS_FOR_PRECISION (30) so both sides report a finite value.
+    # above MIN_BETS_FOR_PRECISION (30) so both sides report a finite value.
     history = _build_history_fixture(n_per_cell=120)
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     # 30d window covers the full fixture (rng spans 0-40 days back).
     nba_pts_30d = metrics[
         (metrics["league"] == "NBA") & (metrics["market"] == "PTS") & (metrics["window_days"] == 30)
@@ -392,15 +374,281 @@ def test_precompute_realized_by_side_writes_parquet(tmp_path, monkeypatch):
     path = tmp_path / "realized_by_side.parquet"
     monkeypatch.setattr(nightly, "REALIZED_BY_SIDE_PATH", path)
     # Dated off the wall clock: compute_realized_by_side anchors its windows on today.
-    _precompute_realized_by_side(_build_history_fixture(now=datetime.now()))
+    precompute_realized_by_side(_build_history_fixture(now=datetime.now()))
     ledger = pd.read_parquet(path)
     assert list(ledger.columns) == REALIZED_BY_SIDE_COLS
     assert not ledger.empty
 
 
+@pytest.mark.slow
+def test_precompute_play_record_writes_the_money_table(tmp_path, monkeypatch):
+    path = tmp_path / "play_record.parquet"
+    monkeypatch.setattr(nightly, "PLAY_RECORD_PATH", path)
+    # Dated off the wall clock: the table covers the trailing window of today.
+    yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    history = _build_history_fixture().assign(
+        Date=yesterday, Opponent="AWAY", **{"Payout Over": 1.83, "Payout Under": 1.83}
+    )
+
+    precompute_play_record(history)
+
+    record = pd.read_parquet(path)
+    assert list(record.columns) == plays.PLAY_RECORD_COLS
+    every_side = record.set_index(["play", "league", "kind"]).loc[("all", "all", "all")]
+    assert every_side["n"] == 2 * len(settled_offers(history))
+    assert every_side["last_date"] == yesterday
+
+
+def _even_pick_history(now: datetime) -> pd.DataFrame:
+    """The history fixture as even picks a scoring run posted, dated off the wall clock.
+
+    The fit reads the trailing window of today.
+    """
+    return _build_history_fixture(now=now - timedelta(days=1), n_per_cell=300).assign(
+        **{
+            "Market Level": "player",
+            "Payout Over": 1.83,
+            "Payout Under": 1.83,
+            "Book Class": "C",
+            "Book Prob": np.nan,
+            "Scored At": pd.Timestamp(now),
+            "Quote Observed At": pd.NaT,
+            "Sim Prob": np.nan,
+        }
+    )
+
+
+@pytest.mark.slow
+def test_precompute_live_fit_leaves_unpublished_pillars_missing(tmp_path, monkeypatch):
+    path = tmp_path / "live_fit.parquet"
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
+    history = _even_pick_history(datetime.now())
+    history.loc[0, "Book Class"] = None
+    history.loc[1, "Commence"] = history.loc[1, "Scored At"].isoformat()
+    original = history.copy()
+
+    recent = precompute_live_fit(history, {})
+
+    pd.testing.assert_frame_equal(history, original)
+    assert recent.index.intersection([0, 1]).empty
+    table = pd.read_parquet(path)
+    assert list(table.columns) == live_fit.FIT_COLS
+    assert table[["league", "kind", "book_class"]].to_numpy().tolist() == [
+        [league, "underdog_even", "C"] for league in ("NBA", "NFL", "WNBA")
+    ]
+    assert table["n_legs"].sum() == len(recent)
+    assert table[["w_model_change", "w_sim"]].isna().all().all()
+
+
+@pytest.mark.slow
+def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeypatch):
+    path = tmp_path / "live_fit.parquet"
+    now = datetime.now()
+    change = {"league": "NBA", "date": (now - timedelta(days=10)).strftime("%Y-%m-%d"), "note": ""}
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
+    monkeypatch.setattr(nightly, "write_history", lambda history: None)
+    monkeypatch.setattr(nightly, "model_changes", [change])
+
+    precompute_live_fit(_even_pick_history(now), {})
+
+    earned = pd.read_parquet(path).set_index("league")["w_model_change"]
+    assert np.isfinite(earned["NBA"])
+    assert earned[["NFL", "WNBA"]].isna().all()
+
+
+@pytest.mark.slow
+def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path, monkeypatch):
+    path = tmp_path / "live_fit.parquet"
+    now = datetime.now()
+    history = _even_pick_history(now)
+    stale = (now - timedelta(days=live_fit.FIT_WINDOW_DAYS + 1)).strftime("%Y-%m-%d")
+    history.loc[history.index[:60], "Date"] = stale
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
+    monkeypatch.setattr(nightly, "write_history", lambda history: None)
+    # The fit's window ends on the game day, a day behind a UTC runner's date until the
+    # morning: the day past the window is counted off the same day here.
+    monkeypatch.setattr(nightly.simulation, "game_day", lambda _: pd.Timestamp(now).normalize())
+
+    recent = precompute_live_fit(history, {})
+
+    assert recent["Book Class"].eq("C").all()
+    assert recent["Date"].gt(stale).all()
+    assert len(recent) < len(settled_offers(history))
+    assert len(recent) == pd.read_parquet(path)["n_legs"].sum()
+
+
+def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_selection(monkeypatch):
+    today = pd.Timestamp("2026-12-16")
+    active = today - pd.Timedelta(days=70)
+    rows = []
+    for option, game, day, hour, result, game_result in (
+        ("older", "home-total", active, 14, "Over", "win"),
+        ("win", "home-total", active, 15, "Over", "win"),
+        ("in-game", "home-total", active, 18, "Over", "win"),
+        ("push", "push", active, 15, "Push", "push"),
+        ("pending", "pending", active, 15, None, None),
+        ("stale", "stale", today - pd.Timedelta(days=366), 15, "Over", "win"),
+        ("today", "today", today, 15, None, None),
+    ):
+        rows.append(
+            _build_offer(44.0, "Over", 0.7, 0.55)
+            | {
+                "Date": day.date().isoformat(),
+                "League": "NFL",
+                "Market": "game_total",
+                "Player": "BUF",
+                "Market Level": "game",
+                "Model Version": "game-model",
+                "Market Projection": 44.0,
+                "Scored At": day,
+                "Book Class": "C",
+                "Game ID": game,
+                "Game Option ID": option,
+                "Game Market": "total",
+                "Game Window": "full",
+                "Game Outcome": "over",
+                "Game Tie": "push",
+                "Game Published At": day + pd.Timedelta(hours=hour),
+                "Commence": day + pd.Timedelta(hours=17),
+                "Game Result": game_result,
+                "Result": result,
+            }
+        )
+    fitted = []
+
+    def fit(offers, **kwargs):
+        fitted.append(offers.set_index("Game Option ID"))
+        assert kwargs["game_as_of"] == today
+        return pd.DataFrame({"n_legs": [1]})
+
+    monkeypatch.setattr(nightly.simulation, "game_day", lambda _: today)
+    monkeypatch.setattr(nightly, "write_history", lambda _: None)
+    monkeypatch.setattr(nightly, "atomic_write_parquet", lambda *_: None)
+    monkeypatch.setattr(live_fit, "fit", fit)
+
+    diagnostics = precompute_live_fit(pd.DataFrame(rows), {})
+
+    [fit_input] = fitted
+    assert set(fit_input.index) == {"older", "win", "in-game", "push", "pending"}
+    assert pd.isna(fit_input.loc["pending", "Unit"])
+    assert fit_input.loc["push", "Unit"] == 0.0
+    assert diagnostics["Game Option ID"].tolist() == ["win"]
+
+
+def _priced_window(n_dates: int = 8) -> pd.DataFrame:
+    """Settled even picks of two leagues over ``n_dates`` game dates, every pillar pricing each."""
+    rng = np.random.default_rng(2026)
+    n_sides = 2 * n_dates
+    chances, means = zip(*pillar_scores.PILLARS.values(), strict=True)
+    return pd.DataFrame(
+        {
+            "League": ["NBA", "NHL"] * n_dates,
+            "Market": ["PTS", "shots"] * n_dates,
+            "Date": [f"2026-11-{day:02d}" for day in range(1, n_dates + 1) for _ in range(2)],
+            "Platform": "Underdog",
+            "Market Level": "player",
+            "Book Class": "A",
+            "Payout Over": 1.83,
+            "Payout Under": 1.83,
+            "Bet": "Over",
+            "Hit": rng.random(n_sides) < 0.5,
+            "Line": 20.5,
+            "Actual": rng.normal(20.5, 4.0, n_sides),
+            "Model Version": "v1",
+            **{column: rng.uniform(0.3, 0.7, n_sides) for column in chances},
+            **{column: rng.normal(20.5, 2.0, n_sides) for column in means},
+        }
+    )
+
+
+@pytest.mark.slow
+def test_precompute_pillar_scores_writes_the_scorecard_and_its_calibration(tmp_path, monkeypatch):
+    scores_path = tmp_path / "pillar_scores.parquet"
+    bins_path = tmp_path / "pillar_calibration.parquet"
+    monkeypatch.setattr(nightly, "PILLAR_SCORES_PATH", scores_path)
+    monkeypatch.setattr(nightly, "PILLAR_CALIBRATION_PATH", bins_path)
+    window = _priced_window()
+
+    precompute_pillar_scores(window)
+
+    scores, bins = pd.read_parquet(scores_path), pd.read_parquet(bins_path)
+    assert list(scores.columns) == pillar_scores.SCORE_COLS
+    assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
+    assert set(scores["pillar"]) == set(bins["pillar"]) == set(pillar_scores.PILLARS)
+    # The stage's fixed seed: a rerun on the same window prints the same bounds.
+    seeded = np.random.default_rng(0)
+    pd.testing.assert_frame_equal(scores, pillar_scores.scores(window, seeded))
+    pd.testing.assert_frame_equal(bins, pillar_scores.calibration(window))
+
+
+def test_precompute_pillar_scores_writes_empty_tables_for_a_window_with_no_settled_side(
+    tmp_path, monkeypatch
+):
+    scores_path = tmp_path / "pillar_scores.parquet"
+    bins_path = tmp_path / "pillar_calibration.parquet"
+    monkeypatch.setattr(nightly, "PILLAR_SCORES_PATH", scores_path)
+    monkeypatch.setattr(nightly, "PILLAR_CALIBRATION_PATH", bins_path)
+
+    precompute_pillar_scores(_priced_window().iloc[:0])
+
+    scores, bins = read_parquet_safe(scores_path), read_parquet_safe(bins_path)
+    assert scores.empty
+    assert list(scores.columns) == pillar_scores.SCORE_COLS
+    assert bins.empty
+    assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
+
+
 def test_precompute_calibration_writes_the_realized_summary(tmp_path, monkeypatch):
     path = tmp_path / "calibration_summary.parquet"
     monkeypatch.setattr(nightly, "CALIBRATION_SUMMARY_PATH", path)
-    _precompute_calibration(_build_history_fixture())
+    precompute_calibration(_build_history_fixture())
     summary = pd.read_parquet(path)
     assert set(summary["Cohort"]) == {"posted", "recommended"}
+
+
+def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, monkeypatch):
+    path = tmp_path / "book_consensus.json"
+    refitted = {
+        "fitted": {"NHL": {"from": "2026-08-30", "through": "2026-11-28", "lines": 9}},
+        "leagues": {"NHL": {"book": {"other": [0.25, 0.0]}, "market": {}}},
+    }
+    asked = []
+
+    def refit(archive, stats):
+        asked.append(stats)
+        return refitted
+
+    monkeypatch.setattr(nightly, "BOOK_CONSENSUS_PATH", path)
+    monkeypatch.setattr(nightly.book_consensus, "refit", refit)
+
+    nightly.refit_book_consensus({"NHL": "the league's stats"})
+
+    assert asked == [{"NHL": "the league's stats"}]
+    assert json.loads(path.read_text()) == refitted
+
+
+def test_grading_moves_settled_and_stale_slips_to_the_archive_and_keeps_a_slip_locked_mid_run(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(io, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+    monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
+    today = datetime.now().date()
+
+    def slip(slip_id, days_ago):
+        leg_date = (today - timedelta(days=days_ago)).isoformat()
+        return {"slip_id": slip_id, "status": "pending", "legs": [{"date": leg_date}]}
+
+    io.write_user_slips(pd.DataFrame([slip("settled", 1), slip("pending", 0), slip("stale", 10)]))
+
+    def grade(row, stats, settled):
+        # The dashboard's "Lock it in" lands while the night is grading.
+        io.upsert_user_slip(slip("locked mid-run", 0))
+        return {"status": "won", "payout_realized": 3.0} if row["slip_id"] == "settled" else None
+
+    monkeypatch.setattr(nightly, "_grade_slip", grade)
+
+    assert nightly.resolve_user_slips({}, history_only=False) == (1, 2)
+
+    archive = io.read_settled_slips().set_index("slip_id")["status"].to_dict()
+    assert archive == {"settled": "won", "stale": "void"}
+    assert sorted(io.read_user_slips()["slip_id"]) == ["locked mid-run", "pending"]

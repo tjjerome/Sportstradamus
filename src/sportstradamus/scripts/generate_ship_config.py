@@ -40,12 +40,11 @@ from sportstradamus.training.ship_config import (
     STAT_META_PATH,
     WITHHELD,
     load_ship_config,
+    project_ship_config,
 )
 
 
 def _load_meta(path: Path) -> dict[str, dict[str, dict]]:
-    if not path.exists():
-        return {}
     with open(path) as fh:
         return json.load(fh)
 
@@ -127,13 +126,15 @@ def promote_for_main(
     "--prune/--no-prune",
     default=False,
     help=(
-        "Delete every withheld cell's model pickle (immediate dark-out on "
-        "this machine). Honors the resolved branch policy."
+        "Delete every withheld cell's model pickle on this machine. Honors the resolved branch "
+        "policy, so --branch main also prunes devel cells. For a shipped=withheld cell this is "
+        "housekeeping: it already serves the book consensus on its quoted offers and drops its "
+        "unquoted props."
     ),
 )
 @click.option(
     "--meta",
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
     help="stat_meta.json path (defaults to data/config/stat_meta.json).",
 )
@@ -194,7 +195,8 @@ def main(branch, prune, meta, model_stats, live_metrics, dry_run) -> None:
                 )
             click.secho(
                 f"# {len(failing)} served cell(s) fail the ship gate — cull by flipping "
-                "shipped=withheld in stat_meta.json (add --prune for immediate dark-out)",
+                "shipped=withheld in stat_meta.json (quoted offers then serve the book consensus, "
+                "unquoted props leave the board; add --prune to drop the pickle now)",
                 fg="yellow",
             )
 
@@ -213,9 +215,10 @@ def main(branch, prune, meta, model_stats, live_metrics, dry_run) -> None:
         )
 
     if prune:
-        # Use the resolved (post-mutation) config to decide what to prune. A volume
+        # Resolved from the map as this run leaves it, which a dry run has not written: read
+        # back from the file, a dry run would miss the pickle of each cell it demotes. A volume
         # denominator is never pruned (prune_model_pickle's rule), so it is never listed.
-        config = load_ship_config(branch=branch, path=meta_path)
+        config = project_ship_config(meta_map, branch)
         prunable = [
             (league, market)
             for league, markets in ALL_MARKETS.items()

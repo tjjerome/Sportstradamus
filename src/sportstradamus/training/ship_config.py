@@ -48,7 +48,7 @@ Shipping a cell that has cleared Gate 1 is a one-field edit to
 ``"main"`` after Gate 2 graduation). Inference never reads this config for
 *how* to serve — the strategy is decoded from the self-describing pickle, so
 training config and inference cannot drift — but serving
-(``prediction.scoring.match_offers``) sends a cell whose ``shipped`` is
+(``model.serve.match_offers``) sends a cell whose ``shipped`` is
 :data:`WITHHELD` to the book consensus, even when a missed ``meditate`` prune
 leaves a stale pickle on disk.
 """
@@ -60,6 +60,14 @@ import json
 from pathlib import Path
 
 from sportstradamus import data
+from sportstradamus.helpers.config import (
+    BOOK_LEG_VALUES,
+    MEAN_ANCHOR_VALUES,
+    NO_MEAN_ANCHOR,
+    NO_REFIT,
+    QUOTE_BOOK_LEG,
+    REFIT_VALUES,
+)
 from sportstradamus.training.baselines import TARGET_NORMALIZATION_SLUGS
 from sportstradamus.training.calibration import BLENDING_SLUGS, DEFAULT_BLENDING
 from sportstradamus.training.posthoc import POSTHOC_SLUGS
@@ -72,9 +80,7 @@ TARGET_NORM_NONE = "none"
 WITHHELD = "withheld"
 
 # Sentinel meaning "honor each cell's stat_meta value; don't override."
-# Same literal as training.pipeline.LOSS_AUTO — duplicated, not imported:
-# pipeline.py already imports TARGET_NORM_NONE from this module, so importing
-# LOSS_AUTO back from pipeline would create an import cycle.
+# Same literal as training.distribution_selection.LOSS_AUTO.
 _AUTO_SENTINEL = "auto"
 
 # Historic CLI default, applied only when a cell has no stat_meta entry to
@@ -116,29 +122,29 @@ def _validate_cell(league: str, market: str, cell: dict) -> None:
     """Raise ValueError if a stat_meta entry is internally inconsistent."""
     shipped = cell.get("shipped")
     target_norm = cell.get("target_normalization")
-    posthoc = cell.get("posthoc", TARGET_NORM_NONE)
     dist = cell.get("dist")
-    if shipped not in _SHIPPED_VALUES:
+    fields = (
+        ("shipped", shipped, _SHIPPED_VALUES),
+        ("target_normalization", target_norm, {*TARGET_NORMALIZATION_SLUGS, TARGET_NORM_NONE}),
+        ("posthoc", cell.get("posthoc", TARGET_NORM_NONE), POSTHOC_SLUGS),
+        ("blending", cell.get("blending", DEFAULT_BLENDING), BLENDING_SLUGS),
+        ("book_leg", cell.get("book_leg", QUOTE_BOOK_LEG), BOOK_LEG_VALUES),
+        ("mean_anchor", cell.get("mean_anchor", NO_MEAN_ANCHOR), MEAN_ANCHOR_VALUES),
+        ("refit", cell.get("refit", NO_REFIT), REFIT_VALUES),
+    )
+    for field, value, valid in fields:
+        if value not in valid:
+            raise ValueError(
+                f"stat_meta.json: cell {league}/{market} has unknown {field} "
+                f"value {value!r}; valid: {sorted(valid)}"
+            )
+    # An absent knob stands for the inert pull 0. The type check is exact because bool is an
+    # int subclass, and NaN fails the range check.
+    pull = cell.get("book_pull", 0.0)
+    if type(pull) not in (int, float) or not 0 <= pull <= 1:
         raise ValueError(
-            f"stat_meta.json: cell {league}/{market} has unknown shipped "
-            f"value {shipped!r}; valid: {sorted(_SHIPPED_VALUES)}"
-        )
-    _valid_target_norms = set(TARGET_NORMALIZATION_SLUGS) | {TARGET_NORM_NONE}
-    if target_norm not in _valid_target_norms:
-        raise ValueError(
-            f"stat_meta.json: cell {league}/{market} has unknown target_normalization "
-            f"value {target_norm!r}; valid: {sorted(_valid_target_norms)}"
-        )
-    if posthoc not in POSTHOC_SLUGS:
-        raise ValueError(
-            f"stat_meta.json: cell {league}/{market} has unknown posthoc "
-            f"value {posthoc!r}; valid: {sorted(POSTHOC_SLUGS)}"
-        )
-    blending = cell.get("blending", DEFAULT_BLENDING)
-    if blending not in BLENDING_SLUGS:
-        raise ValueError(
-            f"stat_meta.json: cell {league}/{market} has unknown blending "
-            f"value {blending!r}; valid: {sorted(BLENDING_SLUGS)}"
+            f"stat_meta.json: cell {league}/{market} has invalid book_pull value {pull!r}; "
+            "valid: a number in [0, 1]"
         )
     if dist in CONTINUOUS_DISTS and target_norm == TARGET_NORM_NONE and shipped != WITHHELD:
         raise ValueError(
@@ -176,10 +182,14 @@ def load_ship_config(branch: str = "devel", path: Path | None = None) -> ShipCon
             ``stat_meta.json`` violates the schema invariants (see
             :func:`_validate_cell`).
     """
+    path = Path(str(STAT_META_PATH)) if path is None else Path(path)
+    return project_ship_config(load_stat_meta(path), branch)
+
+
+def project_ship_config(meta: dict[str, dict[str, dict]], branch: str) -> ShipConfig:
+    """:func:`load_ship_config`'s map for a stat_meta map already in hand, with its checks."""
     if branch not in _ALLOWED_FOR_BRANCH:
         raise ValueError(f"Unknown branch {branch!r}; valid: {sorted(_ALLOWED_FOR_BRANCH)}")
-    path = Path(str(STAT_META_PATH)) if path is None else Path(path)
-    meta = load_stat_meta(path)
     allowed = _ALLOWED_FOR_BRANCH[branch]
     config: ShipConfig = {}
     for league, markets in meta.items():

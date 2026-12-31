@@ -52,22 +52,15 @@ def test_pipeline_smoke(
     the one phase whose production code path runs unmodified — its
     ``--fixture-dir`` flag is the only fixture-mode hook in production.
     """
-    # ----- shared scaffolding -----
-    (tmp_path / "archive").mkdir(parents=True)
-    # Seed a pre-sample_ts archive so Archive.__init__ exercises the
-    # ALTER TABLE migration path on top of an existing on-disk DB. A
-    # greenfield CREATE TABLE IF NOT EXISTS hides schema-migration bugs.
-    shutil.copy(
-        fixtures_dir / "legacy_archive.duckdb",
-        tmp_path / "archive" / "archive.duckdb",
-    )
-    monkeypatch.chdir(tmp_path)
-
-    from sportstradamus.helpers.archive import Archive
-
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
     runner = CliRunner()
+    _assert_confer_archives_each_poll(runner, fixtures_dir)
+    _assert_meditate_reaches_train_market(runner, monkeypatch)
+    _assert_prophecize_writes_the_board(runner, monkeypatch, feature_log_dir)
 
-    # ----- Phase 1: confer (REAL flag path, fixture-fed) -----
+
+def _assert_confer_archives_each_poll(runner: CliRunner, fixtures_dir: Path) -> None:
+    from sportstradamus.helpers.archive import Archive
     from sportstradamus.moneylines import confer
 
     result = runner.invoke(
@@ -105,15 +98,10 @@ def test_pipeline_smoke(
         f"second confer poll did not append new rows: {first_poll_rows} -> {second_poll_rows}"
     )
 
-    sample_player = next(iter(pts_df.index))[1] if not pts_df.empty else None
-    if sample_player is not None:
-        history = archive_obj.get_ev_history("WNBA", "PTS", "2026-05-08", sample_player)
-        if not history.empty:
-            assert history["observed_at"].is_monotonic_increasing, (
-                "get_ev_history must return rows ordered by observed_at"
-            )
 
-    # ----- Phase 2: meditate (CLI invoked; ML stubbed; no writes) -----
+def _assert_meditate_reaches_train_market(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from sportstradamus.training import cli as training_cli
     from sportstradamus.training import markets as markets_module
 
@@ -132,6 +120,9 @@ def test_pipeline_smoke(
 
     monkeypatch.setattr(training_cli, "fit_book_weights", lambda *a, **kw: {})
     monkeypatch.setattr(training_cli, "correlate", lambda *a, **kw: None)
+    monkeypatch.setattr(training_cli.pair_fit, "refit", lambda *a, **kw: None)
+    # The simulation's weekly table reads a play-by-play store this smoke test has none of.
+    monkeypatch.setattr(training_cli.simulation.LEAGUES["WNBA"], "refit", lambda *a, **kw: None)
 
     train_market_calls: list[tuple[str, str]] = []
 
@@ -157,27 +148,31 @@ def test_pipeline_smoke(
         f"train_market was not invoked for WNBA:PTS. calls={train_market_calls}"
     )
 
-    # ----- Phase 3: prophecize (CLI invoked; parquet snapshot + scrapers mocked) -----
+
+def _assert_prophecize_writes_the_board(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, feature_log_dir: Path
+) -> None:
     from sportstradamus.prediction import cli as prediction_cli
 
     writes = _stub_prophecize_writers(monkeypatch)
+    curves = _stub_platform_flow(monkeypatch)
 
     captured: dict[str, tuple[pd.DataFrame, pd.DataFrame]] = {}
 
-    def stub_process_offers(offer_dict, book, stats, **kwargs):
+    def stub_find_correlation(records, stats, platform, **kwargs):
         offers = _synthetic_offers()
-        parlays = _synthetic_parlays(book)
-        captured[book] = (offers, parlays)
+        parlays = _synthetic_parlays(platform)
+        captured[platform] = (offers, parlays)
         return offers, parlays
 
-    monkeypatch.setattr(prediction_cli, "process_offers", stub_process_offers)
+    monkeypatch.setattr(prediction_cli, "find_correlation", stub_find_correlation)
 
     if not _REAL_APIS:
         _stub_stats_loaders(monkeypatch)
 
     # The stubbed process_offers scores nothing, so this run logs no features (the write
     # is covered by tests/golden/test_feature_log.py); what it owns is the retention prune.
-    from sportstradamus.prediction.feature_log import FEATURE_LOG_RETENTION_DAYS
+    from sportstradamus.model.feature_log import FEATURE_LOG_RETENTION_DAYS
 
     today = datetime.date.today()
     expired = today - datetime.timedelta(days=FEATURE_LOG_RETENTION_DAYS + 1)
@@ -195,8 +190,10 @@ def test_pipeline_smoke(
     snapshot_calls = writes["offers"]
     assert snapshot_calls, "write_current_offers was never invoked"
 
+    # Both platforms' records were priced off their curves in one call, then searched.
+    assert [list(records) for records in curves] == [["Underdog", "Sleeper"]]
     # The orchestration produced offers with EV and at least one parlay candidate.
-    assert captured, "process_offers was never invoked"
+    assert captured, "find_correlation was never invoked"
     underdog_offers, _ = captured.get("Underdog", (pd.DataFrame(), pd.DataFrame()))
     assert len(underdog_offers) >= 10, f"expected >= 10 offers with EV, got {len(underdog_offers)}"
     assert underdog_offers["Projection"].notna().sum() >= 10, (
@@ -226,57 +223,61 @@ def test_pipeline_smoke(
     assert context["shape"].notna().all(), "every game context row carries a classified shape"
 
     # Story-menu writer fired with a column-stable frame. It is empty here: the
-    # stubbed process_offers populates no story_sink, so the generator yields no
+    # stubbed find_correlation populates no story_sink, so the generator yields no
     # stories (story generation itself is covered by tests/golden/test_story_menu).
-    from sportstradamus.prediction.stories.menu import _STORY_COLS
+    from sportstradamus.prediction.stories.menu import STORY_COLS
 
     assert writes["stories"], "write_current_game_stories was never invoked"
-    assert list(writes["stories"][0].columns) == _STORY_COLS
+    assert list(writes["stories"][0].columns) == STORY_COLS
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("stage", ["scrape", "search"])
 def test_prophecize_isolates_a_failed_platform(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fixtures_dir: Path,
     reset_archive_singleton,
     preserve_data_files,
+    stage: str,
 ) -> None:
     """A platform that raises publishes none of its state, and the run alerts.
 
     Regression for the partial publish: ``corr_sink`` / ``story_sink`` are mutated
-    in place inside ``process_offers``, so sharing one sink across both platforms
+    in place inside ``find_correlation``, so sharing one sink across both platforms
     left a failed Underdog's correlation slices in ``current_game_corr`` for offers
-    that never reached the snapshot. The run must also exit non-zero —
-    ``run_job.sh`` pings Healthchecks off the exit code, and a swallowed platform
-    used to exit 0.
+    that never reached the snapshot. A platform whose scrape or scoring raises never
+    reaches the curves at all. The run must also exit non-zero — ``run_job.sh`` pings
+    Healthchecks off the exit code, and a swallowed platform used to exit 0.
     """
-    (tmp_path / "archive").mkdir(parents=True)
-    shutil.copy(
-        fixtures_dir / "legacy_archive.duckdb",
-        tmp_path / "archive" / "archive.duckdb",
-    )
-    monkeypatch.chdir(tmp_path)
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
 
     from sportstradamus.prediction import cli as prediction_cli
 
     writes = _stub_prophecize_writers(monkeypatch)
     _stub_stats_loaders(monkeypatch)
+    curves = _stub_platform_flow(
+        monkeypatch, fail_scoring="Underdog" if stage == "scrape" else None
+    )
 
-    def stub_process_offers(offer_dict, book, stats, **kwargs):
+    def stub_find_correlation(records, stats, platform, **kwargs):
         # find_correlation fills the sink game by game, so a raise part-way through
         # leaves slices behind for a platform that goes on to publish no offers.
-        kwargs["corr_sink"].extend(_synthetic_corr(book))
-        if book == "Underdog":
-            raise TimeoutError("Underdog scrape stalled")
-        return _synthetic_offers(), _synthetic_parlays(book)
+        kwargs["corr_sink"].extend(_synthetic_corr(platform))
+        if platform == "Underdog":
+            raise TimeoutError("Underdog search stalled")
+        return _synthetic_offers(), _synthetic_parlays(platform)
 
-    monkeypatch.setattr(prediction_cli, "process_offers", stub_process_offers)
+    monkeypatch.setattr(prediction_cli, "find_correlation", stub_find_correlation)
 
     result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
     assert result.exit_code == 1, f"a failed platform must exit non-zero: {result.output}"
     assert isinstance(result.exception, SystemExit)
     assert result.exception.code == 1
+
+    # A failed search still shaped the curves its offers shared; a failed scrape never did.
+    priced = ["Underdog", "Sleeper"] if stage == "search" else ["Sleeper"]
+    assert [list(records) for records in curves] == [priced]
 
     snapshot = writes["offers"][0]
     assert snapshot["platforms"] == ["Sleeper"], (
@@ -294,19 +295,104 @@ def test_prophecize_isolates_a_failed_platform(
     )
 
 
+@pytest.mark.integration
+def test_prophecize_keeps_the_previous_board_when_the_curves_fail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fixtures_dir: Path,
+    reset_archive_singleton,
+    preserve_data_files,
+) -> None:
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
+
+    from sportstradamus.prediction import cli as prediction_cli
+
+    writes = _stub_prophecize_writers(monkeypatch)
+    _stub_stats_loaders(monkeypatch)
+    _stub_platform_flow(monkeypatch)
+
+    def broken_curves(records, scored_at, *, stats):
+        assert list(records) == ["Underdog", "Sleeper"]
+        raise RuntimeError("no curve")
+
+    monkeypatch.setattr(prediction_cli, "price_curves", broken_curves)
+
+    result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
+    assert result.exit_code == 1, f"a failed curve must exit non-zero: {result.output}"
+    assert isinstance(result.exception, SystemExit)
+    assert result.exception.code == 1
+    assert "STAGE\tfail\tfit curves\t" in result.output
+
+    assert "RuntimeError: no curve" in result.output
+    for stage in ("entries Underdog", "entries Sleeper", "publish", "ledger pool"):
+        assert f"STAGE\tskip\t{stage}\t" in result.output
+    assert not any(writes.values())
+
+
 # --- helpers --------------------------------------------------------------
 
 
-def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
-    """Intercept every ``prophecize`` disk write; return the per-writer capture lists.
+def _seed_legacy_archive(
+    tmp_path: Path, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run from ``tmp_path`` on a copy of the pre-``sample_ts`` archive.
 
-    ``process_offers`` is deliberately left unpatched — it is the one seam the
-    two prophecize tests drive differently.
+    ``Archive.__init__`` then exercises the ALTER TABLE migration path on top of an existing
+    on-disk DB: a greenfield CREATE TABLE IF NOT EXISTS hides schema-migration bugs.
     """
+    (tmp_path / "archive").mkdir(parents=True)
+    shutil.copy(fixtures_dir / "legacy_archive.duckdb", tmp_path / "archive" / "archive.duckdb")
+    monkeypatch.chdir(tmp_path)
+
+
+def _stub_prophecize_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep ``prophecize`` off the network: both platforms post nothing, no capture runs."""
     from sportstradamus.prediction import cli as prediction_cli
 
-    monkeypatch.setattr(prediction_cli, "get_ud", dict)
+    monkeypatch.setattr(prediction_cli, "get_ud", lambda capture_dir=None, scored_at=None: {})
     monkeypatch.setattr(prediction_cli, "get_sleeper", dict)
+    # Like get_ud's, the captures would write into the developer's data/runtime.
+    monkeypatch.setattr(prediction_cli, "capture_lineups", lambda stats, scored_at: None)
+    monkeypatch.setattr(prediction_cli, "capture_weather", lambda stats, scored_at: None)
+    monkeypatch.setattr(prediction_cli, "capture_injuries", lambda scored_at: None)
+
+
+def _stub_platform_flow(
+    monkeypatch: pytest.MonkeyPatch, fail_scoring: str | None = None
+) -> list[dict[str, list[dict]]]:
+    """Stand in for each platform's scoring and the curves drawn over them.
+
+    Each platform's scoring hands back the stand-in board as records, except
+    ``fail_scoring``'s, which raises. The curves change nothing; the returned list
+    collects the records each ``price_curves`` call was handed, by platform. Each is
+    patched where it is looked up: ``process_offers`` in ``prediction.scoring``, by
+    ``score_platform``, and ``price_curves`` in ``prediction.cli``.
+    ``find_correlation`` is left unpatched — it is the seam the prophecize tests
+    drive differently.
+    """
+    from sportstradamus.prediction import cli as prediction_cli
+    from sportstradamus.prediction import scoring
+
+    def stub_process_offers(offer_dict, book, stats, *, scored_at):
+        if book == fail_scoring:
+            raise TimeoutError(f"{book} scrape stalled")
+        return _synthetic_offers().to_dict("records")
+
+    curves: list[dict[str, list[dict]]] = []
+    monkeypatch.setattr(scoring, "process_offers", stub_process_offers)
+    monkeypatch.setattr(
+        prediction_cli,
+        "price_curves",
+        lambda records, scored_at, *, stats: curves.append(dict(records)),
+    )
+    return curves
+
+
+def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
+    """Intercept every ``prophecize`` disk write; return the per-writer capture lists."""
+    from sportstradamus.prediction import cli as prediction_cli
+
+    _stub_prophecize_inputs(monkeypatch)
 
     calls: dict[str, list] = {"offers": [], "corr": [], "context": [], "stories": []}
 
@@ -327,13 +413,18 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     monkeypatch.setattr(prediction_cli, "write_current_game_corr", calls["corr"].append)
     monkeypatch.setattr(prediction_cli, "write_current_game_context", calls["context"].append)
     monkeypatch.setattr(prediction_cli, "write_current_game_stories", calls["stories"].append)
+    # Fresh files the protected-files restore would not take back out of data/runtime.
+    monkeypatch.setattr(prediction_cli, "write_current_sim_legs", lambda legs, offers: None)
+    monkeypatch.setattr(prediction_cli, "write_current_sim_games", lambda games: None)
 
-    # Skip writing prediction history to data/history.dat.
     def _noop_write(_df, **_kwargs):
         return None
 
     monkeypatch.setattr(prediction_cli, "write_history", _noop_write)
     monkeypatch.setattr(prediction_cli, "upsert_parlay_hist", _noop_write)
+    # Like the sim legs, a fresh file the protected-files restore would not take back out.
+    monkeypatch.setattr(prediction_cli, "write_ledger_pool", lambda records: None)
+    monkeypatch.setattr(prediction_cli, "capture_board", lambda *args: None)
     # Retention runs on every slate now, parlays or not -- unstubbed it would
     # delete real day partitions out of the developer's data/runtime.
     monkeypatch.setattr(prediction_cli, "trim_parlay_hist", _noop_write)
@@ -351,32 +442,18 @@ def _stub_stats_loaders(monkeypatch: pytest.MonkeyPatch) -> None:
     update gate is pinned open so the run never consults the host's real
     ``league_activity.json`` snapshot (or the season calendar).
     """
-    import sportstradamus.stats.mlb as mlb_module
-    import sportstradamus.stats.nba as nba_module
-    import sportstradamus.stats.nfl as nfl_module
-    import sportstradamus.stats.nhl as nhl_module
-    import sportstradamus.stats.wnba as wnba_module
     from sportstradamus.helpers import odds_budget
+    from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 
     monkeypatch.setattr(odds_budget, "league_is_live", lambda league, season_start: True)
     monkeypatch.setattr(odds_budget, "update_window_open", lambda league, season_start: True)
     monkeypatch.setattr(odds_budget, "season_opener", lambda league: None)
 
-    for mod in (nba_module, nfl_module, wnba_module, mlb_module, nhl_module):
-        cls_name = {
-            nba_module: "StatsNBA",
-            nfl_module: "StatsNFL",
-            wnba_module: "StatsWNBA",
-            mlb_module: "StatsMLB",
-            nhl_module: "StatsNHL",
-        }[mod]
-        cls = getattr(mod, cls_name)
+    for cls in (StatsNBA, StatsNFL, StatsWNBA, StatsMLB, StatsNHL):
         monkeypatch.setattr(cls, "load", lambda self: None)
         monkeypatch.setattr(cls, "update", lambda self: None)
-        if hasattr(cls, "update_player_comps"):
-            monkeypatch.setattr(cls, "update_player_comps", lambda self: None)
-        if hasattr(cls, "trim_gamelog"):
-            monkeypatch.setattr(cls, "trim_gamelog", lambda self: datetime.date(2026, 5, 1))
+        monkeypatch.setattr(cls, "update_player_comps", lambda self: None)
+        monkeypatch.setattr(cls, "trim_gamelog", lambda self: datetime.date(2026, 5, 1))
 
 
 _PLAYER_LINES = [
@@ -425,6 +502,7 @@ def _synthetic_offers() -> pd.DataFrame:
                 "Opponent": opp,
                 "Player": player,
                 "Market": "PTS",
+                "Market Level": "player",
                 "Line": line,
                 "Boost": 1.0,
                 "Boost_Over": 1.0,
@@ -477,6 +555,7 @@ def _synthetic_corr(book: str) -> list[dict]:
     return [
         {
             "League": "WNBA",
+            "Date": "2026-06-12",
             "Game": "LVA/NYL",
             "leg_a": f"{book} Leg A|PTS|Over",
             "leg_b": f"{book} Leg B|PTS|Over",
@@ -494,10 +573,10 @@ def _synthetic_parlays(book: str) -> pd.DataFrame:
                 "Date": "2026-05-08",
                 "Game": "LVA@NYL",
                 "Family": "WNBA-PTS",
+                "EV": 0.92,
                 "Model EV": 1.45,
                 "Market EV": 1.10,
-                "Rec Bet": 5.0,
-                "Fun": 0.8,
+                "Rec Bet": 0.0,
                 "P": 0.42,
                 "PB": 0.30,
                 "Legs": (

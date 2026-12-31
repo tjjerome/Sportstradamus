@@ -26,12 +26,10 @@ from sportstradamus import data
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training import baselines
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    _step_build_splits,
-    fit_predict_params,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.lss_fit import fit_predict_params
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
+from sportstradamus.training.splits import step_build_splits
 
 # NBA projected-minutes column the FGA matrix carries; ratio_projvol's denominator.
 _PROJ_MIN = "Player proj MIN mean"
@@ -57,7 +55,7 @@ def _load_fixture():
     M = M.sort_values(["Date"]).head(GATE_N_ROWS).reset_index(drop=True)
 
     cols = StatsNBA().get_stat_columns("FGA")
-    # reindex (not M[cols]) matches production _step_build_splits: a feature_filter
+    # reindex (not M[cols]) matches production step_build_splits: a feature_filter
     # addition not yet regenerated into the cached parquet fills NaN, not KeyError.
     X = M.reindex(columns=cols).copy()
     for c in ("Home", "Player position"):
@@ -185,7 +183,7 @@ def test_centered_loc_meanyr_correlation_differs_from_ratio_loc():
 @pytest.mark.integration
 def test_ratio_projvol_carries_proj_denominator_into_splits():
     """``base_profile`` omits the projected-volume column from
-    ``get_stat_columns``, so the reindex in ``_step_build_splits`` would drop it.
+    ``get_stat_columns``, so the reindex in ``step_build_splits`` would drop it.
     ``ratio_projvol`` must carry it back from ``M`` (and only for that slug), or
     the denominator is absent at train, dump, and gate time.
     """
@@ -194,8 +192,8 @@ def test_ratio_projvol_carries_proj_denominator_into_splits():
         pytest.skip("fixture lacks the projected-volume column")
     stat_data = StatsNBA()
 
-    projvol = _step_build_splits(M, stat_data, "FGA", "ratio_projvol")
-    ratio = _step_build_splits(M, stat_data, "FGA", "ratio_meanyr")
+    projvol = step_build_splits(M, stat_data, "FGA", "ratio_projvol")
+    ratio = step_build_splits(M, stat_data, "FGA", "ratio_meanyr")
 
     assert _PROJ_MIN in projvol["X_train"].columns
     assert _PROJ_MIN in projvol["X_test"].columns
@@ -212,7 +210,7 @@ def test_ratio_projvol_forward_diverges_from_ratio_meanyr():
     M = _load_full_matrix()
     if _PROJ_MIN not in M.columns:
         pytest.skip("fixture lacks the projected-volume column")
-    splits = _step_build_splits(M, StatsNBA(), "FGA", "ratio_projvol")
+    splits = step_build_splits(M, StatsNBA(), "FGA", "ratio_projvol")
     X_train = splits["X_train"]
     y = splits["y_train_labels"].astype(float)
     global_mean = float(y.mean())

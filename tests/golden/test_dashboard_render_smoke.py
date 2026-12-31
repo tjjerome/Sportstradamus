@@ -53,13 +53,22 @@ so all three locations need patching — plus ``dashboard.data.MODEL_STATS_PATH`
 ``load_model_stats()``'s own cached read. Any page that imports a path constant by
 name into its own module (rather than only calling a `dashboard.data` loader function)
 needs this same triple-binding treatment.
+
+The profit-sim summary-table block shipped two latent ``NameError``s once that only a real
+Streamlit run hit, so its pin slices the ``summary_rows`` → ``summary_df`` block out of
+``components/profit_sim.py`` and exec's it with a stub ``summarize_runs``.
 """
 
 from __future__ import annotations
 
+import errno
+import html
 import importlib
 import json
+import pathlib
 import re
+import sys
+import textwrap
 from pathlib import Path
 
 import pandas as pd
@@ -68,11 +77,15 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
-from sportstradamus.dashboard.narrative import bet_arrow
+from sportstradamus.dashboard.components.constellation_alts import ladder_mains, star_key
 from sportstradamus.leg_schema import build_leg
+from sportstradamus.training.gate_thresholds import GATE1_NONINF_MARGIN
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
+
+
 _WRAPPER = f"import runpy; runpy.run_path(r'{_APP}', run_name='__main__')"
+
 
 # Mirrors prediction/persist.py's _OFFER_KEEP_COLS schema (real current_offers.parquet
 # contract) — two rows split across two dates so the default Tonight lens (soonest
@@ -87,6 +100,7 @@ _OFFER_ROWS = [
         "Game": "NYK/SAS",
         "Player": "J. Brunson",
         "Market": "PTS",
+        "Stat": "PTS",
         "Platform": "Underdog",
         "Bet": "Over",
         "Line": 25.5,
@@ -106,6 +120,7 @@ _OFFER_ROWS = [
         "Game": "LVA/IND",
         "Player": "A. Wilson",
         "Market": "PTS",
+        "Stat": "PTS",
         "Platform": "Underdog",
         "Bet": "Over",
         "Line": 23.5,
@@ -119,18 +134,28 @@ _OFFER_ROWS = [
 ]
 
 
-def _hero_title(at: AppTest) -> str:
-    """The page_hero ``<h1 class="hero-title">`` text from the rendered app.
+def _hero_kicker(at: AppTest) -> str:
+    """The page_hero ``<h1 class="hero-kicker">`` page name from the rendered app.
 
     Surfaces open with ``components.hero.page_hero`` (an ``st.html`` block) instead of
-    ``st.title``; ``class="hero-title"`` uniquely tags the hero markup (the injected
-    APP_CSS carries a ``.hero-title`` selector but never that attribute form).
+    ``st.title``; ``class="hero-kicker"`` uniquely tags the hero markup (the injected
+    APP_CSS carries a ``.hero-kicker`` selector but never that attribute form).
     """
-    heroes = [h.body for h in at.get("html") if 'class="hero-title"' in h.body]
+    heroes = [h.body for h in at.get("html") if 'class="hero-kicker"' in h.body]
     assert heroes, "no page-hero rendered"
-    match = re.search(r'class="hero-title">([^<]*)</h1>', heroes[0])
-    assert match, "hero-title h1 not found"
-    return match.group(1)
+    match = re.search(r'class="hero-kicker">◈ ([^<]*)</h1>', heroes[0])
+    assert match, "hero-kicker h1 not found"
+    return html.unescape(match.group(1))
+
+
+def _stat_cells(at: AppTest) -> dict[str, str]:
+    """Every ``hero.stat_strip`` cell on the page, label to value."""
+    pattern = r'stat-label">([^<]*)</div><div class="stat-value"[^>]*>([^<]*)<'
+    return {
+        html.unescape(label): html.unescape(value)
+        for m in at.markdown
+        for label, value in re.findall(pattern, m.value)
+    }
 
 
 def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
@@ -147,41 +172,40 @@ def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
     at = AppTest.from_string(_WRAPPER, default_timeout=30)
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Tonight"
+    assert _hero_kicker(at) == "TONIGHT'S SLATE"
+    # A second click on the lit segment used to clear the switch while the page went on
+    # filtering as "All", so no segment showed which sport was in force.
+    assert at.segmented_control(key="_sport_widget").proto.required
 
 
-def test_app_sport_switch_rerenders_without_exception(monkeypatch, tmp_path):
-    """Interacting with the global sport segmented-control triggers a clean rerun.
+def test_app_names_the_missing_file_when_the_data_tree_is_not_set_up(monkeypatch):
+    """``helpers.config`` reads git-ignored config files as it is imported, so on a machine
+    without them every page showed the import's raw ``FileNotFoundError`` traceback."""
+    missing = "/srv/sportstradamus/data/config/book_weights.json"
 
-    Exercises the ``st.session_state["sport"]`` handoff at the top of ``app.py``
-    (the widget-key-to-plain-key copy every surface reads) through an actual
-    widget interaction, not just the initial render.
-    """
-    fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).to_parquet(fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", fixture)
-    st.cache_data.clear()
+    def no_such_file(*_):
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", missing)
 
-    at = AppTest.from_string(_WRAPPER, default_timeout=30)
-    at.run()
-    at.segmented_control(key="_sport_widget").set_value("NBA").run()
+    # theme.py calls ambient_css as it is imported: import it afresh with that call failing,
+    # the way the config module fails on its first missing file.
+    monkeypatch.setattr("sportstradamus.dashboard.assets.ambient_css", no_such_file)
+    monkeypatch.delitem(sys.modules, "sportstradamus.dashboard.theme", raising=False)
+    monkeypatch.delattr("sportstradamus.dashboard.theme", raising=False)
+
+    at = AppTest.from_file(str(_APP), default_timeout=30).run()
     assert not at.exception
-    assert at.session_state["sport"] == "NBA"
+    (error,) = at.error
+    assert missing in error.value
+    assert "CONTRIBUTING.md" in error.value
+    assert not at.get("html")
 
 
-def test_tonight_card_names_favored_legs_when_no_story_binds_them(monkeypatch, tmp_path):
-    """A storyless game with model-liked legs says so instead of claiming thin edges.
+def _tonight_cards(monkeypatch, tmp_path, rows: list[dict]) -> list[str]:
+    """Tonight's game cards over ``rows``, with no story or parlay to headline them.
 
-    Three offers in one game, two of them favored (``Kelly > 0``, distinct
-    Player/Market/Bet), with the story and parlay snapshots pointed at absent files so
-    ``narrative.game_headline`` returns "". The counts differ on purpose: the card must
-    print its ``favored`` 2, never the ``offer_count`` 3 computed a line away.
+    The injected APP_CSS is markdown too and carries every .tc-* selector; each card is the
+    block that opens on the .tonight-card div.
     """
-    rows = [
-        {**_OFFER_ROWS[0], "Kelly": 0.03},
-        {**_OFFER_ROWS[0], "Player": "K. Towns", "Market": "REB", "Kelly": 0.02},
-        {**_OFFER_ROWS[0], "Player": "M. Bridges", "Market": "AST", "Kelly": 0.0},
-    ]
     fixture = tmp_path / "current_offers.parquet"
     pd.DataFrame(rows).to_parquet(fixture)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
@@ -193,68 +217,96 @@ def test_tonight_card_names_favored_legs_when_no_story_binds_them(monkeypatch, t
     at = AppTest.from_string(_WRAPPER, default_timeout=30)
     at.run()
     assert not at.exception
-    # The injected APP_CSS is markdown too and carries every .tc-* selector; the card
-    # itself is the block that opens on the .tonight-card div.
-    cards = [m.body for m in at.markdown if m.body.startswith('<div class="tonight-card')]
-    assert cards, "no Tonight game card rendered"
-    assert "No prophecy yet — 2 favored legs, no story binds them" in cards[0]
+    return [m.body for m in at.markdown if m.body.startswith('<div class="tonight-card')]
 
 
-def test_tonight_sorts_star_games_first(monkeypatch, tmp_path):
-    """The brightest star leads the slate, ahead of a game with more favored legs.
+def test_tonight_ring_shows_the_games_best_ev(monkeypatch, tmp_path):
+    """The best-EV ring reads the fit, never the model's claim, and a pick lights the card.
 
-    Two NBA games on one date, neither urgent (no ``Commence``): A carries two
-    model-liked legs at Star 1.0, B one at Star 2.8, so B's card renders first. B's
-    lead story (``lead``, ``lead_side == "Over"``) reads as its quoted headline alone:
-    the card carries no side arrow.
+    The ring prices the fit's Win % as one pick of a 3-pick Power entry (6.5x, so a 1.0
+    multiplier pays 6.5 ** (1/3) a pick): NYK/SAS's 0.60 reads 1.12, BOS/LAL's 0.574 reads 1.07,
+    both fill green. DEN/PHX was not priced, so its Model EV 1.20 and Kelly buy it an empty
+    ring, a dash and no light.
     """
-    rows = [
-        {**_OFFER_ROWS[0], "Kelly": 0.03, "Star": 1.0},
-        {**_OFFER_ROWS[0], "Player": "K. Towns", "Market": "REB", "Kelly": 0.02, "Star": 1.0},
-        {
-            **_OFFER_ROWS[0],
-            "Team": "BOS",
-            "Opponent": "LAL",
-            "Home": True,
-            "Game": "BOS/LAL",
-            "Player": "J. Tatum",
-            "Kelly": 0.02,
-            "Star": 2.8,
-        },
-    ]
-    stories = [
-        {
-            "platform": "Underdog",
-            "League": "NBA",
-            "Game": "BOS/LAL",
-            "Date": "2026-07-04",
-            "story_id": "BOS/LAL#1",
-            "objective": "builder",
-            "headline": "Tatum takes over",
-            "model_ev": 1.2,
-            "lead": True,
-            "lead_side": "Over",
-        }
-    ]
-    offers_fixture = tmp_path / "current_offers.parquet"
-    stories_fixture = tmp_path / "current_game_stories.parquet"
-    pd.DataFrame(rows).to_parquet(offers_fixture)
-    pd.DataFrame(stories).to_parquet(stories_fixture)
-    data_module = importlib.import_module("sportstradamus.dashboard.data")
-    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr(data_module, "CURRENT_GAME_STORIES_PATH", stories_fixture)
-    monkeypatch.setattr(data_module, "CURRENT_PARLAYS_PATH", tmp_path / "no_parlays.parquet")
-    st.cache_data.clear()
+    from sportstradamus.dashboard.theme import GREEN
 
-    at = AppTest.from_string(_WRAPPER, default_timeout=30)
-    at.run()
-    assert not at.exception
-    cards = [m.body for m in at.markdown if m.body.startswith('<div class="tonight-card')]
-    matchups = [re.search(r'class="tc-matchup">(\w+)', c).group(1) for c in cards]
-    assert matchups == ["BOS", "NYK"]
-    assert "“Tatum takes over”" in cards[0]
-    assert bet_arrow("Over") not in cards[0]
-    assert bet_arrow("Under") not in cards[0]
+    leg = {**_OFFER_ROWS[0], "Boost": 1.0}
+    cards = _tonight_cards(
+        monkeypatch,
+        tmp_path,
+        [
+            {**leg, "Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098, "Pick": True},
+            {
+                **leg,
+                "Team": "BOS",
+                "Opponent": "LAL",
+                "Home": True,
+                "Game": "BOS/LAL",
+                "Player": "J. Tatum",
+                "Fit Prob": 0.574,
+                "Fit Prob Low": 0.5355,
+                "EV": 1.05,
+                "Pick": True,
+            },
+            {
+                **leg,
+                "Team": "DEN",
+                "Opponent": "PHX",
+                "Home": True,
+                "Game": "DEN/PHX",
+                "Player": "N. Jokic",
+                "Model EV": 1.20,
+                "Kelly": 0.05,
+                "Pick": False,
+            },
+        ],
+    )
+    by_team = {team: next(c for c in cards if f">{team} " in c) for team in ("NYK", "BOS", "DEN")}
+    assert "</svg>1.12</span>" in by_team["NYK"]
+    assert "</svg>1.07</span>" in by_team["BOS"]
+    assert f'stroke="{GREEN}"' in by_team["BOS"]
+    assert not any("+EV" in card for card in cards)
+    assert "</svg>—</span>" in by_team["DEN"]
+    assert f'stroke="{GREEN}"' not in by_team["DEN"]
+    assert not by_team["BOS"].startswith('<div class="tonight-card muted"')
+    assert by_team["DEN"].startswith('<div class="tonight-card muted"')
+    assert all('role="img" aria-label="Clouded: ' in card for card in cards)
+
+
+@pytest.mark.slow
+def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path):
+    """A card is a button in the running session, so the slip, the bankroll and the phone
+    layout a reader set before the click are still there on the Games page it opens. A slip
+    held from another game keeps neither the card nor the picker from opening this one."""
+    priced = {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True}
+    first = {**priced, "Team": "BOS", "Opponent": "LAL", "Game": "BOS/LAL", "Player": "J. Tatum"}
+    fixture = tmp_path / "current_offers.parquet"
+    pd.DataFrame([priced, first]).to_parquet(fixture)
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", fixture)
+    monkeypatch.setattr(data_module, "CURRENT_GAME_FORECASTS_PATH", tmp_path / "absent")
+    label = "NBA · NYK vs SAS · 2026-07-04"
+
+    for legs in ([], [build_leg(priced)], [build_leg(first)]):
+        st.cache_data.clear()
+        at = AppTest.from_file(str(_APP), default_timeout=30)
+        at.session_state["_force_mobile"] = True
+        at.session_state["slip_legs"] = list(legs)
+        at.session_state["slip_bankroll"] = 2500.0
+        at.run()
+        next(b for b in at.button if b.label == "View NYK vs SAS").click().run()
+        assert not at.exception
+        assert _hero_kicker(at) == "THE CONSTELLATION"
+        picker = at.selectbox(key="game_select")
+        assert picker.options[0] != label and picker.value == label
+        assert at.session_state["slip_legs"] == legs
+        assert at.session_state["slip_bankroll"] == 2500.0
+        assert at.session_state["_force_mobile"]
+        for other in (picker.options[0], label):
+            at.selectbox(key="game_select").set_value(other).run()
+            assert not at.exception
+            assert at.selectbox(key="game_select").value == other
+            assert at.session_state["slip_legs"] == legs
 
 
 def test_board_renders_condensed_grid(monkeypatch, tmp_path):
@@ -273,7 +325,156 @@ def test_board_renders_condensed_grid(monkeypatch, tmp_path):
     at.switch_page("surfaces/board.py")
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Today's Predictions"
+    assert _hero_kicker(at) == "THE BOARD"
+
+
+def _dock_bar(at: AppTest) -> str:
+    """The phone dock's one-line summary, blank with no dock."""
+    lines = (
+        re.search(r'class="slip-dock-line">([^<]* legs? · [^<]*)<', m.value) for m in at.markdown
+    )
+    return next((line[1] for line in lines if line), "")
+
+
+@pytest.mark.slow
+def test_a_page_with_nothing_to_show_says_so(monkeypatch, tmp_path):
+    """No snapshot yet, one with no rows, a sport out of season, and a slate that starts on a
+    later day: every money-loop page draws, on a desk and on a phone, and marks what is
+    missing. The all-future slate leaves Tonight and Games their games and only the phone
+    Board, which has no grid to say it, a mark of its own."""
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    for name in vars(data_module):
+        if name.endswith("_PATH"):
+            monkeypatch.setattr(data_module, name, tmp_path / "absent" / name)
+    row = {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96}
+    snapshots = {
+        "absent": None,
+        "no rows": pd.DataFrame([row]).iloc[:0],
+        "out of season": pd.DataFrame([row]),
+        "all future": pd.DataFrame([{**row, "Date": "2099-07-04"}]),
+    }
+    offers = tmp_path / "current_offers.parquet"
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers)
+    for state, snapshot in snapshots.items():
+        if snapshot is not None:
+            snapshot.to_parquet(offers)
+        for mobile in (False, True):
+            st.cache_data.clear()
+            at = AppTest.from_file(str(_APP), default_timeout=30)
+            at.session_state["_force_mobile"] = mobile
+            if state == "out of season":
+                at.session_state["_sport_widget"] = "NHL"
+            for page in ("tonight", "board", "games"):
+                at.switch_page(f"surfaces/{page}.py").run()
+                assert not at.exception, (state, mobile, page)
+                missing = [mark for mark in _empty_marks(at) if mark != "No locked slips"]
+                expected = ["No offers yet"]
+                if state == "all future":
+                    expected = ["No offers match"] if mobile and page == "board" else []
+                assert missing == expected, (state, mobile, page)
+
+
+@pytest.mark.slow
+def test_a_slip_goes_from_the_board_to_the_receipts(monkeypatch, tmp_path):
+    """The money loop on a phone, one session end to end: Tonight's card opens the game, a
+    Board card's detail opens, a leg is added on the Board and one on the Games map, the dock
+    prices the pair, the slip locks, and Receipts shows its pending ticket.
+
+    A phone draws native cards and the dock, which AppTest can press. The map's star is the
+    one step it cannot: the component's value is landed in its slot, as the frontend leaves it.
+    """
+    from tests.golden.test_receipts import HISTORY
+
+    # The Board opens on the owner's today.
+    day = pd.Timestamp.now("America/Chicago").date()
+    legs = [
+        {
+            **_OFFER_ROWS[0],
+            "Player": player,
+            "Team": team,
+            "Opponent": opponent,
+            "Home": team == "SAS",
+            "Date": day.isoformat(),
+            "Commence": (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=1)).isoformat(),
+            "Market Level": "player",
+            "Main Line": True,
+            "Pick": True,
+            "Fit Prob": 0.62,
+            "Offer Fit Prob": 0.62,
+            "Fit Median": None,
+            "Moneyline": 0.5,
+            "EV": 1.1,
+        }
+        for player, team, opponent in (
+            ("J. Brunson", "NYK", "SAS"),
+            ("V. Wembanyama", "SAS", "NYK"),
+        )
+    ]
+    pd.DataFrame(legs).to_parquet(tmp_path / "current_offers.parquet")
+    HISTORY.to_parquet(tmp_path / "history.parquet")
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    io_module = importlib.import_module("sportstradamus.helpers.io")
+    for name in vars(data_module):
+        if name.endswith("_PATH"):
+            monkeypatch.setattr(data_module, name, tmp_path / "absent" / name)
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", tmp_path / "current_offers.parquet")
+    for module in (io_module, data_module):
+        monkeypatch.setattr(module, "HISTORY_PATH", tmp_path / "history.parquet")
+        monkeypatch.setattr(module, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+    st.cache_data.clear()
+
+    at = AppTest.from_file(str(_APP), default_timeout=60)
+    at.session_state["_force_mobile"] = True
+
+    def press(key: str) -> None:
+        at.button(key=key).click().run()
+        assert not at.exception, key
+
+    def visit(page: str) -> None:
+        at.switch_page(f"surfaces/{page}.py").run()
+        assert not at.exception, page
+
+    at.run()
+    game = f"NBA · SAS vs NYK · {day.isoformat()}"
+    press(f"tonight_go_{game}")
+    assert _hero_kicker(at) == "THE CONSTELLATION"
+    assert at.selectbox(key="game_select").value == game
+
+    visit("board")
+    press("offer_card_detail_0")
+    assert any('class="omen-seal"' in m.value for m in at.markdown)
+    press("offer_card_add_0")
+    assert _dock_bar(at) == "1 leg · add another to price"
+    press("offer_card_add_0")
+    [toast] = at.toast
+    assert toast.value.endswith(" is already in the slip")
+    assert _dock_bar(at) == "1 leg · add another to price"
+
+    visit("games")
+    at.session_state["cb_constellation"] = {
+        "seq": 1,
+        "lit": {star_key(legs[1], ladder_mains(pd.DataFrame(legs))): True},
+        "detail": None,
+    }
+    at.run()
+    assert not at.exception
+    assert [leg["player"] for leg in at.session_state["slip_legs"]] == [
+        "J. Brunson",
+        "V. Wembanyama",
+    ]
+    # Two fitted 0.62 legs at 1.85x each, on Underdog's 3.5x two-pick.
+    priced = _dock_bar(at)
+    assert priced.startswith("2 legs · EV ") and not priced.endswith("$0")
+
+    press("slip_dock_toggle")
+    press("slip_dock_lock")
+    assert [toast.value for toast in at.toast] == ["Slip locked"]
+    assert _dock_bar(at) == ""
+    visit("receipts")
+    assert any("**PENDING**" in m.value for m in at.markdown)
+    shown = " ".join(c.value for c in at.caption)
+    assert "Underdog · Power · 2 legs" in shown
+    assert "J. Brunson" in shown and "V. Wembanyama" in shown
 
 
 # Mirrors prediction/parlay.py's row-construction contract: legs is a
@@ -288,9 +489,8 @@ _PARLAY_ROWS = [
         "Legs Resolved": 2,
         "Misses": 0,
         "Boost": 3.0,
-        "P": 0.42,
-        "Indep P": 0.35,
-        "Model EV": 0.44,  # p_corr = 0.44/3 > p_indep = 0.35/3 ⇒ scatter "above line"
+        "Fit Indep P": 0.35,
+        "EV": 0.44,  # p_corr = 0.44/3 > p_indep = 0.35/3 ⇒ scatter "above line"
         "legs": [
             {"player": "J. Brunson", "market": "PTS", "league": "NBA"},
             {"player": "K. Towns", "market": "REB", "league": "NBA"},
@@ -306,9 +506,8 @@ _PARLAY_ROWS = [
         "Legs Resolved": 2,
         "Misses": 1,
         "Boost": 3.0,
-        "P": 0.55,
-        "Indep P": 0.40,
-        "Model EV": 0.38,  # p_corr = 0.38/3 < p_indep = 0.40/3 ⇒ scatter "below line"
+        "Fit Indep P": 0.40,
+        "EV": 0.38,  # p_corr = 0.38/3 < p_indep = 0.40/3 ⇒ scatter "below line"
         "legs": [
             {"player": "A. Wilson", "market": "AST", "league": "NBA"},
             {"player": "A. Wilson", "market": "TOV", "league": "NBA"},
@@ -319,8 +518,8 @@ _PARLAY_ROWS = [
 ]
 
 
-def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
-    """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section.
+def _correlations_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+    """Lab Correlations over a parlay history of ``rows``.
 
     ``load_parlays`` reads through ``helpers.io.read_parlay_hist``, which reads
     ``io``'s own ``PARLAY_HIST_PATH`` binding directly rather than the name
@@ -328,7 +527,7 @@ def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     ~1.7M-row production ``parlay_hist.parquet`` loads instead of the fixture.
     """
     fixture = tmp_path / "parlay_hist.parquet"
-    pd.DataFrame(_PARLAY_ROWS).to_parquet(fixture)
+    pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_PATH", fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
     monkeypatch.setattr("sportstradamus.dashboard.data.PARLAY_HIST_PATH", fixture)
@@ -339,7 +538,78 @@ def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     at._page_hash = calc_hash("lab-correlations")  # see module docstring
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Correlations & Parlays"
+    return at
+
+
+def _section_hints(at: AppTest) -> dict[str, str]:
+    """Every ``hero.section`` heading on the page that carries a hover hint, name to hint."""
+    pattern = r'class="section-kicker"[^>]*? title="([^"]*)">◈ ([^<]*)<'
+    return {
+        html.unescape(name): html.unescape(hint)
+        for m in at.markdown
+        for hint, name in re.findall(pattern, m.value)
+    }
+
+
+def _empty_marks(at: AppTest) -> list[str]:
+    """What each eclipse mark on the page says is missing, in page order."""
+    pattern = r'class="empty-mark" title="([^"]*)"'
+    return [html.unescape(t) for m in at.markdown for t in re.findall(pattern, m.value)]
+
+
+def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
+    """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section."""
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    assert _hero_kicker(at) == "CORRELATIONS"
+
+
+def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path):
+    """The value-add scatter marked a hit green and a miss red on one shape: colour alone."""
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    scatter = json.loads(at.get("plotly_chart")[0].proto.spec)
+    shapes = {trace["name"]: trace["marker"]["symbol"] for trace in scatter["data"][:2]}
+    assert set(shapes) == {"Hit", "Miss"}
+    assert shapes["Hit"] != shapes["Miss"]
+
+
+def test_lab_correlations_says_what_its_charts_leave_out(monkeypatch, tmp_path):
+    """The calibration bins stop at the 95th percentile of the predictions and the pair matrix
+    blanks a thin pair; each section's hover now says so, the calibration with its count."""
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    hints = _section_hints(at)
+    # The fixture's two predictions are 0.147 and 0.127: the first lies past the last bin.
+    assert "95% quantile" in hints["Calibration"]
+    assert "1 of 2 parlays outside them are not drawn" in hints["Calibration"]
+    assert "fewer than 3 team samples is left blank" in hints["Pair matrix"]
+
+
+def test_lab_correlations_marks_a_section_with_nothing_to_draw(monkeypatch, tmp_path):
+    """Parlays that never carry both chances have no value-add to plot, and a league whose
+    summary holds no opposing pair has no opposing matrix: each says so instead of leaving a
+    bare heading, a blank grid or a crash."""
+    summary = pd.DataFrame(
+        [
+            {
+                "market_a": "PTS",
+                "market_b": "AST",
+                "rho_mean": 0.3,
+                "n_teams": 9,
+                "scope": "same_team",
+            }
+        ]
+    )
+    summary.to_parquet(tmp_path / "corr.parquet")
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.data._corr_market_summary_path",
+        lambda league: tmp_path / "corr.parquet",
+    )
+    rows = [{**_PARLAY_ROWS[0], "EV": None}, {**_PARLAY_ROWS[1], "Fit Indep P": None}]
+    at = _correlations_lab(monkeypatch, tmp_path, rows)
+    assert [mark for mark in _empty_marks(at) if "both chances" in mark]
+
+    at.radio(key="corr_heatmap_scope").set_value("opposing").run()
+    assert not at.exception
+    assert [mark for mark in _empty_marks(at) if "opposing" in mark.lower()]
 
 
 def _diag_row(league: str, market: str, i: int) -> dict:
@@ -391,9 +661,8 @@ _DIAG_ROWS = (
 )
 
 
-def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, tmp_path):
-    """P8 Task B4 smoke: Lab Diagnostics navigates clean with the worst-BSS-first table,
-    the "start here" tiles, and the Family/Norm meta columns.
+def _diagnostics_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+    """Lab Diagnostics over a prediction history of ``rows``.
 
     ``load_history`` reads through ``helpers.io.read_history``, which reads ``io``'s own
     ``HISTORY_PATH`` binding directly rather than the name ``dashboard.data`` imports —
@@ -401,40 +670,9 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     above. Also needs ``st.cache_data.clear()`` — see the module docstring's third gap.
     """
     fixture = tmp_path / "history.parquet"
-    pd.DataFrame(_DIAG_ROWS).to_parquet(fixture)
-    monkeypatch.setattr("sportstradamus.helpers.io.HISTORY_PATH", fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.HISTORY_PATH", fixture)
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    at.switch_page("surfaces/lab_diagnostics.py")
-    at._page_hash = calc_hash("lab-diagnostics")  # see module docstring
-    at.run()
-    assert not at.exception
-    assert _hero_title(at) == "Market Diagnostics & Forecast Quality"
-    assert any("Start here" in c.value for c in at.caption)
-    assert any("Posted sides only" in c.value for c in at.caption)
-    tile_labels = {m.label for m in at.metric}
-    assert {"NBA - PTS", "NBA - AST"} <= tile_labels
-    assert "NBA - REB" not in tile_labels
-
-
-def test_lab_diagnostics_keeps_a_market_history_names_by_its_platform(monkeypatch, tmp_path):
-    """History keeps Underdog's name for NBA fantasy points, ``fantasy points underdog``,
-    and stat_meta names the cell ``fantasy points prizepicks``: the rows pass the Lab
-    filter and the market table reads the cell's Family beside them.
-    """
-    fixture = tmp_path / "history.parquet"
-    rows = [_diag_row("NBA", "fantasy points underdog", i) for i in range(25)]
     pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.HISTORY_PATH", fixture)
     monkeypatch.setattr("sportstradamus.dashboard.data.HISTORY_PATH", fixture)
-    tables = []
-    monkeypatch.setattr(
-        "sportstradamus.dashboard.components.grid.render_themed_grid",
-        lambda table, **_: tables.append(table),
-    )
     st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
@@ -443,8 +681,69 @@ def test_lab_diagnostics_keeps_a_market_history_names_by_its_platform(monkeypatc
     at._page_hash = calc_hash("lab-diagnostics")  # see module docstring
     at.run()
     assert not at.exception
-    assert "NBA - fantasy points underdog" in {m.label for m in at.metric}
-    assert tables[-1]["Family"].notna().all()
+    return at
+
+
+def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, tmp_path):
+    """P8 Task B4 smoke: Lab Diagnostics navigates clean with the worst-BSS-first table,
+    the "start here" tiles, and the Family/Norm meta columns."""
+    at = _diagnostics_lab(monkeypatch, tmp_path, _DIAG_ROWS)
+    assert _hero_kicker(at) == "DIAGNOSTICS"
+    assert any("Posted sides only" in m.value for m in at.markdown)
+    tile_labels = set(_stat_cells(at))
+    assert {"NBA - PTS", "NBA - AST"} <= tile_labels
+    assert "NBA - REB" not in tile_labels
+    assert any("Share of the posted offers in the current filter" in m.value for m in at.markdown)
+
+
+def test_lab_diagnostics_says_what_its_charts_leave_out(monkeypatch, tmp_path):
+    """The reliability bins open above an even chance, the sharpness view stops at the busiest
+    markets and a thin cell gets no row; each section's hover now says so."""
+    rows = [{**row, "Win Prob": 0.45} if i < 10 else row for i, row in enumerate(_DIAG_ROWS)]
+    hints = _section_hints(_diagnostics_lab(monkeypatch, tmp_path, rows))
+    assert "10 of 50 offers at or under 50% are not drawn" in hints["Reliability"]
+    assert "12 markets" in hints["Sharpness"]
+    assert "fewer than 5" in hints["Accuracy"]
+    assert "fewer than 20" in hints["Murphy decomposition"]
+
+
+def test_lab_diagnostics_reliability_chart_shows_every_bin(monkeypatch, tmp_path):
+    """The axis started at 40%, so a bin that hit less often than that was drawn off the chart."""
+    misses = [
+        {**row, "Win Prob": 0.72, "Bet": "Over", "Actual": row["Line"] - 3}
+        for row in _DIAG_ROWS[:10]
+    ]
+    at = _diagnostics_lab(monkeypatch, tmp_path, [*_DIAG_ROWS, *misses])
+    specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
+    chart = next(s for s in specs if s["data"][0].get("name") == "Perfect calibration")
+    assert chart["layout"]["yaxis"]["range"] == [0, 1]
+
+
+def test_lab_diagnostics_leaves_game_lines_to_their_own_section(monkeypatch, tmp_path):
+    """A settled game line has no trained cell and may have no Win Prob; the market sections
+    skip it, and Accuracy's hover says where it is scored."""
+    line = {
+        **_diag_row("NBA", "full moneyline away loss", 0),
+        "Boost": 2.5,
+        "Win Prob": None,
+        "Game Market": "moneyline",
+        "Game Result": "win",
+        "Game ID": "0022600399",
+    }
+    lines = [{**line, "Player": f"T{i}", "Game Option ID": str(i)} for i in range(25)]
+    at = _diagnostics_lab(monkeypatch, tmp_path, [*_DIAG_ROWS, *lines])
+    assert not [label for label in _stat_cells(at) if "moneyline" in label]
+    hints = _section_hints(at)
+    assert "of 50 offers" in hints["Reliability"]
+    assert "Game line replay" in hints["Accuracy"]
+
+
+def test_lab_diagnostics_marks_a_section_with_too_few_offers(monkeypatch, tmp_path):
+    """Four settled offers are under every section's floor: Accuracy, Bias, Skill and Murphy
+    decomposition stood as bare headings, and each now says why it is empty."""
+    marks = _empty_marks(_diagnostics_lab(monkeypatch, tmp_path, _DIAG_ROWS[:4]))
+    assert sum("has 5 settled offers" in mark for mark in marks) == 3
+    assert sum("has 20 settled offers" in mark for mark in marks) == 1
 
 
 def _training_cell(league: str, market: str, *, ship: bool, n_fails: int) -> dict:
@@ -485,9 +784,8 @@ _TRAINING_ROWS = [
 ]
 
 
-def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path):
-    """P8 Task B5 smoke: Lab Training navigates clean with the g6 Ship-gates columns,
-    the run-at-a-glance strip, and the gate matrix.
+def _training_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+    """Lab Training over a model-stats file of ``rows``, not yet run.
 
     ``MODEL_STATS_PATH`` is imported directly into ``lab_training.py`` (not via
     ``dashboard.data``) — a third binding beyond ``helpers.io`` and ``dashboard.data``
@@ -516,7 +814,7 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     would need the same ``importlib.import_module`` treatment.
     """
     fixture = tmp_path / "model_stats.parquet"
-    pd.DataFrame(_TRAINING_ROWS).to_parquet(fixture)
+    pd.DataFrame(rows).to_parquet(fixture)
     missing_live_metrics = tmp_path / "live_metrics_per_market.parquet"
     st.cache_data.clear()
 
@@ -546,65 +844,182 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     at.run()
     at.switch_page("surfaces/lab_training.py")
     at._page_hash = calc_hash("lab-training")  # see module docstring
+    return at
+
+
+def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path):
+    """P8 Task B5 smoke: Lab Training navigates clean with the g6 Ship-gates columns,
+    the run-at-a-glance strip, and the gate matrix."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Model Training Diagnostics"
-    tile_labels = {m.label: m.value for m in at.metric}
+    assert _hero_kicker(at) == "TRAINING"
+    tile_labels = _stat_cells(at)
     assert tile_labels.get("Cells trained") == "2"
-    assert tile_labels.get("Shipping (all gates)") == "1"
+    assert tile_labels.get("Shipping") == "1"
     assert tile_labels.get("One gate short") == "1"
+    assert "fails or was never graded" in _section_hints(at)["Gate matrix"]
 
 
-def test_lab_modifiers_renders_empty_state(monkeypatch, tmp_path):
-    """Modifier reconciler navigates clean and stops on the empty-slip guard.
+def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
+    """The Ship gates reading put G1's pass at an interval under zero, where a tie within the
+    margin also passes, and G4's on the IQR ratio, which is reported and not tested. G6's bound
+    was marked lower-is-better, and a cell fails it for being too low."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+    at.run()
+    assert not at.exception
+    reading = next(m.value for m in at.markdown if "Six offline ship gates" in m.value)
+    reading = html.unescape(reading)
+    assert f"ci_hi < {GATE1_NONINF_MARGIN}" in reading
+    assert "G4 = PIT-KS" in reading
+    gates = next(d for d in at.dataframe if "g6_star_ci_hi" in d.value.columns)
+    columns = json.loads(gates.proto.columns)
+    assert "higher is better" in columns["g6_star_ci_hi"]["help"]
+    assert columns["g6_recent_corr"]["help"] == "informational"
 
-    ``lab_modifiers.py`` re-executes as a page script every run, so its
-    ``from helpers.io import ...`` bindings re-read the (patched) module
-    attributes — the single ``helpers.io`` patch per path suffices here, plus
-    ``dashboard.data``'s own ``CURRENT_OFFERS_PATH`` binding for the cached
-    offers loader.
+
+def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path):
+    """A filter no trained cell matches drew a funnel of zeros, a bare Gate matrix heading and
+    nine empty tables; the page now says so and stops."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+    at.session_state["lab_filter_selection"] = {"shipped": ["withheld"], "dist": ["ZINB"]}
+    at.run()
+    assert not at.exception
+    assert "No trained cell matches the current filters." in _empty_marks(at)
+    assert not at.get("plotly_chart")
+    assert not at.dataframe
+
+
+@pytest.mark.slow
+def test_a_cell_filter_follows_the_user_across_the_lab_pages(monkeypatch, tmp_path):
+    """A filter chosen on Diagnostics is still chosen, and still named, on Training.
+
+    Streamlit drops a widget's value when another page opens, whatever its key, so the chip
+    strip named for one run a filter the page under it no longer applied, and the choice was
+    gone on the way back. Correlations, whose parlays and market pairs are not cells, drew the
+    same filters and applied none of them.
     """
+    for module in ("sportstradamus.helpers.io", "sportstradamus.dashboard.data"):
+        monkeypatch.setattr(f"{module}.HISTORY_PATH", tmp_path / "history.parquet")
+        monkeypatch.setattr(f"{module}.PARLAY_HIST_PATH", tmp_path / "parlay_hist.parquet")
+    monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+
+    def open_page(page: str) -> list[str]:
+        at.switch_page(f"surfaces/{page}.py")
+        at._page_hash = calc_hash(page.replace("_", "-"))
+        at.run()
+        assert not at.exception
+        return [box.key for box in at.multiselect if box.key.startswith("lab_filter_")]
+
+    open_page("lab_diagnostics")
+    family = at.multiselect(key="lab_filter_dist").options[0]
+    at.multiselect(key="lab_filter_dist").set_value([family]).run()
+
+    assert not open_page("lab_correlations")
+    open_page("lab_training")
+    assert at.multiselect(key="lab_filter_dist").value == [family]
+    assert f"Distribution: {family}" in [caption.value for caption in at.caption]
+
+
+def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tmp_path):
+    from tests.golden.sim_game_rows import sim_games
+
+    forecast = tmp_path / "current_game_forecasts.parquet"
+    sim_games().assign(**{"Game ID": "g1", "Sim Available": True}).to_parquet(forecast)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", tmp_path / "absent")
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_FORECASTS_PATH", forecast)
+    context = tmp_path / "current_game_context.parquet"
+    pd.DataFrame(
+        [["NBA", "BOS/NYK", "2026-12-04", 228.5, 4.0, "NYK", "coinflip", 226.0]],
+        columns=[
+            "League",
+            "Game",
+            "Date",
+            "game_total",
+            "spread",
+            "fav_team",
+            "shape",
+            "baseline_total",
+        ],
+    ).to_parquet(context)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_CONTEXT_PATH", context)
+    st.cache_data.clear()
+    at = AppTest.from_file(str(_APP), default_timeout=30).run()
+    at.switch_page("surfaces/games.py").run()
+    assert not at.exception
+    assert at.selectbox(key="game_select").options == ["NBA · BOS vs NYK · 2026-12-04"]
+    assert any("First half" in m.value and "19.9" in m.value for m in at.markdown)
+    # The hero's glyph has no other text: its name is all a screen reader gets.
+    assert any('role="img" aria-label="Coinflip: ' in m.value for m in at.markdown)
+
+
+def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):
+    """A game is a candidate when the fit priced one of its legs on the platform. NYK/SAS's
+    leg is no slate pick and claims no Kelly, and it is listed; BOS/LAL's Kelly buys it no
+    place without an EV."""
+    rows = [
+        {**_OFFER_ROWS[0], "Kelly": 0.0, "EV": 0.93, "Pick": False},
+        {
+            **_OFFER_ROWS[0],
+            "Team": "BOS",
+            "Opponent": "LAL",
+            "Home": True,
+            "Game": "BOS/LAL",
+            "Player": "J. Tatum",
+            "Kelly": 0.04,
+            "EV": float("nan"),
+            "Pick": False,
+        },
+    ]
+    fixture = tmp_path / "current_offers.parquet"
+    pd.DataFrame(rows).to_parquet(fixture)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", fixture)
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.data.CURRENT_GAME_FORECASTS_PATH", tmp_path / "absent"
+    )
+    st.cache_data.clear()
+
+    at = AppTest.from_file(str(_APP), default_timeout=30)
+    at.run()
+    at.switch_page("surfaces/games.py")
+    at.run()
+    assert not at.exception
+    assert at.selectbox(key="game_select").options == ["NBA · NYK vs SAS · 2026-07-04"]
+
+
+def _modifiers_lab(monkeypatch, tmp_path, rows: list[dict], positions) -> tuple[AppTest, Path]:
+    """Lab Modifiers over a rail slip of ``rows`` (board rows, ``positions`` their depth-chart
+    labels), with the overlay it writes pointed at a temp file that is returned beside it."""
     offers_fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).to_parquet(offers_fixture)
+    pd.DataFrame(rows).assign(Position=positions).to_parquet(offers_fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
     monkeypatch.setattr(
         "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
     )
     monkeypatch.setattr(
-        "sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH",
-        tmp_path / "modifier_overrides.json",
+        "sportstradamus.helpers.io.USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet"
     )
+    overlay_path = tmp_path / "modifier_overrides.json"
+    monkeypatch.setattr("sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH", overlay_path)
     st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
+    at.session_state["slip_legs"] = [build_leg(row) for row in rows]
+    at.session_state["slip_platform"] = "Underdog"
     at.switch_page("surfaces/lab_modifiers.py")
     at._page_hash = calc_hash("lab-modifiers")  # see module docstring
-    at.run()
-    assert not at.exception
-    assert _hero_title(at) == "Modifier Reconciler"
+    return at, overlay_path
 
 
-def test_games_rail_shows_reconciler_chip(monkeypatch, tmp_path):
-    """A ≥2-leg rail renders the "Payout incorrect?" page_link to lab-modifiers."""
-    fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).to_parquet(fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", fixture)
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    at.session_state["slip_legs"] = [
-        build_leg(_OFFER_ROWS[0]),
-        build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5)),
-    ]
-    at.session_state["slip_platform"] = "Underdog"
-    at.switch_page("surfaces/games.py")
-    at.run()
-    assert not at.exception
-    chips = [pl for pl in at.get("page_link") if pl.page == "lab-modifiers"]
-    assert chips and chips[0].label == "Payout incorrect? Report it"
+def _arm_save(at: AppTest, ratio: float) -> None:
+    """Enter an actual quote of ``ratio`` times the expected one and press the first Save."""
+    expected = float(_stat_cells(at)["Expected quote"].rstrip("x"))
+    actual = next(n for n in at.number_input if n.label == "Actual quoted payout (x)")
+    actual.set_value(round(expected * ratio, 2)).run()
+    next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
 
 
 def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
@@ -614,32 +1029,15 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     quick-check prompt (a stale leg multiplier, not a modifier change, is the
     likeliest cause of a residual); the write happens on the second click.
     """
-    offers_fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).assign(Position="G").to_parquet(offers_fixture)
-    monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr(
-        "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
-    )
-    overlay_path = tmp_path / "modifier_overrides.json"
-    monkeypatch.setattr("sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH", overlay_path)
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    at.session_state["slip_legs"] = [
-        build_leg(_OFFER_ROWS[0]),
-        build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5)),
-        build_leg(_OFFER_ROWS[1]),
+    rows = [
+        _OFFER_ROWS[0],
+        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5),
+        _OFFER_ROWS[1],
     ]
-    at.session_state["slip_platform"] = "Underdog"
-    at.switch_page("surfaces/lab_modifiers.py")
-    at._page_hash = calc_hash("lab-modifiers")  # see module docstring
+    at, overlay_path = _modifiers_lab(monkeypatch, tmp_path, rows, "G")
     at.run()
 
-    expected = float(at.metric[0].value.rstrip("x"))
-    at.number_input(key="mod_actual_rail").set_value(round(expected * 0.9, 2)).run()
-    next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
+    _arm_save(at, 0.9)
     assert not at.exception
     assert any("Quick check" in i.value for i in at.info)
     assert not overlay_path.exists()
@@ -648,74 +1046,173 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
     assert list(solved.values()) == [[0.9, 1.0]]
+    # The other direction was never quoted; the record has no way to leave it blank.
+    assert any("opp-dir had no value on record and now reads 1.0" in s.value for s in at.success)
 
 
-def test_lab_modifiers_pair_key_names_a_market_by_the_leagues_own_key(monkeypatch, tmp_path):
-    """The default pair key names a leg's market as ``banned_combos`` does: the league's
-    own key, not the name the platform's map gives the board.
+def test_lab_modifiers_rows_and_an_armed_save_belong_to_the_slip_they_were_entered_for(
+    monkeypatch, tmp_path
+):
+    """A leg dropped from the rail leaves each row reading the leg now in it, with no save armed.
 
-    The legs sit on no board row, so each key is the market alone, with no position prefix.
+    The rows were keyed by their place in the slip, so the leg that moved up a place kept the
+    pair key and multiplier of the leg it replaced, and the quick-check prompt of the old slip
+    stood over the new one, one click from saving a modifier under the wrong pair.
     """
+    rows = [
+        _OFFER_ROWS[0],
+        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST", Line=5.5, Boost=1.7),
+        dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Stat="REB", Line=11.5, Boost=1.6),
+    ]
+    at, _ = _modifiers_lab(monkeypatch, tmp_path, rows, ["G", "F", "C"])
+    at.run()
+    _arm_save(at, 0.9)
+    assert any("Quick check" in i.value for i in at.info)
+
+    at.session_state["slip_legs"] = at.session_state["slip_legs"][1:]
+    at.run()
+
+    assert not at.exception
+    assert [t.value for t in at.text_input] == ["F.AST", "C.REB"]
+    multipliers = [n.value for n in at.number_input if n.label.startswith("multiplier")]
+    assert multipliers == [1.7, 1.6]
+    assert not any("Quick check" in i.value for i in at.info)
+
+
+def test_lab_modifiers_offers_every_locked_slip(monkeypatch, tmp_path):
+    """A custom slip has no headline, so two locked on one day shared a label and the list
+    held only the older one."""
+    at, _ = _modifiers_lab(monkeypatch, tmp_path, _OFFER_ROWS[:2], "G")
+    bridges = build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST"))
+    legs = [build_leg(row) for row in _OFFER_ROWS[:2]]
+    slips = [
+        {
+            "slip_id": slip_id,
+            "headline": "",
+            "saved_at": saved_at,
+            "platform": "Underdog",
+            "status": "pending",
+            "legs": slip_legs,
+        }
+        for slip_id, saved_at, slip_legs in (
+            ("early", "2026-07-04T09:30:00", [*legs, bridges]),
+            ("late", "2026-07-04T18:05:00", legs),
+        )
+    ]
+    pd.DataFrame(slips).to_parquet(tmp_path / "user_slips.parquet")
+    at.run()
+    next(r for r in at.radio if "Locked slip" in r.options).set_value("Locked slip").run()
+
+    picker = next(s for s in at.selectbox if s.label == "Locked slip")
+    assert picker.options == [
+        "Custom slip (2026-07-04 18:05:00)",
+        "Custom slip (2026-07-04 09:30:00)",
+    ]
+    assert len(at.text_input) == 2
+    picker.set_value("early").run()
+    assert not at.exception
+    assert len(at.text_input) == 3
+
+
+def test_lab_modifiers_names_the_leg_each_input_belongs_to(monkeypatch, tmp_path):
+    at, _ = _modifiers_lab(monkeypatch, tmp_path, _OFFER_ROWS[:2], "G")
+    at.run()
+    labels = [box.label for box in (*at.text_input, *at.number_input)]
+    for player in ("J. Brunson", "A. Wilson"):
+        assert len([label for label in labels if player in label]) == 2
+        assert [box for box in at.selectbox if player in box.label]
+
+
+def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
+    """Choosing a game script leaves the slip alone; its load button seeds the constellation,
+    a game line on the preset's own rung and side."""
+    picks = [
+        {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True},
+        {
+            **_OFFER_ROWS[0],
+            "Player": "K. Towns",
+            "Market": "REB",
+            "Stat": "REB",
+            "Fit Prob": 0.5,
+            "EV": 0.93,
+            "Pick": True,
+        },
+    ]
+    total = {
+        **_OFFER_ROWS[0],
+        "Player": "SAS",
+        "Team": "SAS",
+        "Opponent": "NYK",
+        "Market Level": "game",
+        "Game Market": "total",
+        "Game Window": "full",
+        "Game Tie": "push",
+        "Boost": 1.8,
+        "Fit Prob": 0.53,
+        "EV": 0.95,
+        "Win Prob": None,
+        "Model EV": None,
+    }
+    # A line keeps its raw label for both of its market names (``cli._stamp_markets``).
+    rungs = [
+        {**total, "Line": line, "Game Outcome": side}
+        | dict.fromkeys(("Market", "Stat"), f"full total {side} push")
+        | {"Game Option ID": f"{side}-{line}"}
+        for line in (220.5, 221.5)
+        for side in ("over", "under")
+    ]
+    row = {
+        "platform": "Underdog",
+        "League": "NBA",
+        "Game": "NYK/SAS",
+        "Date": "2026-07-04",
+        "story_id": "NYK/SAS#0",
+        "objective": "builder",
+        "headline": "Brunson carries it",
+        "legs": [build_leg(pick) for pick in [*picks, rungs[3]]],
+        "bet_size": 3,
+        "joint_p": 0.26,
+        "model_ev": 1.3,
+        "kelly_stake": 0.0,
+        "lead": True,
+        "lead_side": "Over",
+        "ev": 0.91,
+        "dek": "A close game keeps the starters on the floor.",
+        "sim_joint": 0.31,
+        "script": "tight",
+        "script_joint": 0.42,
+        "script_mark": 4.0,
+        "script_team": "",
+    }
     offers_fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).to_parquet(offers_fixture)
-    monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr(
-        "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
-    )
-    monkeypatch.setattr(
-        "sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH",
-        tmp_path / "modifier_overrides.json",
-    )
+    stories_fixture = tmp_path / "current_game_stories.parquet"
+    pd.DataFrame([*picks, *rungs]).to_parquet(offers_fixture)
+    pd.DataFrame([row, {**row, "objective": "moon"}]).to_parquet(stories_fixture)
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers_fixture)
+    monkeypatch.setattr(data_module, "CURRENT_GAME_STORIES_PATH", stories_fixture)
+    monkeypatch.setattr(data_module, "CURRENT_PARLAYS_PATH", tmp_path / "no_parlays.parquet")
     st.cache_data.clear()
 
-    skater = dict(_OFFER_ROWS[0], League="NHL", Player="Skater", Market="AST", Stat="assists")
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
-    at.session_state["slip_legs"] = [
-        build_leg(skater),
-        # A leg saved while the board's Stat copied its Market.
-        build_leg(dict(skater, Player="Winger", Market="PTS", Stat="PTS")),
-        build_leg(dict(_OFFER_ROWS[1], Player="Guard", Market="fantasy points underdog")),
-    ]
-    at.session_state["slip_platform"] = "Underdog"
-    at.switch_page("surfaces/lab_modifiers.py")
-    at._page_hash = calc_hash("lab-modifiers")  # see module docstring
+    at.switch_page("surfaces/games.py")
     at.run()
     assert not at.exception
-    assert [at.text_input(key=f"mod_key_rail_{i}").value for i in range(3)] == [
-        "assists",
-        "points",
-        "fantasy points prizepicks",
-    ]
+    assert any(f"<p>{row['dek']}</p>" in m.value for m in at.markdown)
+    # The prose carries no figure: the read behind it shows beside it.
+    [read] = [m.value for m in at.markdown if "Land together" in m.value]
+    assert "31%" in read and "If margin within 4" in read and "42%" in read
+    assert at.selectbox(key="cascade_story").options == [row["headline"]]
+    assert not at.session_state["slip_legs"]
+    next(b for b in at.button if b.label == "Load into constellation").click().run()
+    assert not at.exception
+    *players, line = at.session_state["slip_legs"]
+    assert [leg["player"] for leg in players] == ["J. Brunson", "K. Towns"]
+    assert (line["game_option_id"], line["line"]) == ("under-221.5", 221.5)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "Order-dependent pre-existing flake, not a product bug: when an earlier test in "
-        "the same xdist worker has already called dashboard.data.load_current_offers() "
-        "against the real data/runtime/current_offers.parquet, this test's own tmp_path "
-        "fixture (3 synthetic rows) gets shadowed by that stale (3763-row) cached result, "
-        "so the leg->offer lookup can't attach the 'G.' position prefix to any pair key "
-        "and every pair reads as unknown instead of on-record. Confirmed unrelated to any "
-        "single change: reproduces identically on a clean baseline worktree with 5 no-op "
-        "`assert True` tests added anywhere in tests/golden/ — any change to total test "
-        "count reshuffles xdist's worker distribution enough to trigger or dodge it. "
-        "Root cause is deeper than a missing cache key: st.cache_data.clear() (both the "
-        "blanket call this test already makes, and a targeted "
-        "_load_current_offers_cached.clear()), keying the cache on an explicit (path, "
-        "mtime) tuple instead of mtime alone, and even monkeypatching "
-        "dashboard.data.load_current_offers directly to a lambda all failed identically — "
-        "the function object AppTest resolves inside the rerun is provably the original, "
-        "unpatched one, meaning AppTest's script-rerun mechanism isn't re-resolving "
-        "`from ... import` bindings the way its own execution model implies. Fixing this "
-        "for real means reading streamlit.testing.v1's rerun internals, not dashboard "
-        "code. strict=False so this stops being reported as a failure if a future "
-        "xdist shuffle happens to dodge it again — do not remove this marker without "
-        "either fixing the underlying AppTest behavior or re-confirming the flake."
-    ),
-    strict=False,
-)
+@pytest.mark.slow
 def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_path):
     """All-known-pair residual opens pairwise isolation; a pair quote updates its modifier.
 
@@ -723,19 +1220,12 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     overlay) leave the residual with no unique attribution — confirming the save opens
     the per-pair payout inputs, and one entered pair quote re-solves just that modifier.
     """
-    offers_fixture = tmp_path / "current_offers.parquet"
     rows = [
         _OFFER_ROWS[0],
-        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5),
-        dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Line=11.5),
+        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST", Line=5.5),
+        dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Stat="REB", Line=11.5),
     ]
-    pd.DataFrame(rows).assign(Position="G").to_parquet(offers_fixture)
-    monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr(
-        "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
-    )
-    overlay_path = tmp_path / "modifier_overrides.json"
+    at, overlay_path = _modifiers_lab(monkeypatch, tmp_path, rows, "G")
     overlay_path.write_text(
         json.dumps(
             {
@@ -754,30 +1244,17 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
             }
         )
     )
-    monkeypatch.setattr("sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH", overlay_path)
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    at.session_state["slip_legs"] = [
-        build_leg(_OFFER_ROWS[0]),
-        build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5)),
-        build_leg(dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Line=11.5)),
-    ]
-    at.session_state["slip_platform"] = "Underdog"
-    at.switch_page("surfaces/lab_modifiers.py")
-    at._page_hash = calc_hash("lab-modifiers")  # see module docstring
     at.run()
 
-    expected = float(at.metric[0].value.rstrip("x"))
-    at.number_input(key="mod_actual_rail").set_value(round(expected * 0.9, 2)).run()
-    next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
+    _arm_save(at, 0.9)
     next(b for b in at.button if b.label == "Confirm save").click().run()
     assert any("Quote each pair alone" in i.value for i in at.info)
 
     # Pair 0 is PTS & AST (legs 0+1, 1.85 x 1.85); quote implies its modifier moved to 0.85.
     pair_quote = round(0.98 * 1.85 * 1.85 * 0.85, 3)
-    at.number_input(key="mod_pairq_rail_0").set_value(pair_quote).run()
+    next(n for n in at.number_input if n.label.startswith("Pair payout")).set_value(
+        pair_quote
+    ).run()
     next(b for b in at.button if b.label == "Update stale modifiers").click().run()
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
@@ -785,54 +1262,113 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     assert solved["G.PTS & G.REB"] == [0.95, 1.0]
 
 
-def test_app_boots_mobile_with_dock(monkeypatch, tmp_path):
-    """Forced-mobile boot: app renders, and a seeded slip mounts the dock bar.
-
-    Seeds ``current_offers`` because the default Tonight surface ``st.stop()``s
-    on an empty board, which halts the script before ``app.py`` reaches the
-    dock render — with no runtime parquets (CI) the toggle would never mount.
-    """
-    fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).to_parquet(fixture)
+@pytest.mark.slow
+def test_the_phone_dock_shows_on_a_page_that_stops_early(monkeypatch, tmp_path):
+    """The slip rides every surface. Tonight with offers draws to its end; without them, and
+    Receipts without a history, call ``st.stop()``, which ends the script that draws the dock.
+    A leg removed in the dock leaves the bar in the same press."""
+    offers = tmp_path / "current_offers.parquet"
+    pd.DataFrame(_OFFER_ROWS).to_parquet(offers)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
-    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", fixture)
-    st.cache_data.clear()
-    at = AppTest.from_string(_WRAPPER, default_timeout=30)
-    at.session_state["_force_mobile"] = True
-    at.session_state["slip_legs"] = [
-        {
-            "player": "Jalen Brunson",
-            "team": "NYK",
-            "market": "PTS",
-            "stat": "PTS",
-            "bet": "Over",
-            "line": 25.5,
-            "league": "NBA",
-            "game": "NYK/BOS",
-            "date": "2026-07-16",
-            "platform": "Underdog",
-            "win_prob": 0.6,
-            "boost": 1.0,
-            "push_prob": 0.0,
-            "kelly": 0.05,
-        },
-        {
-            "player": "Jayson Tatum",
-            "team": "BOS",
-            "market": "PTS",
-            "stat": "PTS",
-            "bet": "Over",
-            "line": 27.5,
-            "league": "NBA",
-            "game": "NYK/BOS",
-            "date": "2026-07-16",
-            "platform": "Underdog",
-            "win_prob": 0.58,
-            "boost": 1.0,
-            "push_prob": 0.0,
-            "kelly": 0.04,
-        },
+    monkeypatch.setattr(data_module, "HISTORY_PATH", tmp_path / "absent")
+    legs = [build_leg({**row, "Fit Prob": 0.52, "EV": 0.96}) for row in _OFFER_ROWS]
+    for page, snapshot in (
+        ("tonight", offers),
+        ("tonight", tmp_path / "absent"),
+        ("receipts", offers),
+    ):
+        monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", snapshot)
+        st.cache_data.clear()
+        at = AppTest.from_file(str(_APP), default_timeout=30)
+        at.session_state["_force_mobile"] = True
+        at.session_state["slip_legs"] = list(legs)
+        at.session_state["slip_dock_open"] = True
+        at.switch_page(f"surfaces/{page}.py").run()
+        assert not at.exception, (page, snapshot)
+        assert _dock_bar(at).startswith("2 legs · "), (page, snapshot)
+        at.button(key="slip_dock_rm_0").click().run()
+        assert not at.exception, (page, snapshot)
+        assert _dock_bar(at) == "1 leg · add another to price", (page, snapshot)
+
+
+_COMPONENT = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "src"
+    / "sportstradamus"
+    / "dashboard"
+    / "components"
+    / "profit_sim.py"
+)
+
+
+_FAKE_SUMMARY = {
+    "mean_final": 1234.0,
+    "roi": 0.234,
+    "max_drawdown": 0.1,
+    "sharpe": 1.5,
+    "win_rate": 0.55,
+}
+
+
+def test_summary_table_block_builds_rows_via_summarize_runs() -> None:
+    src = _COMPONENT.read_text(encoding="utf-8")
+    start = src.rindex("\n", 0, src.index("summary_rows = []")) + 1
+    end = src.index("\n", src.index("summary_df = pd.DataFrame(summary_rows)")) + 1
+    block = textwrap.dedent(src[start:end])
+    ns = {
+        "pd": pd,
+        "all_results": {"Moderate": pd.DataFrame({"run": [0], "bankroll": [1234.0]})},
+        "initial_bankroll": 1000,
+        "summarize_runs": lambda result, initial_bankroll: _FAKE_SUMMARY,
+    }
+    exec(compile(block, str(_COMPONENT), "exec"), ns)
+
+    df = ns["summary_df"]
+    assert list(df["Strategy"]) == ["Moderate"]
+    assert list(df["Final Bankroll"]) == ["$1,234"]
+    assert list(df["ROI"]) == ["+23.4%"]
+    assert list(df["Max Drawdown"]) == ["10.0%"]
+    assert list(df["Sharpe Ratio"]) == ["1.500"]
+    assert list(df["Win% (daily)"]) == ["55.0%"]
+
+
+def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(monkeypatch):
+    """A note with a verdict reads as a delta (arrow from its sign, green or red); a note
+    without one stays gray context. A section heading carries its long wording on hover."""
+    from sportstradamus.dashboard.components import hero
+    from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+
+    drawn = []
+    monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.stat_strip(
+        [
+            hero.Stat("Brier", "0.2210", "-0.2% vs book", good=False),
+            hero.Stat("ROI", "+4.0%", "+12.0u", good=True),
+            hero.Stat("CLV beat rate", "38.4%", "290,816 legs"),
+        ]
+    )
+    worse, better, context = drawn.pop().split('<span class="stat"')[1:]
+    assert f'color:{RED}">▼ -0.2% vs book' in worse
+    assert f'color:{GREEN}">▲ +12.0u' in better
+    assert f'color:{GRAY}">290,816 legs' in context
+
+    hero.section("By side", hint="Realized by side at platform payouts")
+    assert drawn == [
+        '<div class="section-kicker" role="heading" aria-level="2" '
+        'title="Realized by side at platform payouts">◈ By side</div>'
     ]
-    at.run()
-    assert not at.exception
-    assert any(b.key == "slip_dock_toggle" for b in at.button)
+
+
+def test_marks_that_speak_only_through_a_hover_title_carry_an_accessible_name(monkeypatch):
+    """A hover title on a plain ``<div>`` names nothing for a screen reader, and these marks
+    have no other text: the empty state's eclipse, a chart's seal and its legend glyphs."""
+    from sportstradamus.dashboard.components import hero
+
+    drawn = []
+    monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.empty_mark("No slips yet")
+    hero.reading("Dots on the line are fair", hero.legend_mark("●", hero.GRAY, "Standard line"))
+    empty, reading = drawn
+    assert 'role="img" aria-label="No slips yet"' in empty
+    assert 'role="img" aria-label="Dots on the line are fair"' in reading
+    assert 'role="img" aria-label="Standard line"' in reading

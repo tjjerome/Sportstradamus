@@ -1,6 +1,6 @@
 """Nested-CV fit body for the two-part strategy.
 
-Moved verbatim from the two-part calibrator: a five-fold Player-grouped outer CV
+A five-fold Player-grouped outer CV
 that fits the boundary-plus-positive maps, settles the line endpoints, and scores
 the honest out-of-fold PIT and quoted-line arrays. Group codes are discovered from
 the position column and persisted as the positive-map keys.
@@ -12,23 +12,19 @@ import numpy as np
 from sklearn.model_selection import GroupKFold
 
 from sportstradamus.helpers.distributions import apply_temperature
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.training.group_conditional_cdf._boundary import (
     apply_models,
     fit_models,
     mapped_boundary,
     positive_conditional_pit,
 )
-from sportstradamus.training.group_conditional_cdf._config import (
-    StrategyConfig,
-    discover_codes,
-    positive_groups,
-)
+from sportstradamus.training.group_conditional_cdf._config import discover_codes, positive_groups
 from sportstradamus.training.group_conditional_cdf._contracts import (
     CDF_BRANCH_TOLERANCE,
     PLAYER_CV_FOLDS,
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
     ROLE_VALUES,
+    TWO_PART_SCHEMA_VERSION,
     TwoPartCalibrationBlob,
     TwoPartCalibrationFit,
 )
@@ -40,10 +36,11 @@ from sportstradamus.training.group_conditional_cdf._validation import (
     two_part_fit_inputs,
     validated_two_part_blob,
 )
+from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 
 
 def fit_two_part(
-    config: StrategyConfig, *args, residual_positions=(), grouping="role_by_position"
+    *args, residual_positions=(), grouping="role_by_position"
 ) -> TwoPartCalibrationFit:
     """Fit the two-part strategy by nested five-fold Player CV."""
     position_codes = discover_codes(args[11])
@@ -159,8 +156,8 @@ def fit_two_part(
         rows, uniforms, *final_selection.lambdas, groups, residual_positions, grouping
     )
     blob: TwoPartCalibrationBlob = {
-        "kind": config.candidate_name,
-        "schema_version": config.schema_version,
+        "kind": TWO_PART_STRATEGY,
+        "schema_version": TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
         "temperature": final_temperature,
@@ -189,8 +186,6 @@ def fit_two_part(
         blob=blob,
         oof_pit_draws=oof_pit,
         oof_positive_pit=oof_positive,
-        oof_mapped_low=oof_line_low,
-        oof_mapped_high=oof_line_high,
         oof_mapped_under=oof_mapped_under,
         oof_candidate_over=oof_candidate,
         oof_pooled_over=oof_pooled,

@@ -20,6 +20,7 @@ from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.cli import Source
 from sportstradamus.collectors.fantasypoints.session import renew_session
 from sportstradamus.collectors.fantasypoints.transform import (
+    NFL_REGULAR_SEASON_WEEKS,
     parquet_path_for_spec,
     parse_table_response,
 )
@@ -37,10 +38,6 @@ CATALOG_PATH = Path(str(pkg_resources.files(data) / "config" / "fantasypoints_en
 # like they came from the logged-in SPA.
 _FP_REFERER = "https://fantasypointsdata.com/"
 _FP_ORIGIN = "https://fantasypointsdata.com"
-
-# NFL regular season is 18 weeks. The default-week inference clamps to this
-# range; the user can always pass --week explicitly.
-NFL_REGULAR_SEASON_WEEKS = 18
 
 # Wildcard, divisional, conference championship, Super Bowl — the four
 # postseason "weeks" the API's ``postWeeks`` filter accepts.
@@ -135,7 +132,6 @@ def _dispatch(
     season: int,
     week: int,
     mode: Mode = DEFAULT_MODE,
-    use_cache: bool = True,
     split_weeks: Sequence[int] | None = None,
 ) -> dict | list | str | bytes:
     """GET one endpoint spec with its catalog filters plus the period window.
@@ -149,9 +145,6 @@ def _dispatch(
     per entity-week (``fp-fetch season``); ``week`` then only renders the
     catalog's ``{week}`` placeholder, which the window overrides, and
     ``mode`` is unused.
-
-    ``use_cache`` is accepted for CLI symmetry; the new API has no cache
-    control, so it is ignored.
     """
     period = (
         split_period_params(season=season, folder_weeks=split_weeks)
@@ -162,14 +155,6 @@ def _dispatch(
     return client.get(spec.url, params=params, headers=spec.extra_headers, accept="json")
 
 
-def _render_request_body(spec: EndpointSpec, **_context) -> None:
-    """No request bodies on this API; the run report records the URL instead.
-
-    Required by the week-centric command builders, which call it
-    unconditionally.
-    """
-
-
 FP_SOURCE = Source(
     name="fp-fetch",
     help="Snapshot Fantasy Points Data Suite tools to disk.",
@@ -178,7 +163,6 @@ FP_SOURCE = Source(
     default_context=_default_context,
     path_for=parquet_path_for_spec,
     dispatch=_dispatch,
-    render_request_body=_render_request_body,
     transform=parse_table_response,
     verify_fn=verify_catalog,
     renew_auth=renew_session,

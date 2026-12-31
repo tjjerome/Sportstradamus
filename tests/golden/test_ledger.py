@@ -1,441 +1,467 @@
-"""Pin the twice-daily commit orchestrator of ``strategies.ledger``:
-idempotency across repeat calls, the committed-record schema, invalid
-run_slot handling, empty-universe no-op, Kelly-growth resizing, and the
-``even_picks`` persona's own pool and place in the draw order.
-
-Every test monkeypatches ``build_candidate_universe`` to small, fixed
-synthetic ``LedgerCandidate`` pools and redirects ``_ledger_store.entries_path``
-into ``tmp_path`` -- this repo runs pytest-xdist with ``-n auto``, so a test
-touching the real ``data/ledger/`` path would race across parallel workers.
-No test hits the network or runs a real scrape.
-"""
+"""Paper entries, the persisted ledger and pickem search inputs."""
 
 from __future__ import annotations
 
-import dataclasses
 import datetime
-from decimal import Decimal
 
-from sportstradamus.strategies import _ledger_selection, _ledger_store, ledger
-from sportstradamus.strategies._ledger_selection import LedgerCandidate, from_recommended_entry
-from sportstradamus.strategies.underdog_pickem import RecommendedEntry
+import numpy as np
+import pandas as pd
+import pytest
+
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
+from sportstradamus.books import PLATFORMS
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers import io as helpers_io
+from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
+from sportstradamus.strategies import (
+    entry_boards,
+    entry_replay,
+    ledger,
+    ledger_store,
+    underdog_pickem,
+)
+from sportstradamus.strategies import ledger_selection as sel
 
 DATE = datetime.date(2026, 7, 12)
 
 
 def _redirect_store(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
-        _ledger_store,
+        ledger_store,
         "entries_path",
         lambda date: tmp_path / f"{date.isoformat()}.jsonl",
     )
 
 
-def _canonical_leg(player: str, platform: str = "Underdog", boost: float = 1.0) -> dict:
+def _store_record(
+    rec_id: str,
+    run_slot: str = "morning",
+    persona: str = "safe",
+    replicate_id: int = 0,
+) -> dict:
     return {
-        "player": player,
-        "team": "",
-        "market": "",
-        "stat": "PTS",
-        "bet": "Over",
-        "line": 4.5,
-        "league": "NBA",
-        "game": "",
-        "date": "2026-07-12",
-        "platform": platform,
-        "win_prob": 0.6,
-        "boost": boost,
-        "push_prob": 0.0,
-        "kelly": 0.0,
+        "id": rec_id,
+        "legs": ["Player A Over 20.5 PTS"],
+        "legs_players": ["Player A"],
+        "lines": [20.5],
+        "model_probs": [0.55],
+        "book_devig": [0.52],
+        "stake": "12.34",
+        "policy_version": "policy_v1",
+        "git_sha": "deadbeef",
+        "committed_at": "2026-07-12T12:00:00Z",
+        "persona": persona,
+        "run_slot": run_slot,
+        "replicate_id": replicate_id,
+        "game_span": 1,
+        "contest_variant": "power",
+        "entry_size": 2,
+        "joint_prob": 0.3,
+        "payout_multiplier": 3.0,
+        "ev": 0.1,
+        "date": DATE.isoformat(),
     }
 
 
-def _candidate(
-    cand_id: str,
-    players: frozenset[str],
+def test_copies_that_draw_the_same_candidate_each_keep_it(monkeypatch, tmp_path) -> None:
+    """A candidate's id is the same whoever draws it. Up to policy_v3 the store kept an id
+    once per day, so a copy lost every candidate an earlier copy had drawn."""
+    _redirect_store(monkeypatch, tmp_path)
+    ledger_store.append_entries(DATE, [_store_record("shared", persona="safe", replicate_id=0)])
+
+    written = ledger_store.append_entries(
+        DATE,
+        [
+            _store_record("shared", persona="safe", replicate_id=1),
+            _store_record("shared", persona="high_ev", replicate_id=0),
+        ],
+    )
+
+    assert written == 2
+    assert sorted(ledger_store.entry_key(rec) for rec in ledger_store.read_records(DATE)) == [
+        ("shared", "high_ev", 0),
+        ("shared", "safe", 0),
+        ("shared", "safe", 1),
+    ]
+
+
+def test_copy_cannot_hold_a_candidate_twice_in_a_day(monkeypatch, tmp_path) -> None:
+    _redirect_store(monkeypatch, tmp_path)
+    morning = _store_record("shared", run_slot="morning", persona="safe", replicate_id=0)
+    afternoon = _store_record("shared", run_slot="afternoon", persona="safe", replicate_id=0)
+
+    assert ledger_store.append_entries(DATE, [morning, dict(morning)]) == 1
+    assert ledger_store.append_entries(DATE, [afternoon]) == 0
+    assert ledger_store.read_records(DATE) == [morning]
+
+
+def _scored_record(**values) -> dict:
+    """One scored record with every column the scoring hands the search, typed as it leaves them."""
+    record = dict.fromkeys([*SCORED_RECORD_COLS, *EV_STAMP_COLS], 0.5)
+    record |= {
+        "League": "NBA",
+        "Date": "2026-12-10",
+        "Commence": "2026-12-11T00:30:00Z",
+        "Team": "BOS",
+        "Opponent": "LAL",
+        "Home": True,
+        "Player": "Jayson Tatum",
+        "Market": "Points",
+        "Market Level": "player",
+        "Line": 27.5,
+        "Bet": "Over",
+        "Player position": 3,
+        "Dist": "SkewNormal",
+        "Model Version": "20261124.none.f8bb8d74",
+        "Model PIT Recal": None,
+        "Skew Cal": 1.2,
+        "Quote Source": "odds_api",
+        "Quote Authenticity": "authentic",
+        "Quote Observed At": pd.Timestamp("2026-12-10 14:05:50.541181"),
+        "Book Count": 3,
+        "Book Class": "A",
+        "Book Observed At": pd.Timestamp("2026-12-10 14:05:50.541181"),
+        "Sim Prob": np.nan,
+        "Sim Mean": np.nan,
+        "Pick": True,
+    }
+    return record | values
+
+
+_UNQUOTED = {
+    "Quote Source": None,
+    "Quote Authenticity": None,
+    "Quote Books": np.nan,
+    "Quote Line": np.nan,
+    "Quote Observed At": pd.NaT,
+    "Book Prob": np.nan,
+    "Book Mean": np.nan,
+    "Book Count": 0,
+    "Book Observed At": pd.NaT,
+}
+
+
+def _pool() -> dict[str, list[dict]]:
+    """Both platforms' records: a quoted and an unquoted leg, a combo, a model with a PIT map
+    and one without its skew calibration, Sleeper's blank tip-off and its unsimulated legs."""
+    return {
+        "Underdog": [
+            _scored_record(),
+            _scored_record(
+                Player="Jaylen Brown",
+                Home=False,
+                Pick=False,
+                **{"Player position": -1, "Model PIT Recal": '{"kind": "isotonic_pit"}'},
+                **_UNQUOTED,
+            ),
+            _scored_record(Player="Jayson Tatum + Jaylen Brown", **{"Skew Cal": None}),
+        ],
+        "Sleeper": [
+            _scored_record(League="NFL", Player="Josh Allen", Commence="", **_UNQUOTED),
+            _scored_record(
+                League="NFL", Player="James Cook", Commence="", Line=np.nan, **_UNQUOTED
+            ),
+        ],
+    }
+
+
+def test_the_pool_builds_the_frame_the_search_builds_from_the_records_written(
+    monkeypatch, tmp_path
+) -> None:
+    """``find_correlation`` starts with ``pd.DataFrame(offers)``: the same frame, dtypes and all,
+    an int ``Player position`` (it labels a slot only when it holds an int) and the dates and
+    names it compares as strings among them."""
+    monkeypatch.setattr(helpers_io, "LEDGER_POOL_PATH", tmp_path / "ledger_pool.parquet")
+    pool = _pool()
+
+    helpers_io.write_ledger_pool(pool)
+    read = helpers_io.read_ledger_pool()
+
+    for platform, records in pool.items():
+        pd.testing.assert_frame_equal(pd.DataFrame(read[platform]), pd.DataFrame(records))
+    assert type(read["Underdog"][0]["Player position"]) is int
+
+
+def _offer_row(
+    player: str,
+    game: str,
     *,
-    contest_variant: str = "power",
-    entry_size: int = 2,
-    joint_prob: float = 0.5,
-    ev: float = 0.1,
-    stake: Decimal = Decimal("10"),
+    market: str = "Rebounds",
+    league: str = "NBA",
+    win_prob: float = 0.60,
+    fit_prob: float | None = None,
+    market_prob: float = 0.56,
+    line: float = 4.5,
+    boost: float = 1.0,
+    push_prob: float = 0.0,
     platform: str = "Underdog",
-) -> LedgerCandidate:
-    return LedgerCandidate(
-        id=cand_id,
-        contest_variant=contest_variant,
-        entry_size=entry_size,
-        legs=tuple(f"{p} Over 4.5 rebounds - 60.0%, 1.6x" for p in players),
-        canonical_legs=tuple(_canonical_leg(p, platform=platform) for p in players),
-        players=players,
-        game_span=1,
-        joint_prob=joint_prob,
-        payout_multiplier=3.0,
-        ev=ev,
-        stake=stake,
-        platform=platform,
-        lines=tuple(4.5 for _ in players),
-        model_probs=tuple(0.6 for _ in players),
-        book_devig=tuple(0.55 for _ in players),
-    )
-
-
-def _small_universe() -> list[LedgerCandidate]:
-    return [
-        _candidate("cand-1", frozenset({"Player A", "Player B"})),
-        _candidate("cand-2", frozenset({"Player C", "Player D"}), joint_prob=0.4, ev=0.2),
-        _candidate("cand-3", frozenset({"Player E", "Player F"}), joint_prob=0.45, ev=0.15),
-        _candidate("cand-4", frozenset({"Player G", "Player H"}), joint_prob=0.35, ev=0.3),
-    ]
-
-
-def _patch_universe(
-    monkeypatch,
-    universe: list[LedgerCandidate],
-    even_picks_pool: list[LedgerCandidate] | None = None,
-) -> None:
-    """Fake ``build_candidate_universe``: every persona shares ``universe`` but
-    ``even_picks``, which draws from ``even_picks_pool`` (empty unless given)."""
-    pools = dict.fromkeys(_ledger_selection.PERSONAS, universe)
-    pools["even_picks"] = even_picks_pool or []
-    monkeypatch.setattr(ledger, "build_candidate_universe", lambda date, run_slot: pools)
-
-
-# --- from_recommended_entry platform threading ----------------------------------
-
-
-def test_from_recommended_entry_preserves_sleeper_platform() -> None:
-    entry = RecommendedEntry(
-        id="entry-1",
-        contest_variant="power",
-        entry_size=2,
-        legs=("Player A Over 4.5 rebounds - 60.0%, 1.6x",),
-        joint_prob=0.5,
-        payout_multiplier=3.0,
-        ev=0.1,
-        recommended_stake=Decimal("10"),
-        canonical_legs=(_canonical_leg("Player A", platform="Sleeper"),),
-        platform="Sleeper",
-    )
-
-    result = from_recommended_entry(entry)
-
-    assert result.platform == "Sleeper"
-
-
-def test_from_recommended_entry_defaults_to_underdog_platform() -> None:
-    entry = RecommendedEntry(
-        id="entry-2",
-        contest_variant="power",
-        entry_size=2,
-        legs=("Player A Over 4.5 rebounds - 60.0%, 1.6x",),
-        joint_prob=0.5,
-        payout_multiplier=3.0,
-        ev=0.1,
-        recommended_stake=Decimal("10"),
-        canonical_legs=(_canonical_leg("Player A"),),
-    )
-
-    result = from_recommended_entry(entry)
-
-    assert result.platform == "Underdog"
-
-
-# --- acceptance criterion: repeat run_commit is idempotent ---------------------
-
-
-def test_run_commit_repeat_call_appends_nothing_new(monkeypatch, tmp_path) -> None:
-    _redirect_store(monkeypatch, tmp_path)
-    _patch_universe(monkeypatch, _small_universe())
-
-    first = ledger.run_commit(DATE, "morning")
-    second = ledger.run_commit(DATE, "morning")
-
-    assert first > 0
-    assert second == 0
-
-
-def test_every_copy_keeps_the_candidates_it_drew(monkeypatch, tmp_path) -> None:
-    """Copies draw from one pool, so many draw the same candidate, and each keeps its own.
-    Up to policy_v3 the store kept an id once per day and the later copies lost theirs."""
-    draws = _morning_draws(monkeypatch, tmp_path, _ledger_selection.PERSONAS)
-
-    drawn = sorted(
-        (cand_id, persona, replicate_id)
-        for replicate_id, by_persona in enumerate(draws)
-        for persona, cand_ids in by_persona.items()
-        for cand_id in cand_ids
-    )
-    assert sorted(map(_ledger_store.entry_key, _ledger_store.read_records(DATE))) == drawn
-    assert len({cand_id for cand_id, _, _ in drawn}) < len(drawn)
-
-
-def test_afternoon_run_adds_to_the_day_and_no_copy_holds_a_candidate_twice(
-    monkeypatch, tmp_path
-) -> None:
-    """The afternoon pool holds the morning's candidates again. A copy may draw one it
-    already holds and does not get it twice; a re-run of the afternoon adds nothing."""
-    _redirect_store(monkeypatch, tmp_path)
-    _patch_universe(monkeypatch, _small_universe())
-
-    morning = ledger.run_commit(DATE, "morning")
-    afternoon = ledger.run_commit(DATE, "afternoon")
-
-    records = _ledger_store.read_records(DATE)
-    assert afternoon > 0
-    assert len(records) == morning + afternoon
-    assert len({_ledger_store.entry_key(rec) for rec in records}) == len(records)
-    assert ledger.run_commit(DATE, "afternoon") == 0
-
-
-# --- _committed_record schema ---------------------------------------------------
-
-
-def test_committed_record_has_full_schema_with_correct_types(monkeypatch, tmp_path) -> None:
-    _redirect_store(monkeypatch, tmp_path)
-    candidate = _candidate("cand-schema", frozenset({"Player A", "Player B"}))
-
-    record = ledger._committed_record(
-        candidate, date=DATE, run_slot="morning", persona="safe", replicate_id=3
-    )
-
-    required_fields = {
-        "id",
-        "legs",
-        "canonical_legs",
-        "legs_players",
-        "lines",
-        "model_probs",
-        "book_devig",
-        "stake",
-        "policy_version",
-        "git_sha",
-        "committed_at",
-        "persona",
-        "run_slot",
-        "replicate_id",
-        "game_span",
-        "contest_variant",
-        "entry_size",
-        "joint_prob",
-        "payout_multiplier",
-        "ev",
-        "date",
-        "platform",
-        "pair_modifier",
+    pick: bool = True,
+) -> dict:
+    team, opp = game.split("/")
+    return {
+        "Player": player,
+        "Team": team,
+        "Opponent": opp,
+        "Market": market,
+        "League": league,
+        "Game": game,
+        "Platform": platform,
+        "Date": DATE.isoformat(),
+        "Line": line,
+        "Bet": "Over",
+        "Win Prob": win_prob,
+        "Fit Prob": win_prob if fit_prob is None else fit_prob,
+        "Market Prob": market_prob,
+        "Boost": boost,
+        "Push Prob": push_prob,
+        "Pick": pick,
+        "Market Level": "player",
     }
-    assert required_fields.issubset(record.keys())
-
-    assert Decimal(record["stake"])  # round-trips without raising
-    assert record["replicate_id"] in range(40)
-    assert record["persona"] in _ledger_selection.PERSONAS
-    assert record["run_slot"] in {"morning", "afternoon"}
-    assert record["policy_version"] == ledger.POLICY_VERSION
-    assert record["date"] == DATE.isoformat()
-    assert record["legs_players"] == sorted(candidate.players)
-    assert record["platform"] in {"Underdog", "Sleeper"}
 
 
-def test_committed_record_includes_platform_field(monkeypatch, tmp_path) -> None:
-    _redirect_store(monkeypatch, tmp_path)
-    candidate = _candidate("cand-sleeper", frozenset({"Player A", "Player B"}), platform="Sleeper")
+def _even_picks() -> dict[str, list[dict]]:
+    """One record a platform, ``A``'s, an even pick at the ``Boost`` scoring hands back."""
+    return {
+        "Underdog": [
+            {"League": "NBA", "Player": "A", "Market": "PTS", "Boost": UNDERDOG_BOOST_BASELINE}
+        ],
+        "Sleeper": [{"League": "NFL", "Player": "A", "Market": "PTS", "Boost": 1.0}],
+    }
 
-    record = ledger._committed_record(
-        candidate, date=DATE, run_slot="morning", persona="safe", replicate_id=3
-    )
 
-    assert record["platform"] == "Sleeper"
+def _pool_load(
+    monkeypatch,
+    tmp_path,
+    pool: dict[str, list[dict]] | None = None,
+    log: dict[str, list] | None = None,
+    raising: str = "",
+    not_live: tuple[str, ...] = (),
+) -> tuple[dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]], list[str]]:
+    """``pool_load`` on ``underdog_pickem.PickemConfig()`` over ``pool`` (``_even_picks`` unless given),
+    written where the board run writes it, with the league load and the search stubbed.
+
+    The stubs log to ``log`` in call order: each league loaded, and each search's platform,
+    variant, a copy of its records as it saw them, and its stats. A league in ``not_live``
+    loads as no longer live. ``raising`` names the platform whose search raises once it has
+    logged its call.
+    """
+    pool = _even_picks() if pool is None else pool
+    log = {} if log is None else log
+
+    def load_live(league, cls):
+        log.setdefault("loaded", []).append(league)
+        return None if league in not_live else cls
+
+    def find_correlation(offers, stats, platform, *, contest_variant):
+        log.setdefault("searched", []).append(
+            (platform, contest_variant, [dict(offer) for offer in offers], stats)
+        )
+        if raising == platform:
+            raise KeyError("Game")
+        return pd.DataFrame(offers), pd.DataFrame({"Variant": [contest_variant]})
+
+    monkeypatch.setattr(helpers_io, "LEDGER_POOL_PATH", tmp_path / "ledger_pool.parquet")
+    helpers_io.write_ledger_pool(pool)
+    leagues = tuple((league, f"{league} stats") for league in ("NBA", "NFL", "MLB", "NHL"))
+    monkeypatch.setattr("sportstradamus.stats.live.LIVE_LEAGUES", leagues)
+    monkeypatch.setattr("sportstradamus.stats.live.load_live", load_live)
+    monkeypatch.setattr("sportstradamus.prediction.correlation.find_correlation", find_correlation)
+
+    return underdog_pickem.pool_load(underdog_pickem.PickemConfig())
 
 
-def test_committed_record_defaults_to_underdog_when_candidate_platform_unset(
+def test_pool_load_stamps_platform_on_offers(monkeypatch, tmp_path) -> None:
+    """``pool_load`` returns scored offers, and ``build_leg`` /
+    Sleeper flex pricing read ``Platform`` — a column the search never
+    stamps (prophecize adds it to its own copies in prediction/cli.py). The
+    fake ``pool_load``s elsewhere in the suite include the column in their
+    fixtures, which is exactly how the missing stamp shipped unnoticed."""
+    boards, _ = _pool_load(monkeypatch, tmp_path)
+
+    for platform in PLATFORMS:
+        _, offers_df = boards[platform]
+        assert offers_df["Platform"].tolist() == [platform]
+
+
+def test_pool_load_returns_the_raw_pick_multiplier(monkeypatch, tmp_path) -> None:
+    """``process_offers`` scales an Underdog ``Boost`` by the per-pick baseline and
+    leaves Sleeper's alone. The cross-game builder prices on this frame and the
+    committed record stores its legs, so both need the multiplier the platform
+    quotes: an even pick comes back as exactly 1.0."""
+    moved = _even_picks()
+    moved["Underdog"][0]["Boost"] *= 0.87
+    moved["Sleeper"][0]["Boost"] = 1.9
+
+    even_pick, _ = _pool_load(monkeypatch, tmp_path)
+    discounted, _ = _pool_load(monkeypatch, tmp_path, moved)
+
+    assert even_pick["Underdog"][1]["Boost"].tolist() == [1.0]
+    assert discounted["Underdog"][1]["Boost"].tolist() == pytest.approx([0.87])
+    assert discounted["Sleeper"][1]["Boost"].tolist() == [1.9]
+
+
+def _plain(board: tuple[dict[str, pd.DataFrame], pd.DataFrame]) -> tuple[dict, list[dict]]:
+    """A board's parlays per variant and its offers as plain records, to compare with ``==``."""
+    parlay_dfs, offers_df = board
+    return {v: df.to_dict("records") for v, df in parlay_dfs.items()}, offers_df.to_dict("records")
+
+
+def test_pool_load_leaves_out_a_platform_whose_search_raises_and_builds_the_other_whole(
     monkeypatch, tmp_path
 ) -> None:
-    _redirect_store(monkeypatch, tmp_path)
-    candidate = _candidate("cand-default", frozenset({"Player A", "Player B"}))
+    """Underdog's search raises before Sleeper's runs: Underdog is named and has no board,
+    and Sleeper's is the board a search where nothing fails builds."""
+    whole, _ = _pool_load(monkeypatch, tmp_path)
 
-    record = ledger._committed_record(
-        candidate, date=DATE, run_slot="morning", persona="safe", replicate_id=3
+    boards, failed = _pool_load(monkeypatch, tmp_path, raising="Underdog")
+
+    assert failed == ["Underdog"]
+    assert list(boards) == ["Sleeper"]
+    assert _plain(boards["Sleeper"]) == _plain(whole["Sleeper"])
+
+
+def test_positive_only_disjoint_selection_across_boards_apps_and_sizes():
+    first = pd.DataFrame([_offer_row("A", "BOS/MIA", pick=False), _offer_row("B", "NYK/CHI")])
+    later = pd.DataFrame(
+        [
+            _offer_row("A", "BOS/MIA", platform="Sleeper", boost=2.0, line=5.5) | {"Bet": "Under"},
+            _offer_row("A", "BOS/MIA", platform="Sleeper", boost=2.0, market="Points"),
+            _offer_row("C", "LAL/GSW", platform="Sleeper", boost=2.0),
+            _offer_row("Below", "PHI/CHI", platform="Sleeper", boost=2.0, fit_prob=0.2),
+            _offer_row("Missing", "DET/CHA", platform="Sleeper", boost=2.0, fit_prob=np.nan),
+        ]
     )
+    batches = [
+        (str(i), sel.candidates(frame, pd.DataFrame())) for i, frame in enumerate([first, later])
+    ]
+    entries = list(sel.select_entries(DATE, iter(batches), [], replicates=1))
+    assert entries == list(sel.select_entries(DATE, iter(batches), [], replicates=1))
+    for strategy in sel.PERSONAS:
+        one, two = [e for _, name, _, e in entries if name == strategy]
+        assert one.keys.isdisjoint(two.keys)
+        assert ("NBA", "A", "Points") in two.keys
+        assert one.value == pytest.approx(0.6**2 * 3.5)
+        assert two.value == pytest.approx(0.6**2 * 4)
 
-    assert record["platform"] == "Underdog"
+
+def test_strongest_maximizes_total_over_non_overlapping_entries():
+    offers = pd.DataFrame(
+        [
+            _offer_row(f"P{i}", f"T{i}/B", fit_prob=p)
+            for i, p in enumerate([0.65, 0.63, 0.62, 0.61, 0.60, 0.59, 0.58])
+        ]
+    )
+    pool = sel.candidates(offers, pd.DataFrame())
+    assert {len(e.legs) for e in pool} == {2, 3, 4, 5, 6}
+    chosen = [
+        e
+        for _, name, _, e in sel.select_entries(DATE, iter([("1", pool)]), [], replicates=1)
+        if name == "strongest"
+    ]
+    assert 1 <= len(chosen) <= 3
+    assert len(set.union(*(set(c.keys) for c in chosen))) == sum(len(c.legs) for c in chosen)
+    from itertools import combinations
+
+    feasible = [
+        sum(e.value - 1 for e in (a, b))
+        for a, b in combinations(pool, 2)
+        if a.keys.isdisjoint(b.keys)
+    ]
+    assert sum(e.value - 1 for e in chosen) >= max(feasible) - 1e-10
 
 
-# --- invalid run_slot ------------------------------------------------------------
+def test_replay_requires_pair_prices_for_same_game_and_keeps_zero_days(monkeypatch, tmp_path):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    offers = pd.DataFrame(
+        [_offer_row("A", "BOS/MIA"), _offer_row("B", "BOS/MIA") | {"Team": "MIA"}]
+    )
+    offers["Actual"] = 10
+    offers["Commence"] = "2026-07-12T21:00:00Z"
+    scored = pd.Timestamp("2026-07-12 15:00:00")
+    pair = {
+        "League": "NBA",
+        "Platform": "Underdog",
+        "Date": str(DATE),
+        "Game": "BOS/MIA",
+        "leg_a": "A|Rebounds|Over",
+        "leg_b": "B|Rebounds|Over",
+        "rho": 0.2,
+        "modifier": 0.99,
+    }
+    for i, pairs in enumerate([[], [pair | {"modifier": 0}], [pair]]):
+        entry_boards.capture_board(offers, pairs, scored, scored + pd.Timedelta(minutes=i))
+        day = entry_replay.replay_day(str(DATE), offers, replicates=2)
+        assert day.entries.eq(int(i == 2)).all()
+    assert day.profit.eq(3.5 * 0.99 - 1).all()
+    assert day.expected.gt(0.36 * 3.5 - 1).all()
+    assert entry_replay.summary(day).roi.eq(day.profit.iloc[0]).all()
+
+    # A board captured before its pairs carried a date reads them as the day's.
+    board = entry_boards.boards(str(DATE))[-1]
+    stored = board.with_name("pairs.parquet")
+    pd.read_parquet(stored).drop(columns="Date").to_parquet(stored)
+    assert entry_boards.read_board(board, str(DATE))[1]["Date"].eq(str(DATE)).all()
 
 
-def test_run_commit_raises_value_error_for_invalid_run_slot(monkeypatch, tmp_path) -> None:
+def test_replay_counts_captured_player_days_before_fitting_and_without_grades(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    monkeypatch.setattr(
+        entry_replay.ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "settled.parquet"
+    )
     _redirect_store(monkeypatch, tmp_path)
-    _patch_universe(monkeypatch, _small_universe())
+    offers = pd.DataFrame([_offer_row("A", "BOS/MIA"), _offer_row("B", "NYK/LAL")])
+    tomorrow = DATE + datetime.timedelta(days=1)
+    end = tomorrow + datetime.timedelta(days=1)
+    scored = pd.Timestamp(DATE) + pd.Timedelta(hours=15)
+    offers["Commence"] = "2026-07-12T21:00:00Z"
+    entry_boards.capture_board(offers, [], scored, scored)
+    later = scored + pd.Timedelta(days=1)
+    future = offers.assign(Date=str(end), Commence="2026-07-14T21:00:00Z")
+    entry_boards.capture_board(future, [], later, later)
+    entry_boards.boards(str(tomorrow))[0].with_name("committed").touch()
+    assert entry_replay.replay(pd.DataFrame(), end, since=tomorrow).empty
 
-    try:
-        ledger.run_commit(DATE, "midday")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("expected ValueError for invalid run_slot")
+    missing = offers.assign(Date=str(tomorrow), Commence="2026-07-13T21:00:00Z")
+    missing["Fit Prob"] = np.nan
+    entry_boards.capture_board(missing, [], later, later + pd.Timedelta(minutes=1))
+    result = entry_replay.replay(pd.DataFrame(), end, since=DATE)
+    assert set(result.source) == {"Captured boards"}
+    assert result.groupby("day").entries.max().to_dict() == {str(DATE): 1, str(tomorrow): 0}
+    assert result.graded.eq(0).all()
+    assert result.boards.eq(1).all() and result.evaluated.eq(0).all()
+
+    entry_boards.boards(str(tomorrow))[-1].with_name("committed").touch()
+    history = offers.assign(Actual=10).drop(columns="Fit Prob")
+    graded = entry_replay.replay(history, end, since=DATE)
+    assert graded[graded.day.eq(str(DATE))].profit.gt(0).all()
+    paper = graded[graded.source.eq("Forward paper")]
+    assert set(paper.day) == {str(tomorrow)} and paper.entries.eq(0).all()
+    pd.testing.assert_frame_equal(graded, entry_replay.replay(history, end, graded, since=DATE))
 
 
-# --- empty candidate universe ----------------------------------------------------
+def test_replay_cannot_see_later_or_unsettled_results(monkeypatch, tmp_path):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    offers = pd.DataFrame([_offer_row("A", "BOS/MIA"), _offer_row("B", "NYK/LAL")])
+    offers["Actual"] = [np.nan, 10.0]
+    offers["Payout Over"] = offers["Payout Under"] = 1.83
+    offers["Scored At"] = pd.to_datetime(["2026-07-12 12:00", "2026-07-12 13:00"])
+    assert entry_replay.replay_day(str(DATE), offers).entries.eq(0).all()
+    offers["Scored At"] = offers["Scored At"].min()
+    pending = entry_replay.replay_day(str(DATE), offers)
+    assert pending.entries.eq(1).all() and pending.graded.eq(0).all()
+    assert entry_replay.replay_day(str(DATE), offers.fillna({"Actual": 2})).profit.eq(-1).all()
 
 
-def test_run_commit_empty_universe_returns_zero_without_raising(monkeypatch, tmp_path) -> None:
+def test_ledger_rejects_stale_inputs(monkeypatch, tmp_path):
     _redirect_store(monkeypatch, tmp_path)
-    _patch_universe(monkeypatch, [])
-
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    with pytest.raises(ValueError):
+        ledger.run_commit(DATE, "bogus")
     assert ledger.run_commit(DATE, "morning") == 0
-
-
-# --- _resize_kelly_growth ----------------------------------------------------------
-
-
-def test_resize_kelly_growth_drops_candidate_zeroed_by_solver(monkeypatch) -> None:
-    drawn = [
-        _candidate("keep-1", frozenset({"Player A"})),
-        _candidate("drop-1", frozenset({"Player B"})),
-    ]
-    monkeypatch.setattr(
-        ledger._ledger_selection, "remaining_kelly_fraction", lambda date, replicate_id: 0.25
-    )
-    monkeypatch.setattr(
-        ledger,
-        "joint_kelly_portfolio",
-        lambda bankroll, candidates, fraction: {"keep-1": Decimal("12.34")},
-    )
-
-    result = ledger._resize_kelly_growth(drawn, DATE, 0)
-
-    assert [c.id for c in result] == ["keep-1"]
-    assert result[0].stake == Decimal("12.34")
-
-
-def test_resize_kelly_growth_returns_empty_without_calling_solver_when_fraction_zero(
-    monkeypatch,
-) -> None:
-    drawn = [_candidate("cand-1", frozenset({"Player A"}))]
-    monkeypatch.setattr(
-        ledger._ledger_selection, "remaining_kelly_fraction", lambda date, replicate_id: 0.0
-    )
-
-    def _fail_if_called(*args, **kwargs):
-        raise AssertionError("joint_kelly_portfolio must not be called when fraction is 0")
-
-    monkeypatch.setattr(ledger, "joint_kelly_portfolio", _fail_if_called)
-
-    assert ledger._resize_kelly_growth(drawn, DATE, 0) == []
-
-
-# --- what settlement needs travels on the record ---------------------------------
-
-
-def test_committed_record_carries_pair_modifier_and_each_legs_raw_multiplier() -> None:
-    candidate = dataclasses.replace(
-        _candidate("cand-priced", frozenset({"Player A", "Player B"})),
-        canonical_legs=(
-            _canonical_leg("Player A", boost=0.87),
-            _canonical_leg("Player B", boost=1.16),
-        ),
-        pair_modifier=0.9,
-    )
-
-    record = ledger._committed_record(
-        candidate, date=DATE, run_slot="morning", persona="safe", replicate_id=0
-    )
-
-    assert record["pair_modifier"] == 0.9
-    assert [leg["boost"] for leg in record["canonical_legs"]] == [0.87, 1.16]
-
-
-def test_from_recommended_entry_carries_pair_modifier() -> None:
-    entry = RecommendedEntry(
-        id="entry-3",
-        contest_variant="power",
-        entry_size=2,
-        legs=("Player A Over 4.5 rebounds - 60.0%, 1.6x",),
-        joint_prob=0.5,
-        payout_multiplier=3.0,
-        ev=0.1,
-        recommended_stake=Decimal("10"),
-        canonical_legs=(_canonical_leg("Player A"),),
-        pair_modifier=0.9,
-    )
-
-    assert from_recommended_entry(entry).pair_modifier == 0.9
-
-
-# --- even_picks: its own pool, last in the draw order -----------------------------
-
-_EXISTING_PERSONAS = ("safe", "high_ev", "kelly_growth")
-
-
-def _even_picks_pool() -> list[LedgerCandidate]:
-    return [
-        _candidate(
-            f"even-{i}",
-            frozenset({f"Even {i}A", f"Even {i}B"}),
-            joint_prob=0.30 + i * 0.02,
-            ev=0.10 + i * 0.05,
-        )
-        for i in range(4)
-    ]
-
-
-def _morning_draws(monkeypatch, store_dir, personas: tuple[str, ...]) -> list[dict[str, list[str]]]:
-    """Run one fresh morning commit under ``personas``: per replicate, the ids each drew."""
-    monkeypatch.setattr(_ledger_selection, "PERSONAS", personas)
-    _redirect_store(monkeypatch, store_dir)
-    universe = _small_universe()
-    # The even-picks pool shares two candidates with the universe, as the real pools do.
-    _patch_universe(monkeypatch, universe, universe[:2] + _even_picks_pool())
-    monkeypatch.setattr(
-        ledger,
-        "joint_kelly_portfolio",
-        lambda bankroll, candidates, fraction: {c.bet_id: Decimal("10") for c in candidates},
-    )
-    draws: list[list[str]] = []
-    real_draw = _ledger_selection.draw_entries
-
-    def _spy(candidates, score_fn, seen, budget, rng):
-        drawn = real_draw(candidates, score_fn, seen, budget, rng)
-        draws.append([c.id for c in drawn])
-        return drawn
-
-    monkeypatch.setattr(_ledger_selection, "draw_entries", _spy)
-    ledger.run_commit(DATE, "morning")
-    monkeypatch.setattr(_ledger_selection, "draw_entries", real_draw)
-    # run_commit draws persona by persona within a replicate, replicate by replicate.
-    return [
-        dict(zip(personas, draws[start : start + len(personas)], strict=True))
-        for start in range(0, len(draws), len(personas))
-    ]
-
-
-def test_existing_personas_draw_the_same_with_even_picks_appended(monkeypatch, tmp_path) -> None:
-    live_order = _ledger_selection.PERSONAS
-    assert live_order[:-1] == _EXISTING_PERSONAS
-    assert live_order[-1] == "even_picks"
-
-    before = _morning_draws(monkeypatch, tmp_path / "three", _EXISTING_PERSONAS)
-    after = _morning_draws(monkeypatch, tmp_path / "four", live_order)
-
-    assert len(before) == len(after) == _ledger_selection.LEDGER_REPLICATES
-    for three, four in zip(before, after, strict=True):
-        assert {persona: four[persona] for persona in _EXISTING_PERSONAS} == three
-    assert any(four["even_picks"] for four in after), "even_picks never drew: nothing was pinned"
-    assert any(three["high_ev"] for three in before)
-
-
-def test_even_picks_commits_only_from_its_own_pool(monkeypatch, tmp_path) -> None:
-    _redirect_store(monkeypatch, tmp_path)
-    even_pool = _even_picks_pool()
-    _patch_universe(monkeypatch, _small_universe(), even_pool)
-
-    ledger.run_commit(DATE, "morning")
-
-    even_ids = {c.id for c in even_pool}
-    committed = {"even_picks": set(), "others": set()}
-    for record in _ledger_store.read_records(DATE):
-        committed["even_picks" if record["persona"] == "even_picks" else "others"].add(record["id"])
-    assert committed["even_picks"]
-    assert committed["even_picks"] <= even_ids
-    assert committed["others"]
-    assert not committed["others"] & even_ids
+    stale = pd.Timestamp.now("UTC").tz_localize(None) - pd.Timedelta(hours=3)
+    entry_boards.capture_board(pd.DataFrame([_offer_row("Player", "NYK/LAL")]), [], stale, stale)
+    with pytest.raises(RuntimeError, match="too old"):
+        ledger.run_commit(stale.tz_localize("UTC").tz_convert(OWNER_ZONE).date(), "morning")

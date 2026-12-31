@@ -12,28 +12,24 @@ forecast-encompassing regression (Chong & Hendry 1986), each estimator with an i
 The market is read at two references on the same rows. Decision time: each sportsbook's
 latest ``under_prob`` at the row's line by the DFS platforms' last poll of the row,
 averaged over books, and the consensus line then. Training time: ``1 - Odds`` and
-``Book_EV``, the 12:00 UTC quote. Their difference is the reference-timing skew. League
-and overall rows pool their cells with fixed effects (a cell intercept and market slope,
-one common b_model), so cross-cell level differences are not credited to the model. Every
-CI resamples whole days. No through-origin slope of (y - m) on (p - m): a mis-levelled
-market reference, like the NFL count quotes, contaminates it.
+``Book_EV``, the quote the row's training read took (``stats.game_starts.read_times``).
+Their difference is the reference-timing skew. League and overall rows pool their cells
+with fixed effects (a cell intercept and market slope, one common b_model), so cross-cell
+level differences are not credited to the model. Every CI resamples whole days. No
+through-origin slope of (y - m) on (p - m): a mis-levelled market reference, like the NFL
+count quotes, contaminates it.
 """
 
 from __future__ import annotations
-
-import zlib
 
 import duckdb
 import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
+from sportstradamus.helpers import key_rng
+from sportstradamus.helpers.bootstrap import CI_HIGH_PCT, CI_LOW_PCT, bootstrap_mean_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, DFS_PLATFORM_BOOKS
-from sportstradamus.training.scorecard import (
-    _CI_HIGH_PCT,
-    _CI_LOW_PCT,
-    _bootstrap_mean_ci_clustered,
-)
 
 # Spec section 6: at least 2,000 multinomial day resamples behind every CI.
 DAY_RESAMPLES = 2000
@@ -67,11 +63,6 @@ WITH quotes AS (
 )
 SELECT rid, 1 - avg(under_prob) AS p_decision FROM quotes GROUP BY rid
 """
-
-
-def key_rng(seed: int, key: str) -> np.random.Generator:
-    """One generator per scope key, so a partial run's CIs for a key match the full run's."""
-    return np.random.default_rng([seed, zlib.crc32(key.encode())])
 
 
 def information_rows(
@@ -197,14 +188,14 @@ def _estimates(rows: pd.DataFrame, reference: str, rng: np.random.Generator) -> 
     logistic_draws = _day_resamples(design, y - p_full, p_full * (1 - p_full), logistic, days, rng)
     p_market = expit(design[:, :-1] @ _logit_fit(design[:, :-1], y))
     gain = np.log(np.where(y == 1, p_full / p_market, (1 - p_full) / (1 - p_market)))
-    ll_gain, ll_lo, ll_hi = _bootstrap_mean_ci_clustered(gain, days, rng, DAY_RESAMPLES)
+    ll_gain, ll_lo, ll_hi = bootstrap_mean_ci_clustered(gain, days, rng, DAY_RESAMPLES)
     one_cell = rows["cell"].nunique() == 1  # a pooled fit has one market slope per cell
     estimates = {"ll_gain": ll_gain, "ll_gain_lo": ll_lo, "ll_gain_hi": ll_hi}
     for name, beta, draws in (
         ("lin", linear, linear_draws),
         ("logit", logistic, logistic_draws),
     ):
-        lo, hi = np.percentile(draws[:, -1], [_CI_LOW_PCT, _CI_HIGH_PCT])
+        lo, hi = np.percentile(draws[:, -1], [CI_LOW_PCT, CI_HIGH_PCT])
         estimates |= {
             f"{name}_b_model": beta[-1],
             f"{name}_b_model_lo": lo,

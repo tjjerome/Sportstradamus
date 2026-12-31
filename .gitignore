@@ -13,6 +13,8 @@ build/
 # ARE the source, not generated output); the generic build/ rule above must not drop them.
 !/src/sportstradamus/dashboard/components/constellation_component/build/
 !/src/sportstradamus/dashboard/components/astrolabe_component/build/
+!/src/sportstradamus/dashboard/components/line_slider_component/build/
+!/src/sportstradamus/dashboard/components/slip_float_component/build/
 develop-eggs/
 dist/
 downloads/
@@ -125,6 +127,11 @@ celerybeat.pid
 
 # Environments
 .env
+.prod.env
+# TLS material the prod box keeps beside its checkout
+*.key
+*.crt
+*.pem
 .venv
 env/
 venv/
@@ -166,6 +173,7 @@ cython_debug/
 .vscode
 *.dat
 *.mdl
+src/sportstradamus/data/models/*_game*.pkl
 docs/build
 *.csv*
 # Track the Tier-0 status snapshot so the per-cell "current metric vs goal vs pass"
@@ -198,6 +206,7 @@ src/sportstradamus/data/leagues/*/players.json
 src/sportstradamus/data/leagues/*/players.parquet
 src/sportstradamus/data/leagues/*/comps.json
 src/sportstradamus/data/leagues/*/comps_metric.npz
+src/sportstradamus/data/leagues/*/season_tables/
 src/sportstradamus/data/runtime/
 src/sportstradamus/data/fantasypoints/
 /data/ledger/
@@ -235,3 +244,6 @@ new_ud_api/
 
 # DevTools HAR captures anywhere in the tree: they hold live session cookies
 *.har
+
+# mutmut's working copy
+mutants/

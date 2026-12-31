@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "Sportstradamus"
-version = "4.2.0"
+version = "5.0.0"
 description = "Scrape Sportsbooks Odds and Player Stats and surface +EV bets in a Streamlit dashboard"
 authors = ["Trevor Jerome <trevor81994@gmail.com>"]
 license = "MIT"
@@ -12,6 +12,11 @@ repository = "https://github.com/tjjerome/sportstradamus"
 python = ">=3.11,<3.12"
 mlb-statsapi = ">=1.6.1"
 nba-api = ">=1.11.4"
+# Upstream retired nfl-data-py in favour of nflreadpy. Four loaders still call it
+# (stats/nfl.py, nfl_pbp_agg.py, nfl_fp_loader.py, collectors/injury_history.py) for
+# import_ids, FTN charting, Next Gen Stats and weekly PFR tables; nflreadpy's
+# equivalents return polars frames under other column names, so the move is a
+# per-table port with a gamelog comparison, not a rename.
 nfl-data-py = ">=0.3.2"
 # Held below 2.0 by the centered SkewNormal head, whose hessian overflows float32 on
 # some draws and stops boosting early wherever it first goes inf. numpy 2 perturbs the
@@ -19,8 +24,7 @@ nfl-data-py = ">=0.3.2"
 # this is no longer a red-CI blocker, just an unstabilized cliff nobody should step
 # closer to for a non-security bump. Fix the overflow, then lift this.
 numpy = ">=1.24.3,<2.0.0"
-pandas = ">=2.0.1"
-protobuf = ">=4.23.0"
+pandas = ">=2.2"       # groupby.apply(include_groups=) arrived in 2.2
 requests = ">=2.30.0"
 # Security floors for requests' transitive deps
 # (Dependabot GHSA-qccp-gfcp-xxvc, GHSA-mf9v-mfxr-j63j, GHSA-65pc-fj4g-8rjx).
@@ -31,13 +35,18 @@ urllib3 = ">=2.7.0"
 # that tokenized as garbage, defeating get_csv's HTML soft-block guard).
 brotli = ">=1.1.0"
 idna = ">=3.15"
-scipy = ">=1.10.1"
+# multivariate_normal.cdf takes its seed as `rng` from 1.16 (prediction/joint.py).
+scipy = ">=1.16"
 tqdm = ">=4.65.0"
 click = "^8.1.3"
-pytz = "^2023.3"
 scikit-learn = ">=1.5.0,<1.8.0"
 shap = "==0.49.1"
 lightgbmlss = ">=0.6"
+# Imported directly by training, serving and the simulation's game lines, so declared
+# here and not left to lightgbmlss's own requirement.
+lightgbm = ">=4.6.0,<4.7.0"
+# meditate's hyperparameter search (training/hyperparams.py, model_strategy/).
+optuna = ">=4.9.0,<5.0.0"
 # Held at 2.9.1 by lightgbmlss 0.6.1 (its latest release), which declares torch<2.10.
 # That strands four low-severity advisories needing >=2.10; none reach us, as nothing
 # here calls torch.jit.script or torch.lstm_cell. Revisit when lightgbmlss ships again.
@@ -45,16 +54,21 @@ torch = {version = "2.9.1", source = "pytorch_cpu"}
 # The download.pytorch.org CPU wheel doesn't declare sympy, but torch._dynamo
 # imports it (hit via the centered-SN head). Declared so a locked install has it.
 sympy = ">=1.13"
-line-profiler = "^4.1.3"
-h5py = ">=3.9"
+# Compiles the basketball simulation's play loop (simulation/basketball/plays.py): a game's
+# 10,000 simulations in 0.2 s against 2.9 s as numpy array passes.
+numba = ">=0.67"
 duckdb = "^1.1.0"
 nflreadpy = "^0.1.2"
+# nflreadpy hands back polars frames; the loaders convert them at the call site.
 polars = "^1.33.1"
 pyarrow = "^23.0.1"
-scrapeops-python-requests = "^0.4.7"
 # 1.66.1 is the first release that allows Pillow 13 and its security fixes.
 streamlit = ">=1.66.1"
 plotly = ">=5.18"
+# The offer-detail charts build altair specs themselves (dashboard/components/deep_dive_*).
+altair = ">=5.0"
+# The scorecard's reliability plots and the parlay calibration audit.
+matplotlib = "^3.7.1"
 streamlit-aggrid = "^1.2.1.post2"
 # Constellation graph layout (dashboard); previously reached the env only as a
 # stray transitive install — declared here so a locked install actually has it.
@@ -62,37 +76,34 @@ networkx = ">=3.1"
 # Headshot crop/encode (collectors) and ambient-art embedding (dashboard); arrived
 # only as a streamlit transitive, which pins no version this code can rely on.
 pillow = ">=10"
-# Dev diagnostics only: powers scripts/zinb_routing_diagnostics.py and the tests
-# under tests/diagnostics/ (run with -m diagnostics, outside the default loop).
-statsmodels = "^0.14.6"
 # cvxpy + SCS power joint_kelly_portfolio; PyYAML and tabulate drive the
 # `kelly` CLI's recommendations-YAML I/O.
 cvxpy = ">=1.4"
 pyyaml = ">=6.0"
 tabulate = ">=0.9"
+# meditate's live terminal view (training/monitor.py).
+rich = ">=13"
 
 [tool.poetry.scripts]
 sportstradamus = "sportstradamus.cli:cli"
 
 [tool.poetry.group.dev.dependencies]
 ipykernel = "^6.23.1"
-sphinx-pdj-theme = "^0.4.0"
-sphinx-pyproject = "^0.1.0"
-lightgbm = ">=4.6.0,<4.7.0"
 pytest = "^9.0.3"
 pytest-xdist = "^3.6"
-matplotlib = "^3.7.1"
-optuna = ">=4.9.0,<5.0.0"
 optuna-dashboard = "^0.20.0"   # 0.10.x predates Optuna 4 but only floors optuna>=2.4.0, so it resolves and then breaks at runtime
-seaborn = "^0.13.1"
 ruff = "0.15.8"         # exact-pin; keep == .pre-commit-config.yaml ruff rev (a caret floats the venv off the hook version → format ping-pong)
 mypy = "^2.3.0"
 pre-commit = "^3.7.0"
-pylint = "^3.2"          # duplicate-code detector only; see [tool.pylint.*]
+pylint = "^4.0.9"        # duplicate-code detector only; see [tool.pylint.*]
 # exact-pin: playwright ships a browser revision per release, so a caret would float
 # the venv onto a release wanting a revision ~/.cache/ms-playwright does not hold ->
 # a silent 280 MB re-download. Bumping this line means running `playwright install`.
 playwright = "1.62.0"
+pytest-cov = "^7.1.0"
+vulture = "^2.16"        # dead-code gate; [tool.vulture] below
+pip-audit = "^2.10"      # lockfile vulnerability scan (CI)
+mutmut = "^3.3"          # mutation runs on the pricing modules; see CONTRIBUTING.md
 
 
 [[tool.poetry.source]]
@@ -112,94 +123,80 @@ build-backend = "poetry.core.masonry.api"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-# Archived code stays readable but is not held to the live style.
-extend-exclude = ["src/deprecated"]
 
 [tool.ruff.lint]
-# E/W: pycodestyle, F: pyflakes, I: isort, UP: pyupgrade, B: bugbear,
-# D: pydocstyle, SIM: simplify, RUF: ruff-native, N: naming,
-# PTH: pathlib, PLR/PLW: pylint refactor/warning, PERF: performance,
-# TID: tidy-imports.
-# C4/RET/PIE/ERA/FBT/T20 mechanize STYLE_GUIDE rules that were docs-only.
-# C90 (mccabe) is deliberately omitted: the .claude/hooks/complexity-gate.py
-# AST gate covers complexity diff-scoped, without flagging all legacy code.
+# E/W: pycodestyle, F: pyflakes, I: isort, UP: pyupgrade, B: bugbear, D: pydocstyle,
+# SIM: simplify, RUF: ruff-native, N: naming, PTH: pathlib, PLR/PLW: pylint, PERF: performance,
+# TID: tidy-imports, C4: comprehensions, RET: returns, PIE: redundancy, ERA: commented-out
+# code, FBT: boolean traps, T20: prints, S: bandit's security checks.
+# C90 (mccabe) is left out: .claude/hooks/complexity-gate.py owns complexity.
+# BLE (blind except) is left out: most broad catches here are isolation boundaries around
+# external I/O, each with its reason beside it; scripts/check_defensive_except.py blocks the
+# forms that are never right.
 select = [
     "E", "W", "F", "I", "UP", "B", "D", "SIM", "RUF",
     "N", "PTH", "PLR", "PLW", "PERF", "TID",
-    "C4",   # flake8-comprehensions — §10 idioms (mostly autofixable)
-    "RET",  # flake8-return — §10 guard clauses; RET504 = "name steps, not echoes"
-    "PIE",  # flake8-pie — misc redundancy (mostly autofixable)
-    "ERA",  # eradicate — §12 no commented-out code (dormant; see ignore ratchet)
-    "FBT",  # flake8-boolean-trap — §10 no flag arguments (dormant; see ignore)
-    "T20",  # flake8-print — §9 no stray prints (dormant; see ignore)
+    "C4", "RET", "PIE", "ERA", "FBT", "T20", "S",
 ]
+# Every entry is a standing decision, not a backlog. A rule with no entry here is enforced.
 ignore = [
-    # PRIORITY LIFT — these contradict CLAUDE.md hard rules and head the
-    # ratchet queue: E722 (bare except -> STYLE_GUIDE §11) and PLR2004
-    # (magic values -> §9 / no-magic-numbers). Both still appear in the phase
-    # blocks below; clear those modules first, then drop them from here.
-
-    # ----- Anti-slop ratchet: declared in `select`, dormant until a one-time
-    # burn-down. Baseline with `ruff check --add-noqa src/sportstradamus/`,
-    # then drop each code as its modules are cleaned.
-    "ERA001",                       # §12 commented-out code
-    "FBT001", "FBT002", "FBT003",   # §10 boolean flag arguments
-    "T201", "T203",                 # §9 stray print / pprint
-
-    # Module and package docstrings — ratcheting up as each file gains one.
-    "D100", "D104",
-    # Argument and statement-count limits — advisory during the refactor.
-    "PLR0913", "PLR0915",
-    # Long-line rule — the formatter already handles wrapping.
+    # The formatter wraps lines.
     "E501",
-
-    # ----- Refactor ratchet: lifted as each phase fixes the underlying issue.
-    # Phase 3 (helpers/moneylines) removes:
-    #   D101 D102 D103 D107 D205 D414 D415 D417 — docstring coverage
-    "D101", "D102", "D103", "D107", "D205", "D414", "D415", "D417",
-    # Phase 3-5 (renaming variables, splitting big functions) removes:
-    #   N803 N806 N816 — non-conforming names inside the refactored modules
-    #   PLR0911 PLR0912 — branch/return counts
-    #   PLR2004 — magic-value comparisons (replaced by named constants)
-    #   PLW0602 PLW0603 — global-statement usage in train.py / sportstradamus.py
-    "N803", "N806", "N816",
-    "PLR0911", "PLR0912", "PLR2004",
-    "PLW0602", "PLW0603",
-    # Phase 3 (helpers/scraping + helpers/config) removes:
-    #   PTH100 PTH110 PTH113 PTH118 PTH120 PTH123 — pathlib migration
-    "PTH100", "PTH110", "PTH113", "PTH118", "PTH120", "PTH123",
-    # Phase 4-5 (deep refactors) removes:
-    #   B007 B008 B023 — bugbear false positives in numeric code
-    #   E402 — late imports inside script-style modules
-    #   E714 E721 E722 E741 — older idioms inside stats/train
-    #   PERF401 PERF403 — performance suggestions
-    #   PLW0127 PLW2901 — assignment patterns
-    #   PLR1704 — argument shadowing
-    #   RUF001 RUF002 RUF003 RUF012 — Unicode characters and class defaults
-    #   SIM102 — collapsible-if
-    #   UP015 — redundant open modes
-    #   W291 W293 — whitespace inside docstrings
-    "B007", "B008", "B023",
-    "E402", "E714", "E721", "E722", "E741",
-    "PERF401", "PERF403",
-    "PLW0127", "PLW2901", "PLR1704",
-    "RUF001", "RUF002", "RUF003", "RUF012",
-    "SIM102",
-    "UP015",
-    "W291", "W293",
-    # Phase 2 (rename modules) removes:
-    #   N812 N999 — module/import casing
-    "N812", "N999",
+    # Docstrings go on public API, and only when they add to the signature (AGENTS.md), so
+    # the coverage and per-argument rules do not apply; a summary may run past one line.
+    "D101", "D102", "D103", "D104", "D107", "D205", "D417",
+    # Mathematical names follow the papers: X, N, mu_K.
+    "N803", "N806",
+    # Size and branch counts belong to the complexity gate.
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+    # What remains after the 5.0.0 review is counts of sides, coin flips and sport rules;
+    # policy numbers are named constants (AGENTS.md "No magic numbers").
+    "PLR2004",
+    # Flag arguments predate STYLE_GUIDE section 10 in about 160 signatures; review holds
+    # the rule for new ones.
+    "FBT001", "FBT002", "FBT003",
+    # os.path and open() on a path are not defects; no migration is planned.
+    "PTH110", "PTH113", "PTH123",
+    # Greek letters and typographic signs are meant.
+    "RUF001", "RUF002", "RUF003",
+    # Random draws here are simulations, bootstraps and retry jitter, never secrets.
+    "S311",
+    # Every subprocess call passes a fixed argument list and no shell.
+    "S603", "S607",
+    # It reads "pass" in a football column name as a password; gitleaks scans for secrets.
+    "S105",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Scripts are terser by nature; tests do not need docstrings. Scripts may
-# legitimately print, so keep T20 off them even after the ratchet lifts it.
-"src/sportstradamus/scripts/*" = ["D", "PLR", "T201", "T203"]
-"tests/*" = ["D"]
+# Scripts are terse and print their report; a default report path under /tmp is a scratch
+# file on a one-user box.
+"src/sportstradamus/scripts/*" = ["D", "PLR", "T201", "T203", "S108"]
+# The deep-clean skill's scans print their report.
+".claude/skills/*" = ["T201"]
+# Tests need no docstrings; stub classes carry mutable defaults and merged test modules
+# keep prefixed globals; a plain loop reads better than a comprehension in a fixture.
+"tests/*" = ["D", "N816", "RUF012", "PERF401", "S"]
+# Every SQL string here interpolates only module constants, an allowlisted column name or a
+# list of "?" placeholders; values are bound parameters.
+"src/sportstradamus/helpers/archive.py" = ["S608"]
+"src/sportstradamus/scripts/merge_archives.py" = ["D", "PLR", "T201", "T203", "S108", "S608"]
+# The STAGE/PLAN/PROGRESS/NOTE lines on stdout are the protocol the job runner reads.
+"src/sportstradamus/helpers/stages.py" = ["T201"]
+# Streamlit runs this file as a script: src/ goes on sys.path before the package imports.
+"src/sportstradamus/dashboard/app.py" = ["E402"]
+# The shared logger's import name predates the naming rule: 43 modules and the owner's
+# research scripts import it, so it is renamed once, when the two logging modules are joined.
+"src/sportstradamus/spiderLogger.py" = ["N999"]
+# Research-gated distribution classes keep torch.distributions' own conventions.
+"src/sportstradamus/skew_normal.py" = ["N812", "RUF012", "B008", "D415"]
+"src/sportstradamus/double_poisson.py" = ["N812", "RUF012", "B008"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.ruff.lint.flake8-bugbear]
+# A NamedTuple: safe as a default argument.
+extend-immutable-calls = ["sportstradamus.simulation.inputs.Margin"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["sportstradamus"]
@@ -211,7 +208,8 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.11"
 files = ["src/sportstradamus"]
-# Advisory: run alongside ruff but do not gate merges.
+# data/ holds no package code; untracked research scratch there must not fail the check.
+exclude = ["src/sportstradamus/data/"]
 follow_imports = "silent"
 ignore_missing_imports = true
 warn_unused_ignores = true
@@ -219,14 +217,229 @@ warn_unused_ignores = true
 disallow_untyped_defs = false
 check_untyped_defs = true
 
+# The ratchet. mypy is blocking (scripts/check.sh --full, CI) for every module not named
+# here: a new module starts clean and a clean one stays clean. A module leaves the list
+# when its errors are fixed; none is ever added.
+[[tool.mypy.overrides]]
+ignore_errors = true
+module = [
+    "sportstradamus.blend.fit_curve",
+    "sportstradamus.blend.game_lines",
+    "sportstradamus.blend.live_fit",
+    "sportstradamus.books.odds_game",
+    "sportstradamus.books.sleeper",
+    "sportstradamus.books.underdog",
+    "sportstradamus.books.underdog_game",
+    "sportstradamus.collectors.cleaningtheglass.source",
+    "sportstradamus.collectors.commands",
+    "sportstradamus.collectors.fantasypoints.import_curl",
+    "sportstradamus.collectors.fantasypoints.season",
+    "sportstradamus.collectors.game_absences",
+    "sportstradamus.collectors.headshots",
+    "sportstradamus.collectors.runner",
+    "sportstradamus.collectors.weather_capture",
+    "sportstradamus.collectors.weather_history",
+    "sportstradamus.consensus.book_consensus",
+    "sportstradamus.dashboard.components.by_side",
+    "sportstradamus.dashboard.components.constellation_component",
+    "sportstradamus.dashboard.components.constellation_layout",
+    "sportstradamus.dashboard.components.constellation_sky",
+    "sportstradamus.dashboard.components.constellation_spring",
+    "sportstradamus.dashboard.components.constellation_traces",
+    "sportstradamus.dashboard.components.deep_dive_ladder",
+    "sportstradamus.dashboard.components.deep_dive_model",
+    "sportstradamus.dashboard.components.deep_dive_tabs",
+    "sportstradamus.dashboard.components.form_spark",
+    "sportstradamus.dashboard.components.game_replay",
+    "sportstradamus.dashboard.components.mixed_quote",
+    "sportstradamus.dashboard.components.slip_builder",
+    "sportstradamus.dashboard.components.slip_dock",
+    "sportstradamus.dashboard.components.slip_readout",
+    "sportstradamus.dashboard.data",
+    "sportstradamus.dashboard.slip_engine",
+    "sportstradamus.dashboard.surfaces.board",
+    "sportstradamus.dashboard.surfaces.games",
+    "sportstradamus.dashboard.surfaces.lab_correlations",
+    "sportstradamus.dashboard.surfaces.lab_modifiers",
+    "sportstradamus.dashboard.surfaces.lab_training",
+    "sportstradamus.dashboard.surfaces.receipts",
+    "sportstradamus.dashboard.viewport",
+    "sportstradamus.helpers.archive",
+    "sportstradamus.helpers.book_levelling",
+    "sportstradamus.helpers.config",
+    "sportstradamus.helpers.distributions",
+    "sportstradamus.helpers.odds_budget",
+    "sportstradamus.helpers.scraping",
+    "sportstradamus.helpers.stages",
+    "sportstradamus.helpers.text",
+    "sportstradamus.helpers.training_quotes",
+    "sportstradamus.hurdle",
+    "sportstradamus.leg_schema",
+    "sportstradamus.model.feature_log",
+    "sportstradamus.model.game_line_model",
+    "sportstradamus.model.game_thresholds",
+    "sportstradamus.model.model_prob",
+    "sportstradamus.model.offer_records",
+    "sportstradamus.model.serve",
+    "sportstradamus.moneylines",
+    "sportstradamus.nightly",
+    "sportstradamus.plays",
+    "sportstradamus.prediction.cli",
+    "sportstradamus.prediction.correlation",
+    "sportstradamus.prediction.entry_pricing",
+    "sportstradamus.prediction.mixed_entries",
+    "sportstradamus.prediction.pair_correlation",
+    "sportstradamus.prediction.parlay",
+    "sportstradamus.prediction.payouts",
+    "sportstradamus.prediction.scoring",
+    "sportstradamus.prediction.stories.why",
+    "sportstradamus.scripts.backfill_historical_odds",
+    "sportstradamus.scripts.backfill_history_eras",
+    "sportstradamus.scripts.constellation_art",
+    "sportstradamus.scripts.entry_recheck",
+    "sportstradamus.scripts.evaluate_comp_features",
+    "sportstradamus.scripts.feature_parity",
+    "sportstradamus.scripts.fit_book_decode",
+    "sportstradamus.scripts.forward_recheck",
+    "sportstradamus.scripts.generate_ship_config",
+    "sportstradamus.scripts.inject_backfilled_odds",
+    "sportstradamus.scripts.merge_archives",
+    "sportstradamus.scripts.optimize_comp_weights",
+    "sportstradamus.scripts.priced_score",
+    "sportstradamus.scripts.realized_replay",
+    "sportstradamus.scripts.reset_stat_structs",
+    "sportstradamus.scripts.tail_scorecard",
+    "sportstradamus.simulation",
+    "sportstradamus.simulation.anchor",
+    "sportstradamus.simulation.baseball.fit",
+    "sportstradamus.simulation.baseball.inputs",
+    "sportstradamus.simulation.baseball.league",
+    "sportstradamus.simulation.baseball.lineups",
+    "sportstradamus.simulation.baseball.pbp",
+    "sportstradamus.simulation.baseball.pilots",
+    "sportstradamus.simulation.baseball.plays",
+    "sportstradamus.simulation.baseball.priors",
+    "sportstradamus.simulation.baseball.tables",
+    "sportstradamus.simulation.basketball.fit",
+    "sportstradamus.simulation.basketball.inputs",
+    "sportstradamus.simulation.basketball.league",
+    "sportstradamus.simulation.basketball.live",
+    "sportstradamus.simulation.basketball.plays",
+    "sportstradamus.simulation.basketball.priors",
+    "sportstradamus.simulation.cli",
+    "sportstradamus.simulation.drift",
+    "sportstradamus.simulation.football.engine",
+    "sportstradamus.simulation.football.inputs",
+    "sportstradamus.simulation.football.league",
+    "sportstradamus.simulation.football.plays",
+    "sportstradamus.simulation.football.priors",
+    "sportstradamus.simulation.football.usage",
+    "sportstradamus.simulation.football.walk",
+    "sportstradamus.simulation.game_lines",
+    "sportstradamus.simulation.health",
+    "sportstradamus.simulation.hockey.engine",
+    "sportstradamus.simulation.hockey.fit",
+    "sportstradamus.simulation.hockey.league",
+    "sportstradamus.simulation.hockey.levels",
+    "sportstradamus.simulation.hockey.live",
+    "sportstradamus.simulation.hockey.plays",
+    "sportstradamus.simulation.hockey.tables",
+    "sportstradamus.simulation.inputs",
+    "sportstradamus.simulation.monitor",
+    "sportstradamus.simulation.rates",
+    "sportstradamus.simulation.render",
+    "sportstradamus.simulation.report",
+    "sportstradamus.simulation.roles",
+    "sportstradamus.simulation.roster",
+    "sportstradamus.simulation.run",
+    "sportstradamus.simulation.scripts",
+    "sportstradamus.simulation.store",
+    "sportstradamus.simulation.validate",
+    "sportstradamus.simulation.walks",
+    "sportstradamus.skew_normal_centered",
+    "sportstradamus.spiderLogger",
+    "sportstradamus.stats.availability",
+    "sportstradamus.stats.base",
+    "sportstradamus.stats.collector_snapshots",
+    "sportstradamus.stats.game_scores",
+    "sportstradamus.stats.game_starts",
+    "sportstradamus.stats.mlb",
+    "sportstradamus.stats.nba",
+    "sportstradamus.stats.nba_client",
+    "sportstradamus.stats.nba_season_tables",
+    "sportstradamus.stats.nfl",
+    "sportstradamus.stats.nfl_fp_loader",
+    "sportstradamus.stats.nfl_fp_snapshots",
+    "sportstradamus.stats.nfl_pbp_agg",
+    "sportstradamus.stats.nhl",
+    "sportstradamus.stats.nhl_reports",
+    "sportstradamus.stats.pair_links",
+    "sportstradamus.stats.volume",
+    "sportstradamus.stats.weather_features",
+    "sportstradamus.stats.wnba",
+    "sportstradamus.strategies.ledger_selection",
+    "sportstradamus.strategies.entry_boards",
+    "sportstradamus.strategies.entry_replay",
+    "sportstradamus.strategies.underdog_pickem",
+    "sportstradamus.training.artifacts",
+    "sportstradamus.training.baselines",
+    "sportstradamus.training.calibrated_search",
+    "sportstradamus.training.calibration",
+    "sportstradamus.training.cli",
+    "sportstradamus.training.correlate",
+    "sportstradamus.training.data",
+    "sportstradamus.training.decode",
+    "sportstradamus.training.dispersion",
+    "sportstradamus.training.game_line_model",
+    "sportstradamus.training.gate_thresholds",
+    "sportstradamus.training.graduation",
+    "sportstradamus.training.group_conditional_cdf._boundary",
+    "sportstradamus.training.group_conditional_cdf._fit_affine",
+    "sportstradamus.training.group_conditional_cdf._fit_two_part",
+    "sportstradamus.training.group_conditional_cdf.pipeline_steps_shared",
+    "sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part",
+    "sportstradamus.training.group_conditional_cdf._validation_affine",
+    "sportstradamus.training.group_conditional_cdf.probability_pool",
+    "sportstradamus.training.matrix",
+    "sportstradamus.training.matrix_audit",
+    "sportstradamus.training.model_strategy.confirm",
+    "sportstradamus.training.model_strategy.confirm_nominees",
+    "sportstradamus.training.model_strategy.confirm_runs",
+    "sportstradamus.training.model_strategy.identity",
+    "sportstradamus.training.model_strategy.priced_select",
+    "sportstradamus.training.model_strategy.registry",
+    "sportstradamus.training.model_strategy.sweep",
+    "sportstradamus.training.model_strategy.sweep_board",
+    "sportstradamus.training.model_strategy.sweep_ledger",
+    "sportstradamus.training.model_strategy.sweep_priced",
+    "sportstradamus.training.model_strategy.sweep_report",
+    "sportstradamus.training.model_strategy.sweep_scoring",
+    "sportstradamus.training.model_strategy.sweep_search",
+    "sportstradamus.training.model_strategy.tpe_search",
+    "sportstradamus.training.monitor",
+    "sportstradamus.training.pair_fit",
+    "sportstradamus.training.pipeline",
+    "sportstradamus.training.plain_baseline",
+    "sportstradamus.training.posthoc",
+    "sportstradamus.training.report",
+    "sportstradamus.training.scorecard",
+    "sportstradamus.training.shap",
+    "sportstradamus.training.simulation_lines",
+    "sportstradamus.training.splits",
+    "sportstradamus.training.structural_context",
+    "sportstradamus.training.supersede",
+    "sportstradamus.training.supervisor",
+    "sportstradamus.training.testset",
+]
+
 # -----------------------------------------------------------------------------
 # Duplication detector. Ruff has no clone detection; pylint's similarity
 # checker fills that gap (GitClear's data makes duplication the dominant
-# AI-debt signal). BLOCKING: tests/golden/test_no_duplicate_code.py runs the
-# checker over src/sportstradamus/ and fails on any R0801 group, so this command
-# reproduces the gate locally:
+# AI-debt signal). BLOCKING: `scripts/check.sh --full` (pre-push and CI) runs
 #
 #     poetry run pylint --disable=all --enable=duplicate-code src/sportstradamus/
+#
+# and fails on any R0801 group.
 #
 # Policy: any parallelism must be justified (STYLE_GUIDE §2.9; rule of three
 # §2.6). Hoist genuine clones into the base class or a shared helper. A block
@@ -242,15 +455,91 @@ ignore-docstrings = true
 ignore-imports = true
 ignore-signatures = true
 
+# Dead-code gate (scripts/check.sh --full). A name vulture cannot see being used is listed
+# here with how it is used; anything else it reports is deleted, not listed.
+[tool.vulture]
+paths = ["src/sportstradamus"]
+exclude = ["*/data/*"]
+min_confidence = 60
+# click registers a command by decorating it.
+ignore_decorators = ["@*.command", "@*.group", "@click.*"]
+ignore_names = [
+    # Record fields read by name: dataclasses.asdict, getattr over a field list, a parquet row.
+    "error_class", "error_message", "http_status", "response_preview", "spec_name",
+    "target_share", "red_zone_target_share", "carry_share", "red_zone_carry_share",
+    "top_decile_mean",
+    # Keys of the persisted group-CDF calibration blobs: TypedDict fields, written and read
+    # as dict keys.
+    "role_boundary", "rb_boundary_residual", "missing_book", "schema_version",
+    "line_probability_only", "temperature_fit_scope", "probability_pool", "position_cdf",
+    "affine_bounds", "fit_audit",
+    # The group-CDF fits' out-of-fold candidate probabilities: only the fits' tests read them.
+    "oof_candidate_over",
+    # A LightGBM Dataset setting, assigned on the object.
+    "free_raw_data",
+    # torch.distributions' protocol, read by torch and lightgbmlss.
+    "arg_constraints", "has_rsample", "rsample", "distribution_arg_names",
+    # Cache keys: arguments streamlit hashes and the function never reads.
+    "offers_path", "offers_mtime", "corr_mtime", "catalog_mtime_ns",
+    # scipy's optimiser passes these to its callback.
+    "xk", "convergence",
+    # Schema constants the tests hold a frame's columns to.
+    "CALIBRATION_COLS", "LEG_FIELDS",
+    # Hand tools the docs name: the prop price scorecard (docs/data_collectors.md) and the
+    # story-log reader (docs/story_voice.md, docs/OPERATIONS.md).
+    "prop_price_scorecard", "read_story_log",
+    # Kept unwired on purpose for a marginalized-ZINB head (docs/operation_ship_references.md).
+    "ZeroTruncatedNB",
+    # The exact integer kernel, research-only until the owner picks a push contract
+    # (docs/handoffs/model_improvement_track.md "Structured integer follow-on").
+    "randomized_pit", "settlement_probabilities",
+    # The integration suite's training entry: five live-path tests fit through these.
+    "fit_predict_params", "fit_predict_hurdle_params",
+]
+
+# Mutation testing, run by hand on the pricing arithmetic (CONTRIBUTING.md "Mutation runs");
+# not a gate. Point source_paths at another module to test its tests.
+[tool.mutmut]
+source_paths = [
+    "src/sportstradamus/prediction/payouts.py",
+    "src/sportstradamus/prediction/entry_pricing.py",
+    "src/sportstradamus/prediction/mixed_entries.py",
+]
+pytest_add_cli_args_test_selection = [
+    "tests/golden/test_ledger.py",
+    "tests/golden/test_ledger_settlement_e2e.py",
+    "tests/golden/test_pair_correlation.py",
+    "tests/golden/test_parlay_search.py",
+    "tests/golden/test_slip_builder.py",
+    "tests/golden/test_slip_engine.py",
+    "tests/golden/test_story_menu.py",
+    "tests/golden/test_team_legs.py",
+]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "-n0", "-m", "not integration and not diagnostics"]
+also_copy = ["src", "tests", "scripts", "docs"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
     "integration: end-to-end pipeline test (confer -> meditate -> prophecize) on cached fixtures. Skipped by default; opt in with `pytest -m integration`.",
     "diagnostics: dev-only tooling tests (research scripts + model-strategy sweep/confirm orchestration) that never ship to production. Slow. Skipped by default; opt in with `pytest -m diagnostics`.",
+    "slow: a test over ~1 s. Skipped by the default run; `scripts/check.sh --full` and CI run it with `pytest -m slow`.",
 ]
-# Default runs skip the integration + diagnostics suites and parallelize via
-# pytest-xdist (`-n auto`). CI's `pytest tests/golden/` is unaffected by the marker
-# filter (golden tests are unmarked) and now runs across all cores.
-# The integration suite is NOT xdist-safe — its autouse preserve_data_files fixture
-# mutates a shared config/stat_meta.json — so run it serially: `pytest -m integration -n0`.
-addopts = "-m 'not integration and not diagnostics' -n auto"
+# The default run is the fast gate (scripts/check.sh): every test outside these three
+# markers, on up to 8 workers: each worker pays ~6 s of imports and collection, so 16
+# ran slower than 8 on the dev box. tests/conftest.py marks integration/ and diagnostics/
+# by directory. The integration suite rewrites shared config files, so it runs serially:
+# `pytest -m integration -n0`.
+addopts = "-m 'not integration and not diagnostics and not slow' -n auto --maxprocesses=8 --durations=5"
+# A call our own code makes on an API its library is retiring fails the test that reaches it.
+# Later entries win: each "default" below is a known site left for a named upgrade.
+filterwarnings = [
+    "error::DeprecationWarning:sportstradamus",
+    "error::FutureWarning:sportstradamus",
+    # pandas 3 changes what an empty or all-NA frame contributes to a concat. Eight call sites
+    # persist frames whose column dtypes ride on today's rule; they move with that upgrade.
+    "default:The behavior of DataFrame concatenation with empty or all-NA entries:FutureWarning",
+    # streamlit-aggrid's replacement for update_mode fires on different grid events; the
+    # switch is a dashboard behaviour change, not a rename.
+    "default:GridUpdateMode is deprecated:DeprecationWarning",
+]

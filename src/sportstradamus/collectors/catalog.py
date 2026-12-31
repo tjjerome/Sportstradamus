@@ -2,9 +2,8 @@
 
 A catalog is a JSON list of endpoint specs. Each entry describes one
 upstream XHR endpoint and how its response should be written. ``params``
-and ``json_body`` values may contain ``{season}`` / ``{week}`` / ``{date}``
-placeholders that a source substitutes at fetch time via
-:meth:`EndpointSpec.render_params` / :meth:`EndpointSpec.render_json_body`.
+values may contain ``{season}`` / ``{week}`` / ``{date}`` placeholders that a
+source substitutes at fetch time via :meth:`EndpointSpec.render_params`.
 
 The catalog file path is a per-source concern — pass it in explicitly.
 """
@@ -46,16 +45,6 @@ class EndpointSpec:
             out[k] = _substitute(v, context) if isinstance(v, str) else v
         return out
 
-    def render_json_body(self, **context: object) -> dict | list | None:
-        """Resolve template placeholders inside the JSON body from ``context``.
-
-        Returns a deep copy of ``json_body`` with all present template tokens
-        replaced, or ``None`` if the spec has no body.
-        """
-        if self.json_body is None:
-            return None
-        return _substitute_in_tree(self.json_body, context)
-
 
 # Field defaults that should not be persisted when they are empty —
 # keeps the on-disk catalog compact and reviewable.
@@ -94,13 +83,3 @@ def _substitute(value: str, context: dict[str, object]) -> str:
     if any(token in value for token in _TEMPLATE_TOKENS):
         return value.format(**context)
     return value
-
-
-def _substitute_in_tree(node, context: dict[str, object]):
-    if isinstance(node, str):
-        return _substitute(node, context)
-    if isinstance(node, dict):
-        return {k: _substitute_in_tree(v, context) for k, v in node.items()}
-    if isinstance(node, list):
-        return [_substitute_in_tree(v, context) for v in node]
-    return node

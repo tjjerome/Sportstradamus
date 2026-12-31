@@ -14,6 +14,9 @@ _MARKER_SIZE_CAP = 200
 _MARKER_SIZE_DIVISOR = 4
 _MARKER_SIZE_FLOOR = 5
 
+# Where the reliability axis opens; a bin that hit less often than this opens it lower.
+_ACTUAL_AXIS_MIN = 0.40
+
 _SERIES = {
     False: {"name": "Standard line", "color": theme.SEQUENTIAL_COLORS[4]},
     True: {"name": "Alt line / ladder", "color": theme.GOLD},
@@ -65,7 +68,10 @@ def reliability_diagram(cal_summary: pd.DataFrame) -> go.Figure:
         )
     fig.update_layout(
         xaxis_title="Predicted Probability",
-        yaxis={"title": "Actual Hit Rate", "range": [0.40, 1.0]},
+        yaxis={
+            "title": "Actual Hit Rate",
+            "range": [min(_ACTUAL_AXIS_MIN, posted["Actual"].min()), 1.0],
+        },
         height=380,
     )
     return fig

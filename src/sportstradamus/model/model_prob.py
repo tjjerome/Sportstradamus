@@ -1,0 +1,1399 @@
+"""Distributional probability scoring for a single league/market/platform batch.
+
+:func:`model_prob` is the hot path of the prediction pipeline: it loads
+the trained LightGBMLSS model pickle, runs vectorized inference on the
+``playerStats`` feature matrix, blends model and bookmaker predictions
+via :func:`fused_loc`, applies temperature-scaling calibration, and
+returns a list of scored offer dicts ready for :func:`find_correlation`.
+"""
+
+from __future__ import annotations
+
+import datetime
+import os.path
+import pickle
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from scipy.stats import skewnorm
+
+from sportstradamus.helpers import (
+    GATE_PUBLISH_THRESHOLD,
+    anchor_to_reference,
+    apply_book_pull,
+    apply_cdf_recal,
+    apply_temperature,
+    archive_market,
+    book_gate,
+    book_leg,
+    fused_loc,
+    get_odds,
+    get_push_prob,
+    set_model_start_values,
+    shape_from_moments,
+    skewnormal_loc_from_mean,
+    stat_cv,
+    stat_dist,
+    stat_map,
+    stat_zi,
+)
+from sportstradamus.helpers.config import RUNG_BOOK_LEG
+from sportstradamus.helpers.distributions import DP_PHI_CEILING
+from sportstradamus.helpers.io import (
+    market_file_slug,
+    model_pickle_path,
+    resolve_model_version,
+)
+from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
+from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
+from sportstradamus.model.book_quotes import (
+    annotate_quote_provenance,
+    apply_rung_book_leg,
+    book_evs_for_players,
+    price_offers_at_quotes,
+    servable_fallback_quotes,
+)
+from sportstradamus.model.feature_log import upsert_feature_log
+from sportstradamus.model.offer_records import (
+    book_over_prob,
+    col_or_none,
+    finalize_records,
+)
+from sportstradamus.spiderLogger import logger
+from sportstradamus.stats.base import earliest_last
+from sportstradamus.training.baselines import decode_model_params, serve_offset_mode
+from sportstradamus.training.group_conditional_cdf import (
+    LEGACY_AFFINE_SCHEMA_VERSION,
+    AffinePredictive,
+    TwoPartLineOutput,
+    apply_affine_groupcdf,
+    apply_two_part_line,
+    serialize_two_part_calibration,
+)
+from sportstradamus.training.group_conditional_cdf import (
+    ROLE_VALUES as TWO_PART_ROLE_VALUES,
+)
+from sportstradamus.training.group_conditional_cdf import (
+    TWO_PART_SCHEMA_VERSION as TWO_PART_CALIBRATION_SCHEMA_VERSION,
+)
+from sportstradamus.training.model_strategy import (
+    BASE_STRUCTURAL_STRATEGY,
+    CAP_SERVE,
+    MODEL_STRATEGY_MODEL_KEY,
+    ArtifactIdentity,
+    CellContext,
+    InactiveStrategyArtifactError,
+    distribution_class,
+    get_strategy,
+    parse_controls,
+    resolve_report_identity,
+    validate_strategy_selection,
+)
+from sportstradamus.training.posthoc import PROB_STAGE, apply_posthoc, correct_fused_mean
+from sportstradamus.training.role_specs import RoleSpec, role_spec_for
+from sportstradamus.training.structural_strategies import (
+    AFFINE_STRATEGY,
+    TWO_PART_STRATEGY,
+)
+
+# Minimum bookmaker line for a "yards" market to be scored. Combo legs ("vs.")
+# are exempt; single-player yards lines at or below this are too low to model
+# reliably and are dropped.
+_MIN_YARDS_LINE = 8
+
+# A bookmaker projected mean beyond this multiple of its own line is implausible:
+# model and book project the same stat, and a sane book mean sits within a small
+# factor of the line it was quoted at. Such rows (a pre-fix get_ev zero-inflation
+# runaway still in the archive, or an ill-conditioned anytime-TD count-tail
+# inversion) trigger the regularizer below — and are warned so corruption never
+# inflates predictions silently.
+_BOOK_EV_LINE_CAP: float = 10.0
+
+# Runaway book means are shrunk toward the model rather than discarded to the line:
+# a book mean is capped at this many model predictive SDs from the model mean
+# (|mu_book - mu_hat| <= K*SD). Wide enough (4 SD) that a genuinely disagreeing
+# book stays an independent vote; only ill-conditioned-tail / corrupt rows bind.
+BOOK_EV_MODEL_SD_CAP: float = 4.0
+
+# Symmetric guard on the model side: a model mean beyond this multiple of the player's
+# own realized scale (max of MeanYr / Mean10 / STDYr) is a sparse-leaf blow-up of the
+# unbounded response function, not a projection (realized Result/own-scale p99.9 ~40, so
+# 10x is wide headroom). Winsorized toward the cap before the pool so a runaway can't ride
+# model_weight into a max-confidence bet. See research/ brief; Mekelburg & Strauss (2024).
+_MODEL_EV_OWN_SCALE_CAP: float = 10.0
+
+# Cap floor: the own-scale cap never drops below _MODEL_EV_OWN_SCALE_CAP * this (= 5), so a
+# low-volume player with a small legitimate mean is never clamped.
+_OWN_SCALE_FLOOR: float = 0.5
+
+# Below this own-scale a player has no informative history to anchor a model mean (a
+# debutant, or a position player on a foreign stat line); the clamp can't help, so drop it.
+_OWN_SCALE_MIN: float = 0.1
+
+# Training brackets the dispersion fit in skewnorm_dispersion.DISPERSION_C_BOUNDS = (0.1, 10.0);
+# a value pinned at either end is a diverged fit, not a measurement, and serving it rescales
+# the predictive shape up to 10x too narrow (SkewNormal pins at the floor, count families at
+# the cap) — the 2026-08 WNBA overconfident-unders vector. Local constants, not an import: the
+# scorecard/sweep modules (click, tabulate, Optuna) stay out of the serving import path. The
+# tolerances absorb float wobble around the bounds, mirroring sweep_ledger.DIVERGED_DISPERSION_CAL.
+# Known gap: DPO's train-time cap is dynamic (min(10, ceiling/max(phi))), so a DPO fit pinned
+# below 9.95 escapes detection; the in-family phi re-clip in dispersion_calibrate bounds it.
+_DIVERGED_DISPERSION_FLOOR: float = 0.1005
+_DIVERGED_DISPERSION_CEIL: float = 9.95
+
+# The two-part validation operator settles every quoted line from these
+# adjacent integer CDF endpoints, independent of the pickle's generic step.
+_TWO_PART_SETTLEMENT_STEP = 1.0
+
+
+def normalize_market(league: str, market: str, platform: str) -> str:
+    """Canonicalize a platform's market label to the league gamelog/model key.
+
+    Applies the per-platform ``stat_map`` alias plus the NHL and NBA/WNBA
+    fixups shared by ``match_offers``, ``model_prob``, and ``book_fallback_prob``.
+    """
+    return archive_market(league, stat_map[platform].get(market, market))
+
+
+def decode_skewnormal(
+    prob_params: pd.DataFrame,
+    playerStats: pd.DataFrame,
+    hist_gate: float,
+    offset_meta: dict | None,
+    target_normalization: str,
+    mean_anchor: lgb.Booster | None = None,
+) -> pd.DataFrame:
+    """Decode raw SkewNormal model outputs into absolute EV / sigma / skew.
+
+    Dispatches the ``loc`` and ``scale`` inverse transforms through the
+    :mod:`sportstradamus.training.baselines` registry so the prediction-side
+    decode mirrors the training-side forward transform exactly. Legacy
+    pickles without ``offset_meta`` / ``target_normalization`` keys decode
+    through the ``ratio_meanyr`` strategy, which is bit-identical to the
+    pre-Task-5 hand-rolled ``loc * MeanYr_clipped`` formula.
+
+    Args:
+        prob_params: LightGBMLSS ``predict(pred_type="parameters")`` frame
+            with ``loc``, ``scale``, and ``alpha`` columns.
+        playerStats: Feature DataFrame; supplies ``MeanYr`` /
+            ``MeanYr_nonzero`` (and ``GamesPlayed`` for the EB-centered
+            strategy).
+        hist_gate: Empirical zero-rate from ``stat_zi`` for the market.
+        offset_meta: Pickle-persisted baseline metadata, or ``None`` for
+            legacy / ratio-strategy models. The ``global_mean`` snapshot
+            inside drives the EB prior at decode time.
+        target_normalization: Slug of the baseline strategy the model was
+            trained against; defaults to ``"ratio_meanyr"``.
+        mean_anchor: The pickle's plain booster on an anchored cell, whose
+            prediction then sets the ``Projection``.
+
+    Returns:
+        The same ``prob_params`` frame, mutated in place with the absolute
+        ``Projection``, ``Model Sigma``, ``Model Skew``, and optional
+        ``Model Gate`` columns set.
+    """
+    decoded = decode_model_params(
+        prob_params,
+        "SkewNormal",
+        playerStats,
+        hist_gate=hist_gate,
+        offset_meta=offset_meta,
+        target_normalization=target_normalization,
+        mean_anchor=mean_anchor,
+    )
+    prob_params["Projection"] = decoded.ev
+    prob_params["Model Sigma"] = decoded.sigma
+    prob_params["Model Skew"] = decoded.skew
+    if decoded.gate is not None:
+        prob_params["Model Gate"] = decoded.gate
+    return prob_params
+
+
+def _apply_prob_posthoc(
+    cal_over: np.ndarray, posthoc_slug: str, posthoc_blob: dict | None
+) -> np.ndarray:
+    """Apply a probability-stage post-hoc corrector to the calibrated over-prob.
+
+    Mirrors the training-side seam in ``pipeline.train_market`` so the live
+    probability matches the offline-gated one. No-op for mean-stage slugs and
+    legacy pickles (slug ``"none"`` / blob ``None``).
+    """
+    if posthoc_slug in PROB_STAGE:
+        return apply_posthoc(posthoc_slug, posthoc_blob, cal_over)
+    return cal_over
+
+
+def _apply_cdf_recal_over(raw_over: np.ndarray, pit_recal_blob: dict | None) -> np.ndarray:
+    """Apply the §6.1 Rung C whole-CDF map to the raw model over-probability.
+
+    The recalibrated served CDF is ``F* = g∘F``, so the over-prob becomes
+    ``1 − g(F(line)) = 1 − g(1 − over_raw)``. Mirrors the training-side warp in
+    ``line_probabilities.step_compute_test_probabilities`` so the live probability matches the
+    offline-gated one. A legacy pickle (``pit_recal_blob`` is None) returns ``raw_over``
+    untouched — the ``1 − (1 − x)`` round-trip would perturb it at float epsilon.
+    """
+    if pit_recal_blob is None:
+        return raw_over
+    return 1.0 - apply_cdf_recal(pit_recal_blob, 1.0 - np.asarray(raw_over, dtype=float))
+
+
+def _book_cell_params(
+    league: str, market: str
+) -> tuple[str | None, float | None, float | None, float | None]:
+    """Resolve ``(dist, cv, gate, step)`` for a cell from config, no pickle.
+
+    Mirrors the pickle metadata ``model_prob`` reads, sourced instead from the
+    committed ``stat_meta`` / runtime calibration. ``dist`` is ``None`` when the
+    cell is unknown. ``step`` is approximated by family (the trained value is
+    empirical and not recoverable without the pickle).
+    """
+    dist = stat_dist.get(league, {}).get(market)
+    if dist is None:
+        return None, None, None, None
+    cv = stat_cv[league].get(market, 1)
+    gate = book_gate(league, market, dist)
+    step = 1.0 if dist in ("NegBin", "ZINB", "Poisson", "DPO") else 0.5
+    return dist, cv, gate, step
+
+
+def build_prob_params(
+    filedict: dict,
+    market: str,
+    stat_data,
+    playerStats: pd.DataFrame,
+    dist: str,
+    normalized: bool,
+    target_normalization: str,
+    structural_strategy: str,
+) -> pd.DataFrame:
+    if market in stat_data.volume_stats:
+        prob_params = pd.DataFrame(index=playerStats.index).join(
+            stat_data.playerProfile[[f"proj {market} mean", f"proj {market} std"]]
+        )
+        prob_params.rename(
+            columns={f"proj {market} mean": "Projection", f"proj {market} std": "Model Param"},
+            inplace=True,
+        )
+        # The volume path publishes a predictive mean/SD, but blend_with_book reads the
+        # family's own shape column; recover it rather than let the blend see a None.
+        shape = shape_from_moments(dist, prob_params["Projection"], prob_params["Model Param"])
+        if shape is not None:
+            shape_col, shape_values = shape
+            prob_params[shape_col] = shape_values
+        if dist == "SkewNormal":
+            # No skew survives the budget rescale, so the symmetric case is exact.
+            prob_params["Model Skew"] = 0.0
+        return prob_params
+
+    model = filedict["model"]
+    categories = ["Home", "Player position"]
+    if "Player position" not in playerStats.columns:
+        categories.remove("Player position")
+    for c in categories:
+        playerStats[c] = playerStats[c].astype("category")
+
+    def _predict(predict_model, rows: pd.DataFrame) -> pd.DataFrame:
+        if getattr(predict_model, "is_hurdle", False):
+            # HurdleZINB seeds its internal NegBin from its own X; the external
+            # set_model_start_values would treat it as a plain LSS and fail.
+            predict_model.set_model_start_values(rows)
+        else:
+            set_model_start_values(
+                predict_model,
+                dist,
+                rows,
+                normalized=normalized,
+                offset_mode=serve_offset_mode(dist, target_normalization),
+                sn_param=filedict.get("sn_param", "direct"),
+            )
+        params = predict_model.predict(rows, pred_type="parameters")
+        params.index = rows.index
+        return params
+
+    prob_params = _predict(model, playerStats)
+    if structural_strategy == AFFINE_STRATEGY:
+        _overlay_affine_experts(prob_params, playerStats, filedict.get("expert_models"), _predict)
+    return prob_params
+
+
+def _overlay_affine_experts(
+    prob_params: pd.DataFrame,
+    playerStats: pd.DataFrame,
+    experts: object,
+    predict,
+) -> None:
+    """Overlay each persisted position's expert params onto the pooled serve params.
+
+    The expert code set is recovered from the pickle's own ``expert_models`` keys — the
+    market's discovered positions — never a fixed QB/RB pair.
+    """
+    if not isinstance(experts, dict) or not experts:
+        raise ValueError("affine candidate pickle is missing its per-position expert models")
+    position = pd.to_numeric(playerStats["Player position"], errors="coerce")
+    for code in experts:
+        rows = playerStats.loc[position.eq(code)]
+        if rows.empty:
+            continue
+        expert_params = predict(experts[code], rows)
+        if list(expert_params.columns) != list(prob_params.columns):
+            raise ValueError("affine expert parameter schema drifted from pooled model")
+        prob_params.loc[rows.index, :] = expert_params.to_numpy()
+
+
+def resolve_serving_strategy(filedict: dict, league: str, market: str) -> ArtifactIdentity:
+    """Validate the strategy identity before any strategy-specific serving work."""
+    identity = resolve_report_identity(filedict, league, market)
+    if MODEL_STRATEGY_MODEL_KEY not in filedict:
+        if identity.structural_strategy != BASE_STRUCTURAL_STRATEGY:
+            raise ValueError("structural adapter requires canonical generic strategy identity")
+        if CAP_SERVE not in get_strategy(identity.strategy_slug).capabilities:
+            raise ValueError(f"{identity.strategy_slug}: legacy strategy lacks serve capability")
+        return identity
+    if identity.status != "active":
+        raise InactiveStrategyArtifactError(
+            f"{identity.strategy_slug}: inactive strategy artifact cannot serve"
+        )
+    expected_columns = filedict.get("expected_columns")
+    if not isinstance(expected_columns, (list, tuple)) or any(
+        not isinstance(column, str) for column in expected_columns
+    ):
+        raise ValueError(f"{identity.strategy_slug}: generic strategy expected_columns are invalid")
+    distribution = filedict.get("distribution")
+    if not isinstance(distribution, str):
+        raise ValueError(f"{identity.strategy_slug}: generic strategy distribution is invalid")
+    controls = parse_controls(identity.controls_json)
+    spec = get_strategy(identity.strategy_slug)
+    if bool(spec.split_fingerprint_path) != bool(identity.split_fingerprint):
+        raise ValueError(
+            f"{identity.strategy_slug}: strategy split fingerprint is missing or stale"
+        )
+    cell = CellContext(
+        league,
+        market,
+        distribution,
+        distribution_class(distribution),
+        frozenset(expected_columns),
+        identity.matrix_hash,
+    )
+    validate_strategy_selection(cell, spec, controls, required_capabilities=(CAP_SERVE,))
+    return identity
+
+
+def decode_served_params(
+    prob_params: pd.DataFrame,
+    dist: str,
+    playerStats: pd.DataFrame,
+    hist_gate: float,
+    offset_meta,
+    target_normalization: str,
+    mean_anchor: lgb.Booster | None,
+) -> None:
+    if dist == "SkewNormal":
+        if "loc" in prob_params.columns:
+            # Dispatch SkewNormal loc/scale through the baselines registry so the
+            # train-side forward transform and predict-side inverse cannot drift.
+            decode_skewnormal(
+                prob_params, playerStats, hist_gate, offset_meta, target_normalization, mean_anchor
+            )
+        return
+    # The raw-column guards skip the volume_stats branch, which already set Projection
+    # from the player profile rather than a fitted distribution.
+    raw_col = {
+        "NegBin": "total_count",
+        "ZINB": "total_count",
+        "DPO": "mu",
+        "Gamma": "concentration",
+        "ZAGamma": "concentration",
+    }.get(dist)
+    if raw_col is None or raw_col not in prob_params.columns:
+        return
+    decoded = decode_model_params(
+        prob_params,
+        dist,
+        playerStats,
+        hist_gate=hist_gate,
+        offset_meta=offset_meta,
+        target_normalization=target_normalization,
+        mean_anchor=mean_anchor,
+    )
+    prob_params["Projection"] = decoded.ev
+    if decoded.r is not None:
+        prob_params["Model R"] = decoded.r
+    elif decoded.phi is not None:
+        prob_params["Model Phi"] = decoded.phi
+    else:
+        prob_params["Model Alpha"] = decoded.alpha
+    if decoded.gate is not None:
+        prob_params["Model Gate"] = decoded.gate
+
+
+def _clamp_shape_ceiling(offer_df: pd.DataFrame, dist: str, shape_ceiling) -> None:
+    # DPO is deliberately absent: its phi is hard-bounded in-family (the DP kernel
+    # clips to DP_PHI_CEILING), so the NB r-ceiling semantics do not apply and DPO
+    # pickles persist no shape_ceiling.
+    if shape_ceiling is None:
+        return
+    if dist in ("NegBin", "ZINB") and "Model R" in offer_df.columns:
+        offer_df["Model R"] = np.minimum(offer_df["Model R"], shape_ceiling)
+    elif dist in ("Gamma", "ZAGamma") and "Model Alpha" in offer_df.columns:
+        offer_df["Model Alpha"] = np.minimum(offer_df["Model Alpha"], shape_ceiling)
+
+
+def _zi_kwargs(offer_df: pd.DataFrame, dist: str, hist_gate: float) -> dict:
+    if dist == "SkewNormal":
+        if "Model Gate" in offer_df.columns:
+            return {"gate_model": offer_df["Model Gate"].to_numpy(), "gate_book": 0.0}
+        return {"gate_book": hist_gate} if hist_gate > GATE_PUBLISH_THRESHOLD else {}
+    if dist in ("ZINB", "ZAGamma") and "Model Gate" in offer_df.columns:
+        # A rung-legged hurdle cell carries the book gate per row (apply_rung_book_leg).
+        gate_book = col_or_none(offer_df, "Book Gate")
+        return {
+            "gate_model": offer_df["Model Gate"].to_numpy(),
+            "gate_book": hist_gate if gate_book is None else gate_book,
+        }
+    return {}
+
+
+def _valid_two_part_routing_shape(routing: object) -> bool:
+    """Role-by-position routing with string role columns and integer-coded positions."""
+    if not isinstance(routing, dict) or routing.get("kind") != "pregame_role_by_position":
+        return False
+    role_columns = routing.get("role_columns")
+    positions = routing.get("positions")
+    valid_role_columns = (
+        isinstance(role_columns, list)
+        and bool(role_columns)
+        and all(isinstance(column, str) for column in role_columns)
+    )
+    valid_positions = (
+        isinstance(positions, dict)
+        and bool(positions)
+        and all(
+            isinstance(code, str) and code.isdigit() and isinstance(label, str)
+            for code, label in positions.items()
+        )
+    )
+    return valid_role_columns and valid_positions
+
+
+def validated_two_part_state(
+    experiment_blob: dict,
+) -> tuple[dict, dict]:
+    """Return the active two-part calibration and feature-routing state."""
+    # style: allow-complexity -- flat serving-blob schema validator; each branch is one
+    # persisted-contract invariant, so splitting would only scatter one accept/reject decision.
+    if not isinstance(experiment_blob, dict):
+        raise ValueError("two-part candidate is missing its algorithm state")
+    if (
+        experiment_blob.get("schema_version") != TWO_PART_CALIBRATION_SCHEMA_VERSION
+        or experiment_blob.get("status") != "active"
+        or experiment_blob.get("line_probability_only") is not True
+    ):
+        raise ValueError("two-part candidate is not active on schema 3")
+
+    routing = experiment_blob.get("routing")
+    expected_routing_keys = {
+        "kind",
+        "thresholds",
+        "role_columns",
+        "gate_rates",
+        "served_gate_rates",
+        "gate_model_weight",
+        "positions",
+    }
+    if (
+        not isinstance(routing, dict)
+        or set(routing) != expected_routing_keys
+        or not _valid_two_part_routing_shape(routing)
+    ):
+        raise ValueError("two-part candidate has invalid feature routing state")
+    thresholds = routing.get("thresholds")
+    if not isinstance(thresholds, dict) or set(thresholds) != set(routing["positions"]):
+        raise ValueError("two-part candidate requires one role threshold per persisted position")
+    valid_thresholds = all(
+        isinstance(value, (int, float, np.integer, np.floating))
+        and not isinstance(value, (bool, np.bool_))
+        and np.isfinite(value)
+        for value in thresholds.values()
+    )
+    if not valid_thresholds:
+        raise ValueError("two-part role thresholds must be finite numbers")
+
+    raw_gate_rates = routing.get("gate_rates")
+    served_gate_rates = routing.get("served_gate_rates")
+    gate_model_weight = routing.get("gate_model_weight")
+    rate_maps = (raw_gate_rates, served_gate_rates)
+    valid_rates = all(
+        isinstance(rates, dict)
+        and set(rates) == set(TWO_PART_ROLE_VALUES)
+        and all(
+            isinstance(value, (int, float, np.integer, np.floating))
+            and not isinstance(value, (bool, np.bool_))
+            and np.isfinite(value)
+            and 0.0 <= float(value) < 1.0
+            for value in rates.values()
+        )
+        for rates in rate_maps
+    )
+    valid_weight = (
+        isinstance(gate_model_weight, (int, float, np.integer, np.floating))
+        and not isinstance(gate_model_weight, (bool, np.bool_))
+        and np.isfinite(gate_model_weight)
+        and 0.0 <= float(gate_model_weight) <= 1.0
+    )
+    if not valid_rates or not valid_weight:
+        raise ValueError("two-part routing requires finite low/high gate state")
+    if any(
+        float(served_gate_rates[role]) != float(gate_model_weight) * float(raw_gate_rates[role])
+        for role in TWO_PART_ROLE_VALUES
+    ):
+        raise ValueError("two-part served gates do not match their persisted model weight")
+
+    endpoint_contract = experiment_blob.get("endpoint_contract")
+    expected_endpoint_keys = {
+        "gate_source",
+        "gate_rates_are_model_endpoint",
+        "book_endpoint_gate",
+        "fallback_gate",
+        "dispersion",
+    }
+    fallback_gate = (
+        endpoint_contract.get("fallback_gate") if isinstance(endpoint_contract, dict) else None
+    )
+    book_endpoint_gate = (
+        endpoint_contract.get("book_endpoint_gate") if isinstance(endpoint_contract, dict) else None
+    )
+    valid_book_endpoint = (
+        isinstance(book_endpoint_gate, (int, float, np.integer, np.floating))
+        and not isinstance(book_endpoint_gate, (bool, np.bool_))
+        and np.isfinite(book_endpoint_gate)
+        and float(book_endpoint_gate) == 0.0
+    )
+    valid_fallback = (
+        isinstance(fallback_gate, (int, float, np.integer, np.floating))
+        and not isinstance(fallback_gate, (bool, np.bool_))
+        and np.isfinite(fallback_gate)
+        and 0.0 <= float(fallback_gate) < 1.0
+    )
+    if (
+        not isinstance(endpoint_contract, dict)
+        or set(endpoint_contract) != expected_endpoint_keys
+        or endpoint_contract.get("gate_source") != "train_result_eq_zero_by_role"
+        or endpoint_contract.get("gate_rates_are_model_endpoint") is not True
+        or not valid_book_endpoint
+        or endpoint_contract.get("dispersion") != "raw_fused_shape"
+        or not valid_fallback
+    ):
+        raise ValueError("two-part candidate has an invalid endpoint contract")
+
+    calibration = experiment_blob.get("calibration")
+    if not isinstance(calibration, dict):
+        raise ValueError("two-part candidate is missing calibration state")
+    serialize_two_part_calibration(calibration)
+    return calibration, routing
+
+
+def _two_part_candidate_routes(
+    offer_df: pd.DataFrame,
+    routing: dict,
+    spec: RoleSpec,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Tier live pregame rows by the persisted train-only role thresholds."""
+    if list(spec.role_columns) != routing["role_columns"]:
+        raise ValueError("two-part role columns do not match the persisted routing state")
+    if "Player position" not in offer_df:
+        raise ValueError("two-part candidate requires Player position")
+    raw_position = pd.to_numeric(offer_df["Player position"], errors="coerce").to_numpy()
+    if not np.isfinite(raw_position).all():
+        raise ValueError("two-part candidate requires integer position codes")
+    positions = raw_position.astype(int)
+    persisted_codes = {int(code) for code in routing["positions"]}
+    if (
+        not np.array_equal(raw_position, positions)
+        or not set(positions.tolist()) <= persisted_codes
+    ):
+        raise ValueError(
+            "two-part candidate positions must be among its persisted routing position codes"
+        )
+
+    role_score = spec.role_score(offer_df).to_numpy(dtype=float)
+    thresholds = np.asarray([routing["thresholds"][str(code)] for code in positions], dtype=float)
+    roles = np.where(role_score < thresholds, "low", "high")
+    return roles, positions
+
+
+def _two_part_candidate_cdf(
+    offer_df: pd.DataFrame,
+    base_mean: np.ndarray,
+    points: np.ndarray,
+) -> np.ndarray:
+    """Evaluate the fitted gated SkewNormal CDF at row-aligned points."""
+    mean = np.asarray(base_mean, dtype=float)
+    point = np.asarray(points, dtype=float)
+    sigma = offer_df["Model Sigma"].to_numpy(dtype=float)
+    alpha = offer_df["Model Skew"].to_numpy(dtype=float)
+    gate = (
+        offer_df["Model Gate"].to_numpy(dtype=float)
+        if "Model Gate" in offer_df
+        else np.zeros(len(offer_df), dtype=float)
+    )
+    if (
+        any(array.shape != (len(offer_df),) for array in (mean, point, sigma, alpha, gate))
+        or not all(np.isfinite(array).all() for array in (mean, point, sigma, alpha, gate))
+        or np.any(sigma <= 0.0)
+        or np.any((gate < 0.0) | (gate >= 1.0))
+    ):
+        raise ValueError("two-part predictive inputs are invalid or not row-aligned")
+    loc = skewnormal_loc_from_mean(mean, sigma, alpha)
+    base_cdf = skewnorm.cdf(point, alpha, loc=loc, scale=sigma)
+    cdf = np.where(
+        point < 0.0,
+        (1.0 - gate) * base_cdf,
+        gate + (1.0 - gate) * base_cdf,
+    )
+    if not np.isfinite(cdf).all():
+        raise ValueError("two-part predictive CDF is nonfinite")
+    return cdf
+
+
+def apply_two_part_candidate_distribution(
+    offer_df: pd.DataFrame,
+    base_mean: np.ndarray,
+    calibration: dict,
+    routing: dict,
+    spec: RoleSpec,
+) -> TwoPartLineOutput:
+    """Apply two-part endpoint maps and its fixed authentic-book pool."""
+    roles, positions = _two_part_candidate_routes(offer_df, routing, spec)
+    served_gate = np.asarray([routing["served_gate_rates"][role] for role in roles], dtype=float)
+    offer_df["Model Gate"] = served_gate
+    offer_df["Projection"] = (1.0 - served_gate) * np.asarray(base_mean, dtype=float)
+    line = offer_df["Line"].to_numpy(dtype=float)
+    if not np.isfinite(line).all():
+        raise ValueError("two-part candidate requires finite quoted lines")
+    low_point = np.ceil(line - _TWO_PART_SETTLEMENT_STEP)
+    high_point = np.floor(line + _TWO_PART_SETTLEMENT_STEP)
+    f0 = _two_part_candidate_cdf(offer_df, base_mean, np.zeros(len(offer_df)))
+    line_low = _two_part_candidate_cdf(offer_df, base_mean, low_point)
+    line_high = _two_part_candidate_cdf(offer_df, base_mean, high_point)
+    book_over = offer_df["Market EV"].to_numpy(dtype=float)
+    authentic = np.isfinite(book_over)
+    return apply_two_part_line(
+        calibration,
+        line_low,
+        line_high,
+        f0,
+        roles,
+        positions,
+        book_over,
+        authentic,
+    )
+
+
+def validated_affine_calibration(experiment_blob: dict) -> dict:
+    """Return the active affine calibration payload, rejecting partial pickles."""
+    if not isinstance(experiment_blob, dict):
+        raise ValueError("affine candidate is missing its algorithm state")
+    if (
+        experiment_blob.get("status") != "active"
+        or experiment_blob.get("line_probability_only") is not True
+    ):
+        raise ValueError("affine/group-CDF candidate is not active and complete")
+    calibration = experiment_blob.get("calibration")
+    if not isinstance(calibration, dict):
+        raise ValueError("affine candidate pickle is missing calibration state")
+    return calibration
+
+
+def _affine_supported_codes(calibration: dict) -> tuple[int, ...]:
+    """Position codes the fitted affine candidate calibrated — recovered from its own blob."""
+    return tuple(int(code) for code in calibration["position_cdf"])
+
+
+def apply_affine_candidate_distribution(
+    offer_df: pd.DataFrame,
+    base_mean: np.ndarray,
+    calibration: dict,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Apply the affine/CDF head and return conditional mean plus final line P(over)."""
+    position = pd.to_numeric(offer_df["Player position"], errors="coerce").to_numpy()
+    supported = _affine_supported_codes(calibration)
+    legacy = calibration.get("schema_version") == LEGACY_AFFINE_SCHEMA_VERSION
+    if legacy and not np.isin(position, tuple(supported)).all():
+        raise ValueError("affine candidate received an offer outside its calibrated positions")
+    gate = (
+        offer_df["Model Gate"].to_numpy(dtype=float)
+        if "Model Gate" in offer_df
+        else np.zeros(len(offer_df), dtype=float)
+    )
+    predictive = AffinePredictive(
+        marginal_mean=np.asarray(base_mean, dtype=float) * (1.0 - gate),
+        sigma=offer_df["Model Sigma"].to_numpy(dtype=float),
+        alpha=offer_df["Model Skew"].to_numpy(dtype=float),
+        gate=gate,
+    )
+    authentic = None
+    if not legacy:
+        if "QuoteAuthenticity" in offer_df:
+            provenance = offer_df["QuoteAuthenticity"]
+            if provenance.isna().any() or not provenance.isin(AUTHENTICITY_VALUES).all():
+                raise ValueError("affine candidate received invalid quote authenticity")
+            authentic = provenance.eq("authentic").to_numpy(dtype=bool)
+        else:
+            # Live offer frames carry current bookmaker probabilities rather than
+            # training provenance. Convert that explicit current-quote contract
+            # to the boolean required by the schema-2 application API.
+            current_book = offer_df["Market EV"].to_numpy(dtype=float)
+            authentic = np.isfinite(current_book) & (current_book > 0.0) & (current_book < 1.0)
+    output = apply_affine_groupcdf(
+        calibration,
+        predictive,
+        offer_df["Line"].to_numpy(dtype=float),
+        offer_df["Market EV"].to_numpy(dtype=float),
+        position,
+        authentic,
+    )
+    offer_df["Projection"] = output.marginal_mean
+    offer_df["Model Sigma"] = output.sigma
+    offer_df["Model Skew"] = output.alpha
+    offer_df["Model Gate"] = output.gate
+    return output.conditional_mean, output.pooled_over
+
+
+def _model_predictive_sd(offer_df: pd.DataFrame, dist: str, model_ev: np.ndarray) -> np.ndarray:
+    """Per-row model predictive SD — the scale for the book-EV plausibility band.
+
+    Read off the model's pre-blend shape columns (``Model R`` / ``Model Phi`` /
+    ``Model Alpha`` / ``Model Sigma``); falls back to the mean when a shape column
+    is absent.
+    """
+    if dist in ("NegBin", "ZINB") and "Model R" in offer_df.columns:
+        r = np.clip(offer_df["Model R"].to_numpy(), 1e-9, None)
+        return np.sqrt(model_ev + model_ev**2 / r)
+    if dist == "DPO" and "Model Phi" in offer_df.columns:
+        phi = np.clip(offer_df["Model Phi"].to_numpy(), 1e-9, None)
+        return np.sqrt(model_ev / phi)
+    if dist in ("Gamma", "ZAGamma") and "Model Alpha" in offer_df.columns:
+        alpha = np.clip(offer_df["Model Alpha"].to_numpy(), 1e-9, None)
+        return model_ev / np.sqrt(alpha)
+    if dist == "SkewNormal" and "Model Sigma" in offer_df.columns:
+        return np.clip(offer_df["Model Sigma"].to_numpy(), 1e-9, None)
+    return np.clip(model_ev, 0.5, None)
+
+
+def _sanitize_book_ev(
+    books_ev: np.ndarray,
+    line: np.ndarray,
+    model_ev: np.ndarray,
+    model_sd: np.ndarray,
+    cell: str = "",
+) -> np.ndarray:
+    """Regularize book means implausibly far above their line before the blend.
+
+    A book projected mean beyond ``_BOOK_EV_LINE_CAP`` times its line is bad data or
+    an ill-conditioned count-tail inversion (``mu = -log(1-p)`` blows up as p->1) and
+    would dominate ``fused_loc``'s log-opinion pool. Such runaway rows are shrunk
+    toward the model mean — capped at ``model_ev + BOOK_EV_MODEL_SD_CAP * SD`` —
+    rather than discarded to the line. The warning reports the worst offender's
+    ev/line ratio so a benign DFS-clamp placeholder (~5x line on a high-zero-rate
+    count) reads apart from a pre-clamp archive runaway (>1000x).
+    """
+    runaway = books_ev > _BOOK_EV_LINE_CAP * np.clip(line, 0.5, None)
+    if not runaway.any():
+        return books_ev
+    band = model_ev + BOOK_EV_MODEL_SD_CAP * np.clip(model_sd, 1e-9, None)
+    ratio = books_ev / np.clip(line, 0.5, None)
+    worst = int(np.argmax(np.where(runaway, ratio, -np.inf)))
+    logger.warning(
+        f"regularized {int(runaway.sum())}/{runaway.size} implausible book EV(s) toward "
+        f"the model in the {cell + ' ' if cell else ''}blend (worst {books_ev[worst]:.1f} on "
+        f"line {line[worst]:.1f} = {ratio[worst]:.0f}x, cap {_BOOK_EV_LINE_CAP:.0f}x)"
+    )
+    return np.where(runaway, np.minimum(books_ev, band), books_ev)
+
+
+def _own_scale(offer_df: pd.DataFrame) -> np.ndarray | None:
+    """Per-row book-independent scale: max of the player's MeanYr / Mean10 / STDYr.
+
+    Returns ``None`` when none of the three columns are present (a book-fallback
+    frame), so callers no-op rather than fabricate a scale.
+    """
+    cols = [c for c in ("MeanYr", "Mean10", "STDYr") if c in offer_df.columns]
+    if not cols:
+        return None
+    return np.nan_to_num(offer_df[cols].to_numpy(dtype=float)).max(axis=1)
+
+
+def sanitize_model_ev(offer_df: pd.DataFrame, dist: str) -> None:
+    """Winsorize a runaway model mean toward the player's own realized scale.
+
+    Symmetric with :func:`_sanitize_book_ev` (which shrinks an implausible *book*
+    mean toward the model): a model mean beyond ``_MODEL_EV_OWN_SCALE_CAP`` times the
+    own-scale is a sparse-leaf blow-up of the unbounded response function, and the
+    fused pool damps it only by ``(1 - model_weight)`` — so a high-model-weight cell
+    would ride it into a max-confidence bet. Clamp the mean before the pool; for
+    SkewNormal rescale the scale by the same factor to hold the per-row CV (the scale
+    co-explodes with the mean). Count families rely on the existing ``shape_ceiling``.
+    """
+    own = _own_scale(offer_df)
+    if own is None:
+        return
+    model_ev = offer_df["Projection"].to_numpy(dtype=float)
+    cap = _MODEL_EV_OWN_SCALE_CAP * np.clip(own, _OWN_SCALE_FLOOR, None)
+    runaway = model_ev > cap
+    if not runaway.any():
+        return
+    clamped = np.minimum(model_ev, cap)
+    if dist == "SkewNormal" and "Model Sigma" in offer_df.columns:
+        shrink = np.where(runaway, clamped / np.clip(model_ev, 1e-9, None), 1.0)
+        offer_df["Model Sigma"] = offer_df["Model Sigma"].to_numpy(dtype=float) * shrink
+    offer_df["Projection"] = clamped
+    logger.warning(
+        f"clamped {int(runaway.sum())} runaway model EV(s) toward "
+        f"{_MODEL_EV_OWN_SCALE_CAP:g}x own-scale (max {float(np.nanmax(model_ev)):.1f})"
+    )
+
+
+def drop_no_history_offers(offer_df: pd.DataFrame) -> pd.DataFrame:
+    """Drop single-player offers with no informative own-scale history.
+
+    A debutant or a position player forced onto a foreign stat line (a running back
+    on a passing-yards line) has ~0 own-scale, so the model mean rests on nothing and
+    :func:`sanitize_model_ev` has no anchor. Player-vs-player combos carry no
+    per-player own-scale and are kept.
+    """
+    own = _own_scale(offer_df)
+    if own is None:
+        return offer_df
+    keep = (own >= _OWN_SCALE_MIN) | offer_df["Player"].str.contains("vs.", regex=False).to_numpy()
+    return offer_df.loc[keep]
+
+
+def blend_with_book(
+    offer_df: pd.DataFrame,
+    dist: str,
+    model_weight: float,
+    cv: float,
+    hist_gate: float,
+    league: str,
+    market: str,
+    posthoc_slug: str = "none",
+    posthoc_blob: dict | None = None,
+) -> np.ndarray:
+    model_ev = offer_df["Projection"].to_numpy()
+    books_ev = offer_df["Market Projection"].fillna(offer_df["Projection"]).to_numpy()
+    model_sd = _model_predictive_sd(offer_df, dist, model_ev)
+    books_ev = _sanitize_book_ev(
+        books_ev,
+        offer_df["Line"].to_numpy(),
+        model_ev,
+        model_sd,
+        f"{league} {market}",
+    )
+    zi = _zi_kwargs(offer_df, dist, hist_gate)
+    if dist == "SkewNormal":
+        # The book leg stays the symmetric constant-CV shape (fused_loc default). The WS2
+        # settling experiment found the per-cell shaped book loses in the served blend OOS
+        # (the model's per-row SkewNormal already carries the shape); the shaped book ships
+        # only on the book-only fallback leg. See the WS2 handoff, deleted after it closed
+        # (`git show cf4ce951:docs/handoffs/book_shape_ws2_handoff.md`).
+        base_mean, sigma_blend, skew_blend, gate_blend = fused_loc(
+            model_weight,
+            model_ev,
+            books_ev,
+            cv,
+            "SkewNormal",
+            sigma=col_or_none(offer_df, "Model Sigma"),
+            skew_alpha=col_or_none(offer_df, "Model Skew"),
+            **zi,
+        )
+        offer_df["Model Sigma"] = sigma_blend
+        offer_df["Model Skew"] = skew_blend
+    elif dist in ("NegBin", "ZINB"):
+        r_blend, p_blend, gate_blend = fused_loc(
+            model_weight,
+            model_ev,
+            books_ev,
+            cv,
+            "NegBin",
+            r=col_or_none(offer_df, "Model R"),
+            **zi,
+        )
+        base_mean = r_blend * (1 - p_blend) / p_blend
+        offer_df["Model R"] = r_blend
+    elif dist == "DPO":
+        # fused_loc's DPO log-pool returns the exact blended mean directly;
+        # get_odds Newton-inverts mean -> mu internally.
+        base_mean, phi_blend, gate_blend = fused_loc(
+            model_weight,
+            model_ev,
+            books_ev,
+            cv,
+            "DPO",
+            phi=col_or_none(offer_df, "Model Phi"),
+            **zi,
+        )
+        offer_df["Model Phi"] = phi_blend
+    else:
+        alpha_blend, beta_blend, gate_blend = fused_loc(
+            model_weight,
+            model_ev,
+            books_ev,
+            cv,
+            "Gamma",
+            alpha=col_or_none(offer_df, "Model Alpha"),
+            **zi,
+        )
+        base_mean = alpha_blend / beta_blend
+        offer_df["Model Alpha"] = alpha_blend
+    # The mean-stage corrector recalibrates the POOL, not its legs: a log opinion pool is
+    # not mean-preserving, so a pre-fusion correction is multiplied straight back down by
+    # rho^(1-w). Ranjan & Gneiting (2010) Thm 1 — recalibrate the combination. Mirrors
+    # calibration_chain.step_calibrate_and_serve, which corrects the same object one stage later.
+    base_mean = correct_fused_mean(posthoc_slug, posthoc_blob, base_mean, gate_blend)
+    if gate_blend is not None:
+        offer_df["Projection"] = (1 - gate_blend) * base_mean
+        offer_df["Model Gate"] = gate_blend
+    else:
+        offer_df["Projection"] = base_mean
+    return base_mean
+
+
+def serving_dispersion_cal(
+    dispersion_cal: float, skew_cal: float, cell: str
+) -> tuple[float, float]:
+    """Neutralize a diverged dispersion fit at serve time; healthy values pass through.
+
+    The skew shift resets with it: (c, s) come from the same joint fit, so a
+    pinned c means s is not trustworthy either. A skew-only cell (c == 1.0,
+    s != 0) is healthy and passes through.
+    """
+    if dispersion_cal <= _DIVERGED_DISPERSION_FLOOR or dispersion_cal >= _DIVERGED_DISPERSION_CEIL:
+        logger.warning(
+            f"{cell}: dispersion_cal {dispersion_cal:.4g} pinned at its fit bound — "
+            "diverged fit, serving unscaled shape"
+        )
+        return 1.0, 0.0
+    return dispersion_cal, skew_cal
+
+
+def dispersion_calibrate(
+    offer_df: pd.DataFrame, dist: str, dispersion_cal: float, skew_cal: float
+) -> None:
+    # The skew shift is derived into loc downstream by get_odds (mean held fixed),
+    # so it must land before model_over_and_push reads Model Skew.
+    # A skew-only cell (c == 1, s != 0) must still enter — guard on both knobs.
+    if dispersion_cal == 1.0 and skew_cal == 0.0:
+        return
+    shape_col = {
+        "NegBin": "Model R",
+        "ZINB": "Model R",
+        "DPO": "Model Phi",
+        "Gamma": "Model Alpha",
+        "ZAGamma": "Model Alpha",
+        "SkewNormal": "Model Sigma",
+    }.get(dist)
+    if shape_col is None or shape_col not in offer_df.columns:
+        return
+    offer_df[shape_col] = offer_df[shape_col] * dispersion_cal
+    if dist == "DPO":
+        # phi is hard-bounded in-family; re-clip after scaling so a >1
+        # dispersion_cal can't push it past the DP kernel's supported band.
+        offer_df["Model Phi"] = np.minimum(offer_df["Model Phi"], DP_PHI_CEILING)
+    elif dist == "SkewNormal":
+        offer_df["Model Skew"] = offer_df["Model Skew"] + skew_cal
+
+
+def model_over_and_push(offer_df: pd.DataFrame, dist: str, cv: float, step, base_mean):
+    r = col_or_none(offer_df, "Model R", dist in ("NegBin", "ZINB"))
+    alpha = col_or_none(offer_df, "Model Alpha", dist in ("Gamma", "ZAGamma"))
+    phi = col_or_none(offer_df, "Model Phi", dist == "DPO")
+    sigma = col_or_none(offer_df, "Model Sigma", dist == "SkewNormal")
+    skew = col_or_none(offer_df, "Model Skew", dist == "SkewNormal")
+    gate = col_or_none(offer_df, "Model Gate", dist in ("ZINB", "ZAGamma", "SkewNormal"))
+    line = offer_df["Line"].to_numpy()
+    if dist == "SkewNormal":
+        raw_under = get_odds(
+            line, base_mean, dist, cv=cv, step=step, sigma=sigma, skew_alpha=skew, gate=gate
+        )
+    else:
+        raw_under = get_odds(
+            line, base_mean, dist, cv, alpha=alpha, step=step, r=r, gate=gate, phi=phi
+        )
+    # Push prob for integer-line discrete markets (continuous dists return zero);
+    # correlation.py uses it for the Underdog "push drops one leg" rule.
+    push = get_push_prob(
+        line, base_mean, dist, cv=cv, r=r, sigma=sigma, skew_alpha=skew, gate=gate, phi=phi
+    )
+    return 1 - raw_under, push
+
+
+def served_over_and_push(
+    offer_df: pd.DataFrame,
+    dist: str,
+    cv: float,
+    step,
+    base_mean: np.ndarray,
+    temperature: float | None,
+    pit_recal_blob: dict | None,
+    posthoc_slug: str,
+    posthoc_blob: dict | None,
+    book_pull: float | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The calibrated over-probability at each offer's line, and its push probability.
+
+    Temperature and the post-hoc are fit at each row's own line, and at a far rung they flatten
+    what the model knows. So an offer off its sportsbook quote's ``Quote Line`` keeps the price
+    served at that line and moves from it by the model's own odds (``anchor_to_reference``).
+    An offer at its quote line, or with no authentic quote, gets the chain unchanged. A derived
+    component sum's quote sits at the DFS line, and a DFS line never anchors. Last, a pickle's
+    ``book_pull`` pulls each authentically quoted price toward ``Market EV``, the book's
+    over-probability at the offer's line (``apply_book_pull``); ``None`` pulls nothing.
+    """
+    raw_over, push = model_over_and_push(offer_df, dist, cv, step, base_mean)
+    # §6.1 Rung C reshapes the whole served CDF (over = 1 − g(1 − over_raw)) before the
+    # binary-prob temperature/posthoc, matching the training-side warp + Gate-4 PIT.
+    raw_over = _apply_cdf_recal_over(raw_over, pit_recal_blob)
+    cal_over = apply_temperature(raw_over, temperature)
+    cal_over = _apply_prob_posthoc(cal_over, posthoc_slug, posthoc_blob)
+    authentic = offer_df["Quote Authenticity"].eq(AUTHENTIC)
+    quote_line = offer_df["Quote Line"].where(authentic).to_numpy(float)
+    moved = np.isfinite(quote_line) & (quote_line != offer_df["Line"].to_numpy(float))
+    if moved.any():
+        at_quote = offer_df.loc[moved].assign(Line=quote_line[moved])
+        raw_ref = _apply_cdf_recal_over(
+            model_over_and_push(at_quote, dist, cv, step, base_mean[moved])[0], pit_recal_blob
+        )
+        served_ref = _apply_prob_posthoc(
+            apply_temperature(raw_ref, temperature), posthoc_slug, posthoc_blob
+        )
+        cal_over[moved] = anchor_to_reference(raw_over[moved], raw_ref, served_ref)
+    if book_pull is not None:
+        cal_over = apply_book_pull(cal_over, offer_df["Market EV"].where(authentic), book_pull)
+    return cal_over, push
+
+
+def _offer_frame_for_market(offers: list[dict], market: str) -> pd.DataFrame:
+    """Player-indexed offer frame with the short-line yards filter applied.
+
+    Below-``_MIN_YARDS_LINE`` single-player yards offers are unreliable to model;
+    "vs." combo legs are exempt. Shared by :func:`model_prob` and
+    :func:`book_fallback_prob`.
+    """
+    offer_df = pd.DataFrame(offers)
+    offer_df.index = offer_df.Player
+    if "yards" in market:
+        offer_df = offer_df.loc[
+            (offer_df.Player.str.contains("vs.")) | (offer_df.Line > _MIN_YARDS_LINE)
+        ]
+    return offer_df
+
+
+def model_prob(
+    offers: list[dict],
+    league: str,
+    market: str,
+    platform: str,
+    stat_data,
+    playerStats: pd.DataFrame,
+) -> list[dict]:
+    """Score a batch of offers with the trained distributional model.
+
+    Loads the model pickle for ``(league, market)``, runs LightGBMLSS
+    prediction on ``playerStats``, blends the model distribution with the
+    bookmaker-implied distribution via ``fused_loc``, applies temperature
+    scaling, and returns a list of offer dicts augmented with scoring
+    columns (``Model EV``, ``Market EV``, ``Projection``, ``Bet``, ``Kelly``, etc.).
+
+    Returns an empty list when no model file exists, when the pickle's strategy
+    identity no longer validates, or when the joined DataFrame is empty after
+    filtering.
+    """
+    # style: allow-complexity -- top-level serving orchestrator: load pickle, build params,
+    # apply posthoc/dispersion/structural calibration, blend with book, emit scoring columns.
+    # A player offered on two dates has one feature row, his earlier game's: the book leg
+    # is read for that game too.
+    date_map = {x["Player"]: x["Date"] for x in earliest_last(offers)}
+    market = normalize_market(league, market, platform)
+    filename = market_file_slug(league, market)
+    filepath = model_pickle_path(league, market)
+    if not os.path.isfile(filepath):
+        logger.warning(f"{filename} missing")
+        return []
+
+    offer_df = _offer_frame_for_market(offers, market)
+
+    with open(filepath, "rb") as infile:
+        filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
+    model_version = resolve_model_version(filepath, filedict)
+    cv = filedict["cv"]
+    model_weight = filedict["weight"]
+    temperature = filedict.get("temperature", None)
+    dispersion_cal, skew_cal = serving_dispersion_cal(
+        filedict.get("dispersion_cal", 1.0), filedict.get("skew_cal", 0.0), filename
+    )
+    shape_ceiling = filedict.get("shape_ceiling")
+    dist = filedict["distribution"]
+    try:
+        strategy_identity = resolve_serving_strategy(filedict, league, market)
+    except ValueError as e:
+        # A known-unservable cell, not a crash: warn without a traceback rather than let
+        # score_league's per-market bulkhead log this one as an unexpected failure.
+        logger.warning(f"{filename} not served: {e}")
+        return []
+    structural_strategy = strategy_identity.structural_strategy
+    step = filedict["step"]
+    normalized = filedict.get("normalized", False)
+    # Defaults keep legacy pickles (pre-P1, no offset_meta / target_normalization)
+    # byte-identical; "target_strategy" is the pre-rename key.
+    offset_meta = filedict.get("offset_meta")
+    target_normalization = (
+        filedict.get("target_normalization", "ratio_meanyr")
+        if MODEL_STRATEGY_MODEL_KEY in filedict
+        else filedict.get("target_normalization", filedict.get("target_strategy", "ratio_meanyr"))
+    )
+    posthoc_slug = filedict.get("posthoc", "none")
+    posthoc_blob = filedict.get("posthoc_blob", None)
+    pit_recal_blob = filedict.get("pit_recal_blob", None)
+    structural_calibration = filedict.get("structural_calibration")
+    mean_anchor = filedict.get("mean_anchor")
+    book_pull = filedict.get("book_pull")
+    two_part_candidate_state = (
+        validated_two_part_state(structural_calibration)
+        if structural_strategy == TWO_PART_STRATEGY
+        else None
+    )
+    affine_candidate_calibration = (
+        validated_affine_calibration(structural_calibration)
+        if structural_strategy == AFFINE_STRATEGY
+        else None
+    )
+    two_part_role_spec = (
+        role_spec_for(league, market) if two_part_candidate_state is not None else None
+    )
+    if two_part_candidate_state is not None and (
+        dist != "SkewNormal" or two_part_role_spec is None
+    ):
+        raise ValueError(
+            "two-part candidate requires a SkewNormal cell with a registered role spec"
+        )
+    if two_part_candidate_state is not None and (dispersion_cal != 1.0 or skew_cal != 0.0):
+        raise ValueError("two-part candidate requires its persisted raw fused shape")
+    hist_gate = (
+        stat_zi.get(league, {}).get(market, 0) if dist in ("ZINB", "ZAGamma", "SkewNormal") else 0
+    )
+
+    prob_params = build_prob_params(
+        filedict,
+        market,
+        stat_data,
+        playerStats,
+        dist,
+        normalized,
+        target_normalization,
+        structural_strategy,
+    )
+    prob_params.sort_index(inplace=True)
+    playerStats.sort_index(inplace=True)
+    if "Defense position" not in playerStats:
+        playerStats["Defense position"] = playerStats["Defense avg"]
+
+    evs, sds, quotes = book_evs_for_players(
+        offer_df, league, market, dist, cv, hist_gate, date_map, stat_data, playerStats.index
+    )
+    playerStats["Market Projection"] = evs
+    playerStats["Books STD"] = sds
+    annotate_quote_provenance(playerStats, quotes)
+
+    decode_served_params(
+        prob_params, dist, playerStats, hist_gate, offset_meta, target_normalization, mean_anchor
+    )
+
+    # The feature log is diagnostics, so nothing that goes wrong in it may cost the market its
+    # predictions: an exception leaving here is caught by the per-market bulkhead in
+    # serve.score_league, which drops the whole market for the run.
+    try:
+        upsert_feature_log(
+            league,
+            market,
+            platform,
+            offers,
+            stat_data,
+            playerStats,
+            prob_params,
+            quotes,
+            model_version=model_version,
+            step=step,
+            model_weight=model_weight,
+            hist_gate=hist_gate,
+        )
+    except Exception:
+        logger.exception(f"{filename} feature log not written")
+
+    offer_df = offer_df.join(playerStats).join(prob_params).reset_index(drop=True)
+    offer_df = offer_df.loc[~offer_df[["Market Projection", "Projection"]].isna().all(axis=1)]
+    offer_df = drop_no_history_offers(offer_df)
+    if affine_candidate_calibration is not None:
+        position = pd.to_numeric(offer_df.get("Player position"), errors="coerce")
+        supported = position.isin(_affine_supported_codes(affine_candidate_calibration))
+        if (~supported).any():
+            logger.warning(
+                f"dropped {int((~supported).sum())} affine offer(s) outside "
+                "the calibrated candidate support"
+            )
+            offer_df = offer_df.loc[supported]
+    if offer_df.empty:
+        return []
+
+    offer_df["Market EV"] = book_over_prob(
+        offer_df, dist, cv, step, hist_gate or None, league, market
+    )
+    _clamp_shape_ceiling(offer_df, dist, shape_ceiling)
+    sanitize_model_ev(offer_df, dist)
+    # After the sanitizer: a hurdle row's gate is solved against the model mean the blend pools.
+    if book_leg(league, market) == RUNG_BOOK_LEG:
+        n_rung = apply_rung_book_leg(offer_df, league, market, dist, cv, hist_gate, date_map)
+        logger.info(
+            f"{filename} book leg from sportsbook rungs on {n_rung} of {len(offer_df)} offers"
+        )
+    # Read before the blend, which rewrites Projection and the shape columns in place.
+    offer_df["Standalone Prob"] = model_over_and_push(
+        offer_df, dist, cv, step, offer_df["Projection"].to_numpy()
+    )[0]
+    offer_df["Skew Cal"] = skew_cal
+    offer_df["Hist Gate"] = hist_gate
+    offer_df["Model Weight"] = model_weight
+    base_mean = blend_with_book(
+        offer_df, dist, model_weight, cv, hist_gate, league, market, posthoc_slug, posthoc_blob
+    )
+
+    # ZI dists: book reports the non-zero component EV; scale to marginal EV.
+    if hist_gate and dist in ("ZINB", "ZAGamma"):
+        gate_book = col_or_none(offer_df, "Book Gate")
+        gate = hist_gate if gate_book is None else gate_book
+        offer_df["Market Projection"] = (1 - gate) * offer_df["Market Projection"]
+    dispersion_calibrate(offer_df, dist, dispersion_cal, skew_cal)
+
+    two_part_candidate_output = None
+    if two_part_candidate_state is not None:
+        two_part_candidate_output = apply_two_part_candidate_distribution(
+            offer_df, base_mean, *two_part_candidate_state, two_part_role_spec
+        )
+
+    affine_candidate_over = None
+    if affine_candidate_calibration is not None:
+        base_mean, affine_candidate_over = apply_affine_candidate_distribution(
+            offer_df, base_mean, affine_candidate_calibration
+        )
+
+    cal_over, push = served_over_and_push(
+        offer_df,
+        dist,
+        cv,
+        step,
+        base_mean,
+        temperature,
+        pit_recal_blob,
+        posthoc_slug,
+        posthoc_blob,
+        book_pull,
+    )
+    offer_df["Push Prob"] = np.asarray(push, dtype=float)
+    if two_part_candidate_output is not None:
+        cal_over = two_part_candidate_output.pooled_over
+    if affine_candidate_over is not None:
+        cal_over = affine_candidate_over
+    offer_df["Model Under"] = 1 - cal_over
+    offer_df["Model Over"] = 1 - offer_df["Model Under"]
+
+    return finalize_records(
+        offer_df,
+        league,
+        platform,
+        dist,
+        cv,
+        step,
+        temperature,
+        dispersion_cal,
+        model_version,
+        pit_recal_blob,
+    )
+
+
+def book_fallback_prob(
+    offers: list[dict],
+    league: str,
+    market: str,
+    platform: str,
+    stat_data,
+    date: datetime.date,
+) -> list[dict]:
+    """Score offers from the modal-line book cohort when no trained model exists.
+
+    Routed to by :func:`process_offers` whenever model scoring would otherwise be
+    empty (a withheld cell, no model pickle, or no player matched). Resolves the
+    same per-player quote the training matrix uses — :func:`resolve_training_quote`
+    over the archive's latest per-book rows, native under-probabilities averaged
+    within one modal-line cohort — then inverts that quote to a mean and prices
+    every offered line under the same shape, so the leg still flows through
+    correlation, parlay search, and the export with no claimed edge (``Model EV``
+    mirrors ``Market EV``). Rows without independent support (no real sportsbook in
+    the cohort and no combo consensus) are dropped, not served at a guessed price.
+    The feature columns it joins are built as of ``date``, the date the caller's pass
+    prepared depth and volume for. Returns an empty list when the market is unknown
+    to ``stat_meta`` (no distribution to devig with) or nothing is servable.
+    """
+    market = normalize_market(league, market, platform)
+    dist, cv, hist_gate, step = _book_cell_params(league, market)
+    if dist is None:
+        return []
+    gate_arg = hist_gate or None
+
+    date_map = {x["Player"]: x["Date"] for x in earliest_last(offers)}
+    offer_df = _offer_frame_for_market(offers, market)
+    if offer_df.empty:
+        return []
+
+    quotes = servable_fallback_quotes(offer_df, league, market, date_map, stat_data, dist, cv)
+    servable = offer_df.index.isin(list(quotes))
+    if unservable := int(len(offer_df) - servable.sum()):
+        logger.warning(
+            f"{league} {market}: dropped {unservable} offer row(s) without a servable book quote"
+        )
+        offer_df = offer_df.loc[servable]
+    if offer_df.empty:
+        return []
+
+    price_offers_at_quotes(offer_df, quotes, league, market, dist, cv, step)
+    annotate_quote_provenance(offer_df, [quotes[player] for player in offer_df.index])
+
+    playerStats = stat_data.get_stats(market, offers, date)
+    if not playerStats.empty:
+        playerStats = (
+            playerStats[~playerStats.index.duplicated(keep="first")]
+            .fillna(0)
+            .infer_objects(copy=False)
+        )
+        offer_df = offer_df.join(playerStats)
+    offer_df = offer_df.reset_index(drop=True)
+
+    _base_ev = offer_df["Market Projection"].to_numpy()
+    offer_df["Push Prob"] = np.asarray(
+        get_push_prob(offer_df["Line"].to_numpy(), _base_ev, dist, cv=cv, gate=gate_arg),
+        dtype=float,
+    )
+    if hist_gate:
+        offer_df["Market Projection"] = (1 - hist_gate) * offer_df["Market Projection"]
+
+    _over = np.asarray(offer_df["Market EV"], dtype=float)
+    offer_df["Model Over"] = _over
+    offer_df["Model Under"] = 1 - _over
+    offer_df["Projection"] = offer_df["Market Projection"]
+    # The fallback serve is the weight-0 blend, so the model's share is 0, not unknown.
+    offer_df["Model Weight"] = 0.0
+    offer_df["Hist Gate"] = hist_gate or 0.0
+
+    return finalize_records(
+        offer_df, league, platform, dist, cv, step, None, 1.0, BOOK_FALLBACK_VERSION
+    )

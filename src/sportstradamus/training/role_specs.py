@@ -32,7 +32,7 @@ from sportstradamus.training.structural_strategies import ROLE_COLUMNS
 # Mirrors each league's ``Stats.positions`` list (position code == index + 1).
 # A league physical constant duplicated here so this module stays import-light
 # (importing the Stats subclasses would construct an Archive); parity with the
-# Stats classes is pinned by ``tests/golden/test_role_specs.py``.
+# Stats classes is pinned by ``tests/golden/test_training_steps.py``.
 _POSITION_LABELS: dict[str, tuple[str, ...]] = {
     "NFL": ("QB", "WR", "RB", "TE"),
     "NBA": ("P", "C", "F", "W", "B"),

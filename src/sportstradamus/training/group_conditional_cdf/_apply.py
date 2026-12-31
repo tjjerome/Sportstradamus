@@ -18,6 +18,7 @@ from sportstradamus.helpers.distributions import (
     apply_temperature,
     skewnormal_loc_from_mean,
 )
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.training.group_conditional_cdf._affine import (
     apply_affine,
     mapped_cdf_endpoints,
@@ -27,8 +28,6 @@ from sportstradamus.training.group_conditional_cdf._boundary import apply_models
 from sportstradamus.training.group_conditional_cdf._contracts import (
     CDF_BRANCH_TOLERANCE,
     LEGACY_AFFINE_SCHEMA_VERSION,
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
     AffineCalibrationBlob,
     AffineCalibrationOutput,
     AffinePredictive,

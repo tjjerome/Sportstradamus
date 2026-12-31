@@ -9,6 +9,7 @@ live inline (not on ``st.sidebar``, which the host page owns).
 """
 
 from datetime import datetime, timedelta
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -18,7 +19,10 @@ import streamlit as st
 
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
-from sportstradamus.dashboard.data import get_filtered_history, sport_filtered
+from sportstradamus.dashboard.components.hero import empty_mark, section
+from sportstradamus.dashboard.data import get_filtered_history
+from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus.strategies.entry_replay import summary as entry_summary
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
     simulate_strategy,
@@ -42,6 +46,9 @@ _HORIZON_LABELS = {
     "1y": "1 year",
 }
 
+# Control settings kept: enough to flip between a few bankrolls or windows.
+_SIM_CACHE_ENTRIES = 4
+
 # One distinct line color per strategy for the Monte-Carlo fan chart (brand gold leads).
 _STRATEGY_COLORS = {
     "Flat · Conservative": "#4F86C6",
@@ -60,7 +67,7 @@ def _band_fillcolor(hex_color: str) -> str:
 def render_profit_sim_summary(summary: pd.DataFrame) -> None:
     """Show the precomputed strategy grid for a chosen look-back — instant, no MC."""
     if summary.empty:
-        st.caption("The strategy backtest runs nightly; no results yet.")
+        empty_mark("The strategy backtest runs nightly; no results yet")
         return
     available = [h for h in _HORIZON_LABELS if h in set(summary["Horizon"])]
     default = "3m" if "3m" in available else available[-1]
@@ -70,6 +77,7 @@ def render_profit_sim_summary(summary: pd.DataFrame) -> None:
         index=available.index(default),
         format_func=lambda h: _HORIZON_LABELS[h],
         key="receipts_sim_horizon",
+        label_visibility="collapsed",
     )
     grid = summary.loc[summary["Horizon"] == choice].sort_values("ROI", ascending=False)
     display = pd.DataFrame(
@@ -82,32 +90,6 @@ def render_profit_sim_summary(summary: pd.DataFrame) -> None:
         }
     )
     st.dataframe(display, width="stretch", hide_index=True)
-
-
-def _prepare_sim_frame(history: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-    """Explode + sport-filter + backfill Kelly/Model EV; return ``(df, prob_col)``.
-
-    Returns an empty frame (with an ``st.info`` already shown) when nothing resolves.
-    """
-    df = get_filtered_history(history)
-    if df.empty:
-        st.info("No resolved predictions found.")
-        return df, ""
-    df = sport_filtered(df)
-    if df.empty:
-        st.info("No resolved predictions match the current sport filter.")
-        return df, ""
-
-    df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
-    df = df.loc[df["_date"].notna()]
-    prob_col = (
-        "Win Prob" if "Win Prob" in df.columns and df["Win Prob"].notna().any() else "Model EV"
-    )
-    if "Kelly" not in df.columns:
-        df["Kelly"] = df[prob_col] * df.get("Boost", 1)
-    if "Model EV" not in df.columns:
-        df["Model EV"] = df["Win Prob"] * df["Boost"]
-    return df, prob_col
 
 
 def _apply_sim_controls(df: pd.DataFrame) -> tuple[pd.DataFrame, int, bool]:
@@ -133,9 +115,10 @@ def _apply_sim_controls(df: pd.DataFrame) -> tuple[pd.DataFrame, int, bool]:
     return df, int(initial_bankroll), compound
 
 
-def _run_strategies(
-    df: pd.DataFrame, prob_col: str, initial_bankroll: int, *, compound: bool
-) -> dict:
+# Cached so a pick inside the open panel (the P&L strategy, say) redraws without
+# re-running four Monte Carlo backtests.
+@st.cache_data(max_entries=_SIM_CACHE_ENTRIES, show_spinner=False)
+def _run_strategies(df: pd.DataFrame, initial_bankroll: int, *, compound: bool) -> dict:
     """Run every strategy over ``df``; flip flat staking to off-current when compounding."""
     all_results = {}
     for name, params in PROFIT_SIM_STRATEGIES.items():
@@ -144,7 +127,7 @@ def _run_strategies(
             call["flat_off_initial"] = not compound
         result = simulate_strategy(
             df,
-            prob_col=prob_col,
+            prob_col="Win Prob",
             initial_bankroll=initial_bankroll,
             n_mc=N_MONTE_CARLO_DEFAULT,
             **call,
@@ -166,7 +149,7 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
             )
             .reset_index()
         )
-        color = _STRATEGY_COLORS.get(name, "#95a5a6")
+        color = _STRATEGY_COLORS[name]
         fig_bank.add_trace(
             go.Scatter(
                 x=pd.concat([agg["date"], agg["date"][::-1]]),
@@ -202,7 +185,7 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
 
 def _render_summary_table(all_results: dict, initial_bankroll: int) -> pd.DataFrame:
     """Build + render the per-strategy summary table; return it for the CSV export."""
-    st.subheader("Strategy Summary")
+    section("Strategy summary")
     summary_rows = []
     for name, result in all_results.items():
         summary = summarize_runs(result, initial_bankroll)
@@ -222,8 +205,10 @@ def _render_summary_table(all_results: dict, initial_bankroll: int) -> pd.DataFr
 
 
 def _render_pnl_drawdown(all_results: dict) -> None:
-    st.subheader("Daily P&L")
-    selected = st.selectbox("Strategy", list(all_results), key="profit_pnl_strategy")
+    section("Daily P&L")
+    selected = st.selectbox(
+        "Strategy", list(all_results), key="profit_pnl_strategy", label_visibility="collapsed"
+    )
     data = all_results[selected]
 
     daily_pnl_agg = data.groupby("date")["daily_pnl"].mean().reset_index()
@@ -238,7 +223,7 @@ def _render_pnl_drawdown(all_results: dict) -> None:
     fig_pnl.update_layout(height=400, showlegend=False)
     st.plotly_chart(fig_pnl, width="stretch")
 
-    st.subheader("Drawdown Over Time")
+    section("Drawdown")
     dd_agg = data.groupby("date").agg(mean_bankroll=("bankroll", "mean")).reset_index()
     dd_agg["Peak"] = dd_agg["mean_bankroll"].cummax()
     dd_agg["Drawdown"] = (dd_agg["Peak"] - dd_agg["mean_bankroll"]) / dd_agg["Peak"].clip(lower=1)
@@ -254,16 +239,20 @@ def _render_pnl_drawdown(all_results: dict) -> None:
 
 
 def render_profit_sim(history: pd.DataFrame) -> None:
-    """Render the live Monte-Carlo strategy panel for ``history`` (raw prediction rows)."""
-    df, prob_col = _prepare_sim_frame(history)
-    if df.empty:
-        return
+    """Render the live Monte-Carlo strategy panel for ``history``.
+
+    The caller's raw prediction rows, already narrowed to the chosen sport and known to hold a
+    settled offer.
+    """
+    df = get_filtered_history(history)
+    df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
+    df = df.loc[df["_date"].notna()]
     df, initial_bankroll, compound = _apply_sim_controls(df)
     if df.empty:
         return
 
     with st.spinner("Running Monte Carlo simulations..."):
-        all_results = _run_strategies(df, prob_col, initial_bankroll, compound=compound)
+        all_results = _run_strategies(df, initial_bankroll, compound=compound)
     if not all_results:
         st.info("No bets matched any strategy.")
         return
@@ -274,7 +263,86 @@ def render_profit_sim(history: pd.DataFrame) -> None:
 
     st.download_button(
         "Export simulation results (CSV)",
-        summary_df.to_csv(index=False),
+        partial(summary_df.to_csv, index=False),
         "profit_simulation.csv",
         "text/csv",
     )
+
+
+_STRATEGIES = {
+    "exploratory": "Exploratory",
+    "probability": "Probability focused",
+    "value": "EV focused",
+    "strongest": "Strongest available",
+}
+
+
+def render_entry_results(results: pd.DataFrame) -> None:
+    """Separate historical reconstruction from decisions actually recorded before play."""
+    if results.empty:
+        empty_mark("Entry replay will appear after the first nightly run with fitted chances")
+        return
+    sources = [
+        s
+        for s in ("Captured boards", "Partial history", "Forward paper")
+        if s in set(results.source)
+    ]
+    left, right = st.columns(2)
+    source = left.selectbox(
+        "Entry evidence", sources, key="entry_evidence", label_visibility="collapsed"
+    )
+    horizon = right.selectbox(
+        "Replay window", list(_HORIZONS), index=1, key="entry_window", label_visibility="collapsed"
+    )
+    cutoff = pd.Timestamp.now(OWNER_ZONE).date() - timedelta(days=_HORIZONS[horizon])
+    selected = results[results.source.eq(source) & results.day.ge(cutoff.isoformat())]
+    if selected.empty:
+        empty_mark("No active dates for this source and window")
+        return
+    st.caption(f"{selected.day.min()} → {selected.day.max()} · {selected.day.nunique()} days")
+    table = entry_summary(selected).set_index("strategy").rename(index=_STRATEGIES)
+    table.index.name = "Strategy"
+    table["interval"] = [
+        f"{r.low:+.1%} to {r.high:+.1%}" if pd.notna(r.low) else "—" for r in table.itertuples()
+    ]
+    names = {
+        "entries": "Entries",
+        "settled": "Graded",
+        "expected": "Expected ROI",
+        "roi": "Graded ROI",
+        "interval": "95% interval",
+        "units": "Profit (u)",
+        "two": "2+ per day",
+        "three": "3 per day",
+        "profitable": "Profitable days",
+        "drawdown": "Drawdown (u)",
+        "flex": "Flex",
+        "sleeper": "Sleeper",
+        "estimated": "Estimated payouts",
+    }
+    formats = {key: "{:.1f}" for key in names if key != "interval"}
+    formats.update(dict.fromkeys(["expected", "roi"], "{:+.1%}"))
+    formats.update(dict.fromkeys(["two", "three", "profitable"], "{:.0%}"))
+    st.dataframe(
+        table[list(names)]
+        .rename(columns=names)
+        .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
+        width="stretch",
+    )
+    with st.expander("Cumulative"):
+        daily = (
+            selected.groupby(["day", "strategy"])
+            .profit.mean()
+            .unstack()
+            .cumsum()
+            .rename(columns=_STRATEGIES)
+        )
+        st.line_chart(daily, y_label="Cumulative profit (units)")
+        st.download_button(
+            ":material/download:",
+            partial(selected.to_csv, index=False),
+            "entry_results.csv",
+            "text/csv",
+            help="Download entry results",
+            type="tertiary",
+        )

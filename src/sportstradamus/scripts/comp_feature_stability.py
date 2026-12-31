@@ -228,10 +228,9 @@ def build_results_table(
     rows: list[dict[str, object]] = []
     missing: set[str] = set()
 
-    feature_position_pairs: list[tuple[str, str]] = []
-    for position, feats in features_by_position.items():
-        for feature in feats:
-            feature_position_pairs.append((feature, position))
+    feature_position_pairs = [
+        (feature, position) for position, feats in features_by_position.items() for feature in feats
+    ]
 
     for feature, position in tqdm(
         feature_position_pairs, desc="Y/Y r per (feature, position)", unit="cell"

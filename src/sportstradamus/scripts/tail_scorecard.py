@@ -1,7 +1,9 @@
-"""Tail scorecard: the live recommendation rule replayed on held-out test rows at DFS rungs.
+"""Tail scorecard: the 5 %-edge rule replayed on held-out test rows at DFS rungs.
 
-g1 scores the population where the model agrees with the market, but the legs the live
-rule recommends are the tail where it does not, and they read well above their hit rate.
+The rule is the paper play ``model_edge`` (``realized.recommended``), the one the board
+ran before EV led it. g1 scores the population where the model agrees with the market, but
+the legs that rule recommends are the tail where it does not, and they read well above
+their hit rate.
 ``tail_pricing`` prices every held-out test row at each Underdog and Sleeper rung the
 archive's ladder held for it; this command hands each slate to the live ``finalize_records``
 the way ``model_prob`` does, grades the survivors with ``realized.settled_offers`` and
@@ -36,28 +38,29 @@ from sklearn.metrics import log_loss
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, platform_payout
-from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, _atomic_write_parquet, read_history
-from sportstradamus.prediction.offer_records import (
-    _MAX_CONFIDENCE,
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, key_rng, platform_payout
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
+from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, atomic_write_parquet, read_history
+from sportstradamus.model.offer_records import (
+    MAX_CONFIDENCE,
     SCORED_RECORD_COLS,
-    book_over_prob,
     finalize_records,
 )
 from sportstradamus.realized import cohort_summary, settled_offers
-from sportstradamus.scripts.tail_information import DAY_RESAMPLES, information_table, key_rng
+from sportstradamus.scripts.tail_information import DAY_RESAMPLES, information_table
 from sportstradamus.scripts.tail_pricing import (
     SCORED_PLATFORMS,
-    CellExcludedError,
+    SERVED_MODELS_DIR,
+    dump_paths,
     open_archive,
-    price_cell,
+    price_dumps,
+    served_market_ev,
 )
 from sportstradamus.spiderLogger import logger
 from sportstradamus.training.graduation import DESCRIPTIVE_MIN_SELECTED
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
 TEST_SETS_DIR = Path(str(pkg_resources.files(data) / "test_sets"))
-_DEFAULT_ARCHIVE = os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", "archive/archive.duckdb")
+DEFAULT_ARCHIVE = os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", "archive/archive.duckdb")
 _DEFAULT_OUT = Path("/tmp/tail_scorecard.csv")
 
 # Posted payout as the archive encoded it x stored price: 1 on a one-sided rung, at most
@@ -67,7 +70,7 @@ _ONE_SIDED_TOL = 0.02
 # The archive prices a one-sided Underdog rung through UNDERDOG_BOOST_BASELINE, so a rung
 # last polled before the deploy that moved it (archive clock, naive UTC) holds the old value.
 _BASELINE_BEFORE_MOVE = 1.78
-_BASELINE_MOVED_AT = pd.Timestamp("2026-10-05 12:00")
+BASELINE_MOVED_AT = pd.Timestamp("2026-10-05 12:00")
 
 # Spec section 6 (reproduction line): a version's first four served days against the rest.
 FRESH_VERSION_DAYS = 3
@@ -84,6 +87,7 @@ _PASSENGERS = dict.fromkeys(
     [
         "Team",
         "Opponent",
+        "Market Level",
         "Push Prob",
         "Quote Source",
         "Quote Authenticity",
@@ -157,7 +161,7 @@ def side_boosts(rungs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     per_boost = platform_payout(1.0, rungs["Platform"])  # full payout per unit of raw boost
     # What the archive counted a unit of raw boost as when it stored a one-sided price.
-    at_old_baseline = rungs["Platform"].eq("Underdog") & (rungs["last_poll"] < _BASELINE_MOVED_AT)
+    at_old_baseline = rungs["Platform"].eq("Underdog") & (rungs["last_poll"] < BASELINE_MOVED_AT)
     stored_per_boost = np.where(at_old_baseline, _BASELINE_BEFORE_MOVE, per_boost)
     live_payout = rungs["Live Boost"] * per_boost
     price = {"Over": rungs["p_dfs"], "Under": 1 - rungs["p_dfs"]}
@@ -186,8 +190,17 @@ def side_boosts(rungs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return rungs.assign(**boosts, **{"One Sided": one_sided}), overround
 
 
-def replay_live_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.DataFrame:
-    """The live recommendation rule on one cell's rungs, graded the way ``realized`` grades.
+def with_live_sides(
+    rungs: pd.DataFrame, history: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Each rung's side and raw boost as history scored it, then both sides' boosts (``side_boosts``)."""
+    live_sides = history.drop_duplicates(_RUNG_KEY)[[*_RUNG_KEY, "Bet", "Boost"]]
+    live_sides = live_sides.rename(columns={"Bet": "Live Bet", "Boost": "Live Boost"})
+    return side_boosts(rungs.merge(live_sides, on=_RUNG_KEY, how="left"))
+
+
+def replay_edge_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.DataFrame:
+    """The 5 %-edge rule on one cell's rungs, graded the way ``realized`` grades.
 
     Each (platform, date) slate goes to ``offer_records.finalize_records`` as ``model_prob``
     builds a board, so the 0.90 clip, argmax side, unquoted-disagreement gate, boost cap and
@@ -211,9 +224,7 @@ def replay_live_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
         **{"Model Under": 1 - p_over, "Model Weight": knobs["weight"]}, **_PASSENGERS
     )
     board["Model Over"] = 1 - board["Model Under"]
-    # Serving decodes the book leg with the cell's zero rate on the zero-inflated family only.
-    zero_rate = knobs["hist_gate"] if dist == "ZINB" else None
-    board["Market EV"] = book_over_prob(board, dist, cv, step, zero_rate, league, market)
+    board["Market EV"] = served_market_ev(board, knobs, league, market)
     kept = []
     for (platform, _), slate in board.groupby(["Platform", "Date"]):
         records = finalize_records(
@@ -251,7 +262,7 @@ def replay_live_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
 def _tail(selected: pd.DataFrame, rng: np.random.Generator) -> dict[str, float]:
     stats = cohort_summary(selected)
     over_read = (selected["Win Prob"] - selected["Hit"]).to_numpy(float)
-    gap, lo, hi = _bootstrap_mean_ci_clustered(
+    gap, lo, hi = bootstrap_mean_ci_clustered(
         over_read, selected["Date"].to_numpy(), rng, DAY_RESAMPLES
     )
     return {
@@ -272,7 +283,7 @@ def _bulk(rungs: pd.DataFrame) -> dict[str, float]:
     graded = rungs[rungs["Actual"] != rungs["Line"]]
     over = (graded["Actual"] > graded["Line"]).to_numpy(float)
     p = graded["p_serving"].to_numpy(float)
-    read_over, read_under = np.minimum(p, _MAX_CONFIDENCE), np.minimum(1 - p, _MAX_CONFIDENCE)
+    read_over, read_under = np.minimum(p, MAX_CONFIDENCE), np.minimum(1 - p, MAX_CONFIDENCE)
     hit = np.where(read_over >= read_under, over, 1 - over)
     return {
         "bulk_log_loss": log_loss(over, p, labels=[0, 1]),
@@ -311,7 +322,7 @@ def _in_scope(frame: pd.DataFrame, scope: str, key: str) -> pd.DataFrame:
     return frame if scope == "overall" else frame[frame[_SCOPE_COLUMNS[scope]].eq(key)]
 
 
-def _summarize(
+def summarize(
     rungs: pd.DataFrame,
     selected: pd.DataFrame,
     trained: pd.DataFrame,
@@ -364,7 +375,7 @@ def _summarize(
     return pd.DataFrame(records)
 
 
-def _cell_sidecar(
+def cell_sidecar(
     summary: pd.DataFrame, windows: pd.DataFrame, knobs: dict[str, dict], start: str
 ) -> pd.DataFrame:
     """One row per cell for ``TAIL_SCORECARD_PATH``, the gap read graduation shows beside the gates.
@@ -387,7 +398,7 @@ def _cell_sidecar(
     return sidecar[_SIDECAR_COLUMNS].astype(_SIDECAR_DTYPES)
 
 
-def _write_sidecar(sidecar: pd.DataFrame, path: Path) -> None:
+def write_sidecar(sidecar: pd.DataFrame, path: Path) -> None:
     """Upsert by cell: a --league run replaces its own cells' rows and keeps every other row.
 
     A cell this run did not score keeps its last read (``computed_at`` dates it), so a
@@ -399,7 +410,7 @@ def _write_sidecar(sidecar: pd.DataFrame, path: Path) -> None:
             pd.MultiIndex.from_frame(sidecar[["league", "market"]])
         )
         sidecar = pd.concat([existing[~rescored], sidecar], ignore_index=True)
-    _atomic_write_parquet(sidecar, path)
+    atomic_write_parquet(sidecar, path)
 
 
 def _history_since(start: str) -> pd.DataFrame:
@@ -451,7 +462,7 @@ def _print_tables(
 @click.option(
     "--archive",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default=_DEFAULT_ARCHIVE,
+    default=DEFAULT_ARCHIVE,
     help="Odds archive, opened read-only (default: $SPORTSTRADAMUS_ARCHIVE_DB or "
     "archive/archive.duckdb).",
 )
@@ -470,17 +481,13 @@ def _print_tables(
     "replaces only its cells (default: data/training/tail_scorecard.parquet).",
 )
 def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> None:
-    """Replay the live recommendation rule on held-out test rows at the ladder's DFS rungs.
+    """Replay the 5%-edge rule on held-out test rows at the ladder's DFS rungs.
 
     A training-time diagnostic, never a ship gate. Prints the selected-tail gap per cell,
     league and overall beside the live gap over the same window, then the information test,
     and writes every scope and split to OUT and one row per cell to PARQUET.
     """
-    paths = sorted(
-        path
-        for path in TEST_SETS_DIR.glob("*.csv")
-        if not leagues or path.stem.split("_", 1)[0] in leagues
-    )
+    paths = dump_paths(TEST_SETS_DIR, leagues)
     if not paths:
         raise click.BadParameter(
             f"no test set for league {', '.join(leagues) or '(any)'}", param_hint="--league"
@@ -491,16 +498,7 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
         {"platforms": list(SCORED_PLATFORMS)},
     ).fetchone()[0]
     start = str(first_rung_date)
-    priced, knobs, cells, informative, excluded = [], {}, [], [], {}
-    for path in tqdm(paths, desc="pricing cells"):
-        try:
-            cell_rungs, knobs[path.stem], diag, info = price_cell(path, con, start)
-        except CellExcludedError as exc:
-            excluded[path.stem] = str(exc)
-            continue
-        priced.append(cell_rungs)
-        cells.append(diag)
-        informative.append(info)
+    rungs, knobs, cells, informative, excluded = price_dumps(paths, con, start, SERVED_MODELS_DIR)
     con.close()
     skipped = pd.DataFrame(
         {
@@ -514,16 +512,13 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
         print(f"excluded {cell}: {reason}")
     # A league before its season (every test row older than the first ladder rung) scores
     # nothing; the sidecar keeps its other leagues' rows.
-    if not priced:
+    if rungs.empty:
         skipped.to_csv(out, index=False)
         print(f"no cell scored; wrote {out}")
         return
 
     history = _history_since(start)
-    live_sides = history.drop_duplicates(_RUNG_KEY)[[*_RUNG_KEY, "Bet", "Boost"]]
-    live_sides = live_sides.rename(columns={"Bet": "Live Bet", "Boost": "Live Boost"})
-    rungs = pd.concat(priced, ignore_index=True).merge(live_sides, on=_RUNG_KEY, how="left")
-    rungs, overround = side_boosts(rungs)
+    rungs, overround = with_live_sides(rungs, history)
 
     # finalize_records warns on every slate it trims, which offline is nearly all of them.
     logger.setLevel(logging.ERROR)
@@ -531,7 +526,7 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
     by_cell = rungs.groupby("cell")
     for cell, cell_rungs in tqdm(by_cell, desc="replaying slates", total=by_cell.ngroups):
         for arm, frames in replays.items():
-            frames.append(replay_live_rule(cell_rungs, cell_rungs[arm], knobs[cell]))
+            frames.append(replay_edge_rule(cell_rungs, cell_rungs[arm], knobs[cell]))
     selected, trained = (pd.concat(frames, ignore_index=True) for frames in replays.values())
     selected, trained = selected[selected["Recommended"]], trained[trained["Recommended"]]
     posted = selected["Live Bet"].eq(selected["Bet"]) | selected["One Sided"]
@@ -544,10 +539,10 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
     )
     live = live[live["Date"].le(live["Date End"])]
 
-    summary = _summarize(rungs, selected, trained, live, pd.DataFrame(cells))
+    summary = summarize(rungs, selected, trained, live, pd.DataFrame(cells))
     information = information_table(pd.concat(informative, ignore_index=True), _BOOTSTRAP_SEED)
     pd.concat([summary, information, skipped], ignore_index=True).to_csv(out, index=False)
-    _write_sidecar(_cell_sidecar(summary, windows, knobs, start), parquet)
+    write_sidecar(cell_sidecar(summary, windows, knobs, start), parquet)
 
     _print_tables(summary, information, overround)
     print(f"wrote {out} and {parquet}")
