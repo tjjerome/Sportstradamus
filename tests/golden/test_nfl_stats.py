@@ -141,7 +141,6 @@ def _stats(monkeypatch, ftn_fetch, season_age_days: int = 1) -> StatsNFL:
     monkeypatch.setattr(nfl_module.nfl, "import_weekly_pfr", _http_error(404))
     s = StatsNFL()
     s.season_start = date.today() - timedelta(days=season_age_days)
-    s.need_pbp = True
     s.ids = {RECEIVER: "WR1"}
     s.gamelog = pd.DataFrame(
         {
@@ -164,7 +163,7 @@ def test_backfill_through_unpublished_season_files(monkeypatch):
 
         assert isinstance(team, dict)
         assert isinstance(player, dict)
-        assert s.need_pbp is False
+        assert s.pbp_season == season
         assert s.pfr.empty
         assert team["pressure_per_pass"] == 0
         assert np.isnan(player["drop_rate"])
@@ -313,6 +312,69 @@ def test_backfill_rebuilds_one_team_row_per_season_of_a_shared_week(monkeypatch)
         (2024, 5, TEAM),
         (2025, 5, TEAM),
     ]
+
+
+def test_a_backfill_over_two_seasons_reads_each_from_its_own_files_and_leaves_the_season_start(
+    monkeypatch,
+):
+    s = _stats(monkeypatch, _ftn)
+    opened, this_season = s.season_start, s.season_start.year
+    pfr = pd.DataFrame(
+        dict.fromkeys(_PFR_WEEKLY_STATS, 0.0)
+        | {"pfr_player_name": "Seahawks QB", "week": 1, "team": TEAM, "opponent": "NE"},
+        index=[0],
+    )
+    asked = []
+
+    def pbp_of(year):
+        asked.append(("pbp", year))
+        # A season's plays gain a yard more than the season's before.
+        plays = _pbp().assign(season=year)
+        gained = year - this_season
+        return SimpleNamespace(to_pandas=lambda: plays.assign(receiving_yards=12.0 + gained))
+
+    ngs = nfl_module.nfl.import_ngs_data("passing", [this_season])
+    monkeypatch.setattr(nfl_module.nflr, "load_pbp", pbp_of)
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_ftn_data",
+        lambda years: asked.append(("ftn", *years)) or _ftn(years),
+    )
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_ngs_data",
+        lambda stat_type, years: asked.append((stat_type, *years)) or ngs.copy(),
+    )
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_weekly_pfr",
+        lambda kind, years: asked.append((kind, *years)) or pfr.copy(),
+    )
+    seasons = [this_season - 1, this_season, this_season]
+    s.gamelog = pd.DataFrame(
+        {
+            "season": seasons,
+            "week": 1,
+            "team": TEAM,
+            "opponent": "NE",
+            "gameday": [f"{season}-09-13" for season in seasons],
+            "player display name": [RECEIVER, RECEIVER, "Second Receiver"],
+            "snap pct": 1.0,
+            "receiving yards": np.nan,
+        }
+    )
+    s.ids["Second Receiver"] = "WR2"
+
+    teams = s._backfill_missing_rows(sched=None)
+
+    assert s.season_start == opened
+    every_file = ("pbp", "ftn", "passing", "receiving", "rushing", "pass", "rush", "rec")
+    assert asked == [(file, season) for season in seasons[:2] for file in every_file]
+    assert [(team["season"], team["week"], team["team"]) for team in teams] == [
+        (this_season - 1, 1, TEAM),
+        (this_season, 1, TEAM),
+    ]
+    assert s.gamelog["longest reception"].tolist() == [11.0, 12.0, 0.0]
 
 
 def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch):
@@ -606,6 +668,20 @@ def test_the_fp_loader_reads_an_unreachable_or_unreadable_source_as_none_and_not
             nfl_fp_loader.load_pbp_named_by_player(2026)
     with pytest.raises(KeyError, match="gsis_id"):
         nfl_fp_loader.join_nfl_players(profile)
+
+
+def test_a_date_reads_as_the_week_of_its_next_game_and_a_failed_schedule_read_as_none(monkeypatch):
+    stats = StatsNFL()
+    stats.season_start = THURSDAY
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _nflverse_unreachable)
+
+    with pytest.raises(ConnectionError):
+        stats._lookup_season_week(THURSDAY)
+
+    # The next read is of the schedule itself, not of what the failed one left.
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
+    for day in (THURSDAY - timedelta(days=30), THURSDAY, SUNDAY, SUNDAY + timedelta(days=200)):
+        assert stats._lookup_season_week(day) == (THURSDAY.year, WEEK)
 
 
 def test_snap_counts_keep_the_hb_label_and_not_fullbacks():
