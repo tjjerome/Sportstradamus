@@ -52,6 +52,7 @@ from sportstradamus import data
 from sportstradamus.books.odds_game import event_game_markets
 from sportstradamus.helpers import Archive, odds_budget
 from sportstradamus.helpers.config import read_keys
+from sportstradamus.helpers.io import atomic_write_json
 from sportstradamus.moneylines import (
     ODDS_API_SPORTS_URL,
     OddsAPIAuthError,
@@ -301,20 +302,28 @@ def _job_sig(
     return sig
 
 
+def _logged_day(entry):
+    """A resume-log entry as ``YYYY-MM-DD``.
+
+    A ``--check-all`` run once logged its dates with a midnight time, which no archived-date
+    run matched, so the same date was bought again.
+    """
+    return datetime.datetime.fromisoformat(entry).date().isoformat()
+
+
 def _load_done(job_sig):
-    """Completed game-dates (ISO strings) for this job from the resume log."""
+    """Completed game-dates (``YYYY-MM-DD``) for this job from the resume log."""
     if not PROGRESS_PATH.exists():
         return set()
-    return set(json.loads(PROGRESS_PATH.read_text()).get(job_sig, []))
+    return set(map(_logged_day, json.loads(PROGRESS_PATH.read_text()).get(job_sig, [])))
 
 
 def _mark_done(job_sig, iso_date):
     """Append one completed game-date to the resume log (durable per date)."""
     log = json.loads(PROGRESS_PATH.read_text()) if PROGRESS_PATH.exists() else {}
-    log.setdefault(job_sig, [])
-    if iso_date not in log[job_sig]:
-        log[job_sig].append(iso_date)
-    PROGRESS_PATH.write_text(json.dumps(log, indent=2))
+    held = map(_logged_day, log.get(job_sig, []))
+    log[job_sig] = list(dict.fromkeys([*held, iso_date]))
+    atomic_write_json(log, PROGRESS_PATH)
 
 
 def _as_of(d, snapshot_hour):
@@ -535,16 +544,8 @@ def main(
     apikey[HISTORICAL_KEY_NAME] = apikey[key_name]
     sport_key = ODDS_API_SPORT_KEYS[league]
     if check_all:
-        dates = [
-            datetime.datetime.strptime(start, "%Y-%m-%d") + datetime.timedelta(days=i)
-            for i in range(
-                (
-                    datetime.datetime.strptime(end, "%Y-%m-%d")
-                    - datetime.datetime.strptime(start, "%Y-%m-%d")
-                ).days
-                + 1
-            )
-        ]
+        first, last = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+        dates = [first + datetime.timedelta(days=i) for i in range((last - first).days + 1)]
     else:
         seed = [m.strip() for m in dates_from.split(",")] if dates_from else props[league].values()
         dates = _game_dates(league, seed, start, end)

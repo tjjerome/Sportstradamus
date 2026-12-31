@@ -27,7 +27,7 @@ FAKE_KEYS = {
 }
 CLOSE_LAYER = ["--layer", "close", "--snapshot-hour", "23"]
 PROPS = {"NFL": {"player_pass_yds": "passing yards"}}
-DATES = [datetime.datetime(2023, 10, 29)]
+DATES = [datetime.date(2023, 10, 29)]
 # Opening week of 2024: a one-game Thursday, a fourteen-game Sunday, a one-game Monday.
 THURSDAY, SUNDAY, MONDAY = (datetime.date(2024, 9, day) for day in (5, 8, 9))
 WEEK_ONE = [THURSDAY, SUNDAY, MONDAY]
@@ -342,6 +342,33 @@ def test_main_surplus_only_resumes_past_the_dates_already_held(monkeypatch, fake
     )
     assert result.exit_code == 0, result.output
     assert _fetched_dates(fake_fetches) == [SUNDAY, THURSDAY]
+
+
+def test_a_date_a_calendar_walk_bought_is_not_bought_again(monkeypatch, fake_fetches, tmp_path):
+    """--check-all logged a date with its midnight time, which the archived-date walk never matched."""
+    for args in (["--check-all"], []):
+        result, *_ = _invoke_main(monkeypatch, fake_fetches, args, dates=[THURSDAY])
+        assert result.exit_code == 0, result.output
+
+    assert _fetched_dates(fake_fetches) == [THURSDAY]
+    assert json.loads((tmp_path / "progress.json").read_text()) == {
+        "NFL|passing yards": ["2024-09-05"]
+    }
+
+
+def test_a_resume_log_holding_both_date_formats_is_read_once_and_rewritten_in_one(
+    monkeypatch, fake_fetches, tmp_path
+):
+    mixed = {"NFL|passing yards": ["2024-09-05T00:00:00", "2024-09-08", "2024-09-08T00:00:00"]}
+    (tmp_path / "progress.json").write_text(json.dumps(mixed))
+
+    result, *_ = _invoke_main(monkeypatch, fake_fetches, [], dates=WEEK_ONE)
+
+    assert result.exit_code == 0, result.output
+    assert _fetched_dates(fake_fetches) == [MONDAY]
+    assert json.loads((tmp_path / "progress.json").read_text()) == {
+        "NFL|passing yards": ["2024-09-05", "2024-09-08", "2024-09-09"]
+    }
 
 
 def test_main_surplus_only_finished_history_never_touches_the_api(
