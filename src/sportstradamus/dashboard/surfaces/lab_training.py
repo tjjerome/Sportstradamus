@@ -90,6 +90,8 @@ DIRECTIONS: dict[str, str] = {
     "g1_brier_diff_ci_hi": LOWER,
     "g2_star_z": LOWER,
     "g3_bench_z": LOWER,
+    "g4_pit_ks": LOWER,
+    "g4_pit_ks_max": INFO,
     "g4_iqr_ratio": INFO,
     "g5_ece_debiased": LOWER,
     "g6_star_ci_hi": HIGHER,
@@ -122,7 +124,22 @@ DIRECTIONS: dict[str, str] = {
 }
 
 # Name pieces a column label spells in capitals once its underscores become spaces.
-_ACRONYMS = {"auc", "ci", "cv", "ece", "ev", "hp", "iqr", "l1", "l2", "lr", "nll", "roc"}
+_ACRONYMS = {
+    "auc",
+    "ci",
+    "cv",
+    "ece",
+    "ev",
+    "hp",
+    "iqr",
+    "ks",
+    "l1",
+    "l2",
+    "lr",
+    "nll",
+    "pit",
+    "roc",
+}
 
 ID_COLS = ["league", "market", "distribution", "shipped", "lifecycle_state", "tail_state"]
 # What lifecycle_table() contributes beside the model_stats columns.
@@ -183,6 +200,8 @@ TAB_COLUMNS: dict[str, list[str]] = {
         "g1_brier_diff_ci_hi",
         "g2_star_z",
         "g3_bench_z",
+        "g4_pit_ks",
+        "g4_pit_ks_max",
         "g4_iqr_ratio",
         "g5_ece_debiased",
         "g6_star_ci_hi",
@@ -247,8 +266,8 @@ TAB_CAPTIONS: dict[str, str] = {
         "Six offline ship gates (training.gate_rows.compute_gates). G1 = paired"
         f" Brier CI vs book, passing at ci_hi < {GATE1_NONINF_MARGIN}, a tie or better"
         " (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile bias-over-spread"
-        f" z, each under {GATE2_STAR_Z_MAX}. G4 = PIT-KS under the cell's own bar, with no"
-        " column here; the IQR ratio (≈1.0 ideal) is reported, not tested. G5 ="
+        f" z, each under {GATE2_STAR_Z_MAX}. G4 = PIT-KS (`g4_pit_ks`) under the cell's own bar"
+        " (`g4_pit_ks_max`); the IQR ratio (≈1.0 ideal) is reported, not tested. G5 ="
         f" Roelofs-debiased equal-mass ECE under {GATE5_ECE_MAX}. G6 = anti-shrinkage"
         f" (recent-form CI no more than {GATE6_MARGIN} under its reference, and two outcome"
         " checks with no column here). `ship` is the AND of all six gates."

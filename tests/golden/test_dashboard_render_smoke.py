@@ -783,6 +783,8 @@ def _training_cell(league: str, market: str, *, ship: bool, n_fails: int) -> dic
         "g1_brier_diff_ci_hi": -0.02,
         "g2_star_z": 0.5,
         "g3_bench_z": 0.5,
+        "g4_pit_ks": 0.03,
+        "g4_pit_ks_max": 0.05,
         "g4_iqr_ratio": 1.0,
         "g5_ece_debiased": 0.01,
         "g6_star_ci_hi": 0.90,
@@ -881,7 +883,8 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
 def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
     """The Ship gates reading put G1's pass at an interval under zero, where a tie within the
     margin also passes, and G4's on the IQR ratio, which is reported and not tested. G6's bound
-    was marked lower-is-better, and a cell fails it for being too low."""
+    was marked lower-is-better, and a cell fails it for being too low. G4's own statistic and
+    its bar, which the stats file holds, had no column."""
     at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
     at.run()
     assert not at.exception
@@ -893,6 +896,18 @@ def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
     columns = json.loads(gates.proto.columns)
     assert "higher is better" in columns["g6_star_ci_hi"]["help"]
     assert columns["g6_recent_corr"]["help"] == "informational"
+    shown = gates.value.columns.tolist()
+    assert shown[shown.index("g3_bench_z") + 1 :][:3] == [
+        "g4_pit_ks",
+        "g4_pit_ks_max",
+        "g4_iqr_ratio",
+    ]
+    assert [columns[col]["label"] for col in shown if "pit" in col] == [
+        "G4 PIT KS",
+        "G4 PIT KS max",
+    ]
+    assert "lower is better" in columns["g4_pit_ks"]["help"]
+    assert "G4 = PIT-KS (`g4_pit_ks`) under the cell's own bar (`g4_pit_ks_max`)" in reading
 
 
 def test_lab_training_prints_a_blank_cell_as_a_dash(monkeypatch, tmp_path, printed_cells):
