@@ -130,7 +130,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - Tooling and plain libraries move to their current releases (pytest 9.2, pytest-xdist 3.9, mypy 2.5, playwright 1.66.1, pyyaml 6.0.5, idna 3.22, urllib3 2.8.1, matplotlib 3.11.2, altair 6.4, optuna-dashboard 0.21, nba-api 1.12, click 8.5); playwright's hand tools need `poetry run playwright install chromium` once.
-- Streamlit 1.69: no call the dashboard makes changed; its built-in status-box, code and sidebar colours and the divider's spacing are new defaults.
+- Streamlit 1.69: no call the dashboard makes changed; colours `.streamlit/config.toml` does not pin and the divider's spacing take Streamlit's new defaults.
+- numba 0.68.1 and optuna 5.1: simulated games and the seeded searches reproduce exactly, the search now naming the independent TPE that optuna 5 stopped defaulting to. lightgbm stays at 4.6.0 and nflreadpy at 0.1.5; the reasons sit beside their pins.
 
 ## [5.0.0] - 2026-12-28
 

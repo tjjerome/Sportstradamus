@@ -209,10 +209,10 @@ def cell_study(
     objective but slack keys its own journal; slack keeps the key every journal on disk was
     written under.
 
-    ``multivariate`` and ``group`` are still marked experimental, and each announces itself
-    once per cell. The warnings carry nothing actionable — the choices are deliberate, and
-    the ``optuna >=4.9,<5`` pin is what stops "the interface can change in the future" from
-    reaching us — so they are silenced here rather than left to bury a real failure in a
+    ``group`` is still marked experimental (``multivariate`` was until optuna 5) and announces
+    itself once per cell. The warning carries nothing actionable — the choice is deliberate,
+    and the ``optuna >=4.9,<6`` pin is what stops "the interface can change in the future"
+    from reaching us — so it is silenced here rather than left to bury a real failure in a
     30-cell run's output.
     """
     _STUDY_ROOT.mkdir(parents=True, exist_ok=True)
