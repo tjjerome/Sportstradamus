@@ -23,6 +23,7 @@ from sportstradamus.game_lines import (
 from sportstradamus.model.game_line_model import ScoreDistribution, model_distributions
 from sportstradamus.simulation import snapshot
 from sportstradamus.simulation.anchor import even_line, weighed_counts
+from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_scores import lineup_games
 
@@ -201,7 +202,14 @@ def _tilt(scores: np.ndarray, weights: np.ndarray, offers: pd.DataFrame) -> np.n
         method="L-BFGS-B",
         bounds=[(-_TILT_LIMIT, _TILT_LIMIT)] * features.shape[1],
     )
-    return softmax(base + features @ fitted.x) if fitted.success else weights
+    if not fitted.success:
+        game = offers.iloc[0]
+        logger.warning(
+            f"{game['League']} {game['Game ID']}: game-line tilt failed ({fitted.message}); "
+            "pricing off the untilted scores"
+        )
+        return weights
+    return softmax(base + features @ fitted.x)
 
 
 def _forecast_row(row, score_by_window, weights, simulated) -> dict:

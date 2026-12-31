@@ -65,6 +65,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - A league with no game-line model file logs a warning when its games are priced.
+- A game-line tilt the optimiser cannot fit logs a warning naming the game.
 - Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
 
 ## [5.0.0] - 2026-12-28
