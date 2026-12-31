@@ -427,6 +427,26 @@ def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
             assert moving.group(1).split("-")[0] in switched_off, f"{name}: {selector}"
 
 
+# DESIGN.md §3: a twinkle accent may pass the 0.20 static ceiling, up to this peak.
+_TWINKLE_PEAK = 0.70
+
+
+def test_no_twinkle_peaks_above_the_ambient_cap() -> None:
+    """The astrolabe's four sparkles carry the starfield's twinkle and peaked at 0.8."""
+    twinkles = {
+        name: re.search(r"@keyframes tw\s*\{(.*?\})\s*\}", css, re.S)
+        for name, css in _stylesheets().items()
+    }
+    assert {name for name, frames in twinkles.items() if frames} == {
+        "theme.APP_CSS",
+        "astrolabe_component",
+    }
+    for name, frames in twinkles.items():
+        if frames:
+            peaks = [float(peak) for peak in re.findall(r"opacity:\s*([\d.]+)", frames.group(1))]
+            assert max(peaks) <= _TWINKLE_PEAK, name
+
+
 # Focusable controls whose frame clips at its own edge (an iframe body or a container with
 # overflow hidden), so a ring drawn outside the control would be cut off.
 _CLIPPED_CONTROLS = {
