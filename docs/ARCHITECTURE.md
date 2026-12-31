@@ -258,7 +258,7 @@ settled posted picks. Imports run `prediction` → `blend` → {`consensus`, `mo
 
 | Module | What's in it |
 |---|---|
-| `kelly.py` | `fractional_kelly_stake`, `joint_kelly_portfolio` (cvxpy SCS), each taking the trust weight its caller supplies (`model_shrinkage`; `NO_EVIDENCE_SHRINKAGE` is the weight for a cell with no measured skill), and the `kelly` CLI, which sizes a recommendations YAML's entries by Kelly on their fitted hit chance. cvxpy / pyyaml / tabulate are ordinary runtime dependencies imported at module top |
+| `kelly.py` | `fractional_kelly_stake`, taking the trust weight its caller supplies (`model_shrinkage`; `NO_EVIDENCE_SHRINKAGE` is the weight for a cell with no measured skill), and the `kelly` CLI, which sizes a recommendations YAML's entries by Kelly on their fitted hit chance. pyyaml / tabulate are ordinary runtime dependencies imported at module top |
 | `underdog_pickem.py` | `PickemConfig`, `RecommendedEntry`, `construct_entries`, and the `bet pickem` command. Pure orchestrator — no math: it takes the entry search's rows over the last board run's scored records (`pool_load`), ranks them by their fitted `EV` and stakes none ([profit-engine.md](handoffs/profit-engine.md) §5.3). Covers Power and Flex; emits `data/recommendations/{date}_{platform}.yaml` |
 | `_pickem_emit.py` | YAML-emit helpers split out of `underdog_pickem.py` |
 | `ledger.py`, `_ledger_*.py`, `entry_boards.py`, `entry_replay.py` | Freeze dashboard prices, select and settle paper entries, and summarize for Receipts. See [policy v6](handoffs/sim-bettor-ledger.md#policy-v6) |
@@ -444,7 +444,7 @@ change is about the seam.
 | Target normalizations | `training/baselines.py` registry — add a slug + forward/decode pair; no pipeline edit | new target transforms |
 | Payout curves | `prediction/payouts.py` + `data/config/underdog_payouts.json`; Sleeper is a per-leg-multiplier EV path, not a table entry | every product pricer |
 | Joint pricing (Σ/copula) | `prediction/joint.py`; Σ is assembled only in `correlation.py` → `GameArrays`; consumed only via `joint.parlay_payout_prob` (an entry's price) and `joint.pair_joint` (the search's pair grid) | parlay pricing; dashboard/stories read-only |
-| Money sizing | `strategies/kelly.py` — `fractional_kelly_stake`, `joint_kelly_portfolio` | whatever stakes money sizes through these: the slip rail, `bet kelly` |
+| Money sizing | `strategies/kelly.py` — `fractional_kelly_stake` | whatever stakes money sizes through it: the slip rail, `bet kelly` |
 | Dashboard snapshots | `prediction/persist.py` atomic parquet writers; the dashboard reads parquet only: it opens no `Archive` and its modules import no `simulation` (golden-enforced) | anything surfacing data in the dashboard |
 | Pillars | each pillar's `stamp` writes one `<X> Prob` column; they meet only in `blend/`: `live_fit.PILLAR_PROBS` and `TERMS` price them, `fit_curve` pools their distributions and `pillar_scores.PILLARS` grades them (three-pillars.md §4) | a new pillar |
 | Simulated leagues | `simulation.LEAGUES`: a league's module gives its store, weekly table, inputs and engine ([simulation.md](simulation.md) §10) | the MLB engine |

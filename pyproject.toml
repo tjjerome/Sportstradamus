@@ -76,9 +76,7 @@ networkx = ">=3.1"
 # Headshot crop/encode (collectors) and ambient-art embedding (dashboard); arrived
 # only as a streamlit transitive, which pins no version this code can rely on.
 pillow = ">=10"
-# cvxpy + SCS power joint_kelly_portfolio; PyYAML and tabulate drive the
-# `kelly` CLI's recommendations-YAML I/O.
-cvxpy = ">=1.4"
+# PyYAML and tabulate drive the `kelly` CLI's recommendations-YAML I/O.
 pyyaml = ">=6.0"
 tabulate = ">=0.9"
 # meditate's live terminal view (training/monitor.py).

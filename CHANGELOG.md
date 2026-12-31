@@ -10,6 +10,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Removed
 - `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.
+- `strategies.kelly.joint_kelly_portfolio` and `KellyCandidate`, which nothing called, and with them the `cvxpy` dependency.
 - `admin backfill-history-eras` and `scripts/backfill_history_eras.py`: nothing read the `history_eras.parquet` it wrote.
 
 ### Fixed

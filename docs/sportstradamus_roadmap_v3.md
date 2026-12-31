@@ -46,7 +46,7 @@ Stable, verified-in-code one-liners (everything in-flight lives in brief
 ledgers, not here):
 
 - Kelly sizing — `strategies/kelly.py` + `sportstradamus bet kelly` (fractional,
-  shrinkage blend, cvxpy portfolio).
+  shrinkage blend).
 - Pick'em engine — `strategies/underdog_pickem.py` + `sportstradamus bet pickem`
   (`--platform underdog|sleeper`) → recommendations YAML.
 - Parlay pricing — `prediction/parlay.py` (beam search) + `prediction/payouts.py`
