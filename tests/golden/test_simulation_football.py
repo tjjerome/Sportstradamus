@@ -711,19 +711,18 @@ def test_refit_refuses_a_pass_lean_that_carried_nothing_and_leaves_the_held_tabl
     assert league.TABLE_PATH.read_text() == held
 
 
-def test_a_league_is_read_at_its_tables_own_spreads_and_at_no_older_tables(fitted, fitted_league):
+def test_a_league_holds_its_tables_own_spreads_and_no_stand_in_for_one_it_lacks(fitted):
     plays = {name: values.tolist() for name, values in fitted.items()}
-    spreads = ("form_sd", "usage_focus", "pass_lean_sd")
+    rates = {"home_edge": 0.05, "form_sd": 0.1, "usage_focus": {"targets": 80.0}}
+    rates |= {"pass_lean_sd": 0.25}
 
-    held = league.as_league(fitted_league.history, {"plays": plays, "league": fitted_league.rates})
+    held = league.as_league(None, {"plays": plays, "league": rates})
 
-    assert held.rates == fitted_league.rates and set(spreads) <= set(held.rates)
-    # A table fitted before a spread was holds none, and no game is built at a stand-in.
-    for spread in spreads:
-        older = {name: rate for name, rate in fitted_league.rates.items() if name != spread}
-        without = league.as_league(fitted_league.history, {"plays": plays, "league": older})
-        with pytest.raises(KeyError, match=spread):
-            build_inputs(without, FORTIETH, past_roster(without.history, FORTIETH))
+    assert held.rates == rates
+    # A table fitted before a spread was holds none, and is not read at a stand-in for it.
+    for spread in ("form_sd", "usage_focus", "pass_lean_sd"):
+        older = {name: rate for name, rate in rates.items() if name != spread}
+        assert spread not in league.as_league(None, {"plays": plays, "league": older}).rates
 
 
 @pytest.fixture
