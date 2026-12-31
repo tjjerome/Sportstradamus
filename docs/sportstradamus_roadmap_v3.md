@@ -78,6 +78,7 @@ an exception. A session works one lane and reads that lane's brief.
 | Lane | Mission | Status | Entry gate | Brief |
 |---|---|---|---|---|
 | `model-track` | Profit-first: beat the DFS apps/mispriced books live (WS-1) + standing breadth harvest → D3/D5 + MLB/NHL post-GO grind (WS-2); the lead lane | ACTIVE | — | [model_improvement_track.md](handoffs/model_improvement_track.md) |
+| `skewnormal-hessian` | Non-finite hessians in the centered SkewNormal head; blocks the numpy 2 pin | ACTIVE | — (stage 0 decides whether the early boosting stop is damage or convergence) | [handoffs/skewnormal-hessian-float32.md](handoffs/skewnormal-hessian-float32.md) |
 | `profit-engine` | Recommendations that pay: every pick rule scored in money, one EV fitted on settled posted picks leading ranking and stakes, same-game stacks priced against the app's own payout, a money test for `main`, and model work aimed at what the app's price lacks | ACTIVE | — (step 0, phases 0 and 1 built; phase 2, the engine reads EV, built but for cross-game entries on the board and entries graded in money, which are next) | [handoffs/profit-engine.md](handoffs/profit-engine.md) |
 | `pair-correlation` | A pair table for every league: same-game entries priced from one table fitted at posted lines and keyed by each leg's role, with what is specific to two players read from play-by-play | DONE (closed 2026-11-30; every league's table built and served on one fit, the per-team tables and the NFL's first form retired) | — | [handoffs/pair-correlation.md](handoffs/pair-correlation.md) |
 | `three-pillars` | Every offer priced from three pillars (sportsbook consensus, LightGBMLSS models, a game simulation) blended by the EV fit, and game lines (first half included) on the board, in the entry search and on the slip | ACTIVE (opened 2026-12-01; the preparation is built: pillar packages, the simulation term, line seams dormant and scarred; the simulation's NFL engine built; the team-market pricer is next) | — | [handoffs/three-pillars.md](handoffs/three-pillars.md) |
@@ -336,6 +337,7 @@ sketches live in the archived v2.
 
 ## Changelog
 
+- 2026-12-31 — skewnormal-hessian lane opened (§4 row): the centered SkewNormal's non-finite hessians, which hold numpy below 2.
 - 2026-12-18 — game-simulation: NBA, NHL, WNBA and MLB engines built (§4 row, §4.1 nodes); Stage 7, the close, is next.
 - 2026-12-04 — game-simulation lane opened (§4 row, §4.1 nodes): NFL engine built on `sim-pillar`; other leagues + panels moved off three-pillars.
 - 2026-12-01 — three-pillars lane opened (§4 row, §4.1 nodes); dfs-products' game-line stages 4–5 moved to it and the stage-4 go/no-go gate retired by the owner's call; §5 constraint 1 re-cut; hygiene S1 node gone (`src/deprecated/` deleted).
