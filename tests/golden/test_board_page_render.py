@@ -545,6 +545,7 @@ def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, t
                 "platform": "Sleeper",
                 "bet_size": 2,
                 "model_ev": 1.01,
+                "stake": 0.0,
             }
         ]
     ).to_parquet(slips)

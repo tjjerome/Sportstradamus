@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from sportstradamus import data
@@ -559,9 +560,23 @@ def read_story_log(days: list[str] | None = None) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+# A slip's dollars, exact to the cent a stake is cut to; twelve digits hold any bankroll.
+_SLIP_MONEY = pd.ArrowDtype(pa.decimal128(12, 2))
+_SLIP_MONEY_COLS = ["bankroll", "stake"]
+
+
+def _slip_money(slips: pd.DataFrame) -> pd.DataFrame:
+    """``slips`` with its dollar columns as decimals; a file from before they were holds floats."""
+    return slips.astype(dict.fromkeys(slips.columns.intersection(_SLIP_MONEY_COLS), _SLIP_MONEY))
+
+
+def _write_slips(slips: pd.DataFrame, path: Traversable) -> None:
+    atomic_write_parquet(_slip_money(slips), path)
+
+
 def read_user_slips() -> pd.DataFrame:
     """Return saved user slips, or an empty DataFrame when none are on disk."""
-    return read_parquet_safe(USER_SLIPS_PATH)
+    return _slip_money(read_parquet_safe(USER_SLIPS_PATH))
 
 
 def upsert_user_slip(row: dict) -> None:
@@ -570,18 +585,17 @@ def upsert_user_slip(row: dict) -> None:
     "Lock it in" on a fresh slip appends; editing a locked slip and re-locking
     replaces its row in place (a re-lock resets the grading columns to pending).
     """
-    existing = read_user_slips()
-    if not existing.empty and "slip_id" in existing.columns:
-        existing = existing.loc[existing["slip_id"] != row["slip_id"]]
-        combined = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
-    else:
-        combined = pd.DataFrame([row])
-    atomic_write_parquet(combined, USER_SLIPS_PATH)
+    kept = [
+        slip for slip in read_user_slips().to_dict("records") if slip["slip_id"] != row["slip_id"]
+    ]
+    # From records, so a column takes its type from the slips that hold a value in it. A concat
+    # reaches the same types only while pandas ignores an all-missing column, which pandas 3 ends.
+    _write_slips(pd.DataFrame([*kept, row]), USER_SLIPS_PATH)
 
 
 def write_user_slips(df: pd.DataFrame) -> None:
     """Atomically rewrite the whole user-slips table (nightly grading writeback)."""
-    atomic_write_parquet(df, USER_SLIPS_PATH)
+    _write_slips(df, USER_SLIPS_PATH)
 
 
 def delete_user_slip(slip_id: str) -> None:
@@ -589,12 +603,12 @@ def delete_user_slip(slip_id: str) -> None:
     existing = read_user_slips()
     if existing.empty or "slip_id" not in existing.columns:
         return
-    atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
+    _write_slips(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
 
 
 def read_settled_slips() -> pd.DataFrame:
     """Return archived settled slips, or an empty DataFrame before the first one settles."""
-    return read_parquet_safe(USER_SLIPS_SETTLED_PATH)
+    return _slip_money(read_parquet_safe(USER_SLIPS_SETTLED_PATH))
 
 
 def archive_settled_slips(settled: pd.DataFrame) -> None:
@@ -605,7 +619,7 @@ def archive_settled_slips(settled: pd.DataFrame) -> None:
     existing = read_settled_slips()
     if not existing.empty:
         existing = existing.loc[~existing["slip_id"].isin(settled["slip_id"])]
-    atomic_write_parquet(pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
+    _write_slips(pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
 
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"

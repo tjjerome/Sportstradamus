@@ -22,6 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -526,6 +527,28 @@ def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     assert slips["ev"].tolist()[0] == pytest.approx(3.5 * 0.55**2)
     assert pd.isna(slips["ev"].tolist()[1])
     assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
+
+
+def test_a_typed_bankroll_and_its_stake_are_saved_to_the_cent(monkeypatch, tmp_path):
+    """The bankroll typed into the widget and the stake the bar shows reach the saved slip as
+    dollars and cents, never as floats."""
+    path = tmp_path / "user_slips.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
+    legs = [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")]
+    at = _dock_test([leg | {"fit_prob": 0.62} for leg in legs], open_sheet=True)
+    at.number_input(key="_bankroll_dock").set_value(2500.5).run()
+    shown = next(m.value for m in at.markdown if "slip-dock-line" in m.value and "legs" in m.value)
+    at.button(key="slip_dock_lock").click().run()
+    assert not at.exception
+    assert at.session_state["slip_bankroll"] == Decimal("2500.50")
+    stored = pq.read_schema(path)
+    assert [str(stored.field(col).type) for col in ("bankroll", "stake")] == [
+        "decimal128(12, 2)"
+    ] * 2
+    [slip] = pd.read_parquet(path).to_dict("records")
+    assert str(slip["bankroll"]) == "2500.50"
+    assert slip["stake"] > 0
+    assert str(slip["stake"]) == shown.rsplit("$", 1)[1].removesuffix("</div>")
 
 
 def test_a_second_click_on_lock_it_in_saves_the_slip_once(monkeypatch, tmp_path):

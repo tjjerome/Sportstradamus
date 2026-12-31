@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import html
 from collections.abc import Sequence
-from decimal import Decimal
 
 import streamlit as st
 
@@ -98,7 +97,7 @@ def _price(legs: Sequence[dict]) -> SlipScore | None:
         load_pair_rho(),
         load_pair_modifiers(),
         platform=st.session_state[PLATFORM],
-        bankroll=Decimal(str(st.session_state[BANKROLL])),
+        bankroll=st.session_state[BANKROLL],
         shrinkage=slip_shrinkage(legs),
         mixed_quote=active_mixed_quote(legs, st.session_state[PLATFORM]),
         payout_tiers=active_payout_tiers(legs, st.session_state[PLATFORM]),

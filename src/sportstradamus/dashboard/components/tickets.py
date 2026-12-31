@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import json
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
@@ -53,17 +54,16 @@ def _leg_outcomes(row: pd.Series) -> list[tuple[str, str]]:
     ]
 
 
-def _value(row: pd.Series, status: str) -> tuple[str, float | None]:
+def _value(row: pd.Series, status: str) -> tuple[str, Decimal | None]:
     """``(label, dollar_amount)``: realized "Return" once graded, potential "To win" while
     still pending. ``None`` when no payout was recorded: nightly grades a slip locked before
     payout tiers were stored as ``partial`` without knowing what it paid.
     """
-    stake = float(row.get("stake", 0.0) or 0.0)
     if status == "pending":
         multiplier = float(row.get("payout_multiplier", 0.0) or 0.0)
-        return "To win", stake * multiplier
+        return "To win", row["stake"] * Decimal(str(multiplier))
     realized = row.get("payout_realized")
-    return "Return", stake * float(realized) if pd.notna(realized) else None
+    return "Return", row["stake"] * Decimal(str(realized)) if pd.notna(realized) else None
 
 
 def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
@@ -94,7 +94,7 @@ def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
                 "legs": _leg_outcomes(row),
                 "ev": float(row["ev"]) if pd.notna(row.get("ev")) else None,
                 "model_ev": float(row["model_ev"]) if pd.notna(row["model_ev"]) else None,
-                "stake": float(row.get("stake", 0.0) or 0.0),
+                "stake": row["stake"],
                 "value_label": value_label,
                 "value": value,
             }

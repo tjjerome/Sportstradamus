@@ -85,7 +85,7 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
         st.caption(
             f"{_fnum(row.get('payout_multiplier')):.2f}x · "
             f"{ev_text(row.get('ev'), row['model_ev'])} · "
-            f"${_fnum(row.get('stake')):,.2f} · {row.get('status') or 'pending'}"
+            f"${row['stake']:,.2f} · {row.get('status') or 'pending'}"
         )
         with st.container(horizontal=True, gap="small"):
             slip_id = row["slip_id"]
@@ -136,7 +136,7 @@ def _slip_dialog(row: Mapping) -> None:
     metrics = [
         ("Payout", f"{_fnum(row.get('payout_multiplier')):.2f}x"),
         *ev_metrics(row.get("ev"), row["model_ev"]),
-        ("Stake", f"${_fnum(row.get('stake')):,.2f}"),
+        ("Stake", f"${row['stake']:,.2f}"),
     ]
     stat_strip([Stat(label, value) for label, value in metrics])
     tiers = row.get("payout_tiers")

@@ -18,6 +18,7 @@ import io
 import json
 import random
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -643,8 +644,8 @@ def _slip(**overrides) -> dict:
         "payout_multiplier": 6.0,
         "payout_approximate": False,
         "model_ev": 1.145,
-        "bankroll": 1000.0,
-        "stake": 12.0,
+        "bankroll": Decimal("1000.00"),
+        "stake": Decimal("12.00"),
         "shrinkage": 1.0,
         "headline": "The Aces set the pace",
         "status": "pending",
@@ -670,7 +671,7 @@ def test_won_slip_status_color_stamp_and_return():
     assert t["headline"] == "The Aces set the pace"
     # Return realized, not "to win": stake * payout_realized = 12 * 6.0 = 72.
     assert t["value_label"] == "Return"
-    assert t["value"] == pytest.approx(72.0)
+    assert isinstance(t["value"], Decimal) and t["value"] == Decimal("72")
 
 
 def _tickets():  # an AppTest script body: it runs without this module's imports
@@ -706,7 +707,7 @@ def test_a_ticket_carries_the_fitted_ev_beside_the_model_ev_and_the_stake():
     t = build_tickets(pd.DataFrame([_slip(ev=0.97)]))[0]
     assert t["ev"] == pytest.approx(0.97)
     assert t["model_ev"] == pytest.approx(1.145)
-    assert t["stake"] == pytest.approx(12.0)
+    assert isinstance(t["stake"], Decimal) and t["stake"] == Decimal("12")
 
 
 _SCRIPT = """

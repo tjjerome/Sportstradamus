@@ -18,7 +18,6 @@ scoring never re-reads the frame.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal
 from functools import partial
 
 import pandas as pd
@@ -253,7 +252,7 @@ def _render_price(
         pair_rho,
         mods,
         platform=platform,
-        bankroll=Decimal(str(st.session_state[BANKROLL])),
+        bankroll=st.session_state[BANKROLL],
         shrinkage=shrink,
         mixed_quote=active_mixed_quote(legs, platform),
         payout_tiers=active_payout_tiers(legs, platform),

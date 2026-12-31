@@ -69,6 +69,7 @@ import pathlib
 import re
 import sys
 import textwrap
+from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -292,7 +293,7 @@ def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path
         at = AppTest.from_file(str(_APP), default_timeout=30)
         at.session_state["_force_mobile"] = True
         at.session_state["slip_legs"] = list(legs)
-        at.session_state["slip_bankroll"] = 2500.0
+        at.session_state["slip_bankroll"] = Decimal("2500")
         at.run()
         next(b for b in at.button if b.label == "View NYK vs SAS").click().run()
         assert not at.exception
@@ -300,7 +301,7 @@ def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path
         picker = at.selectbox(key="game_select")
         assert picker.options[0] != label and picker.value == label
         assert at.session_state["slip_legs"] == legs
-        assert at.session_state["slip_bankroll"] == 2500.0
+        assert at.session_state["slip_bankroll"] == Decimal("2500")
         assert at.session_state["_force_mobile"]
         for other in (picker.options[0], label):
             at.selectbox(key="game_select").set_value(other).run()

@@ -5,9 +5,9 @@ platform, builder type, bankroll, and the id of the locked slip being edited.
 This module owns reopening a locked slip or a game script's preset, the
 add/remove/clear primitives, and the **Lock it in!** persistence to
 ``user_slips.parquet``. The render layer lives in ``slip_builder``; the rail and
-surfaces drive these functions. Money is ``Decimal`` at the scoring boundary;
-legs are snapshotted from ``current_offers`` at seed/add time so scoring never
-re-reads the frame.
+surfaces drive these functions. Money is ``Decimal`` from the bankroll widget to
+the saved slip; legs are snapshotted from ``current_offers`` at seed/add time so
+scoring never re-reads the frame.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import math
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
@@ -32,6 +33,8 @@ LEGS = "slip_legs"
 PLATFORM = "slip_platform"
 BUILDER = "slip_builder"  # "constellation" | "simple"
 BANKROLL = "slip_bankroll"
+# The number widget hands back a float; the bankroll is cut to the cent as it comes in.
+_CENT = Decimal("0.01")
 EDIT_ID = "edit_slip_id"
 # The locked slip whose next press of the shelf's Delete removes it.
 DELETE_ARMED = "shelf_delete_armed"
@@ -46,7 +49,7 @@ def init_slip_state() -> None:
     ss.setdefault(LEGS, [])
     ss.setdefault(PLATFORM, DEFAULT_PLATFORM)
     ss.setdefault(BUILDER, "constellation")
-    ss.setdefault(BANKROLL, 1000.0)
+    ss.setdefault(BANKROLL, Decimal("1000"))
     ss.setdefault(EDIT_ID, None)
 
 
@@ -76,7 +79,7 @@ def bankroll_input(key: str = "_bankroll_widget") -> None:
     ss = st.session_state
 
     def store() -> None:
-        ss[BANKROLL] = ss[key]
+        ss[BANKROLL] = Decimal(str(ss[key])).quantize(_CENT)
 
     ss[key] = float(ss[BANKROLL])
     st.number_input("Bankroll ($)", min_value=0.0, step=50.0, key=key, on_change=store)
@@ -263,8 +266,8 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
         "payout_approximate": score.payout_approximate,
         "ev": score.ev,
         "model_ev": score.model_ev,
-        "bankroll": float(st.session_state[BANKROLL]),
-        "stake": float(score.stake),
+        "bankroll": st.session_state[BANKROLL],
+        "stake": score.stake,
         "shrinkage": shrinkage,
         "headline": headline,
         "status": "pending",
