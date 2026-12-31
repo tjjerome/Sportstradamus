@@ -970,9 +970,10 @@ def test_run_blind_forwards_every_control_and_never_writes_stat_meta(monkeypatch
     assert command[command.index("--stabilization") + 1] == "None"
 
 
-def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_path):
+def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_path, capsys):
     """A sandbox is keyed by corner, so an earlier walk's dump sits where this run writes; a run that
-    exits clean without writing one must fail rather than be scored on the stale file.
+    exits clean without writing one must fail rather than be scored on the stale file, and say what
+    it could not read.
     """
     monkeypatch.setattr(mcr, "_CONFIRM_LOG_ROOT", tmp_path)
     monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
@@ -989,7 +990,11 @@ def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_pat
     stale.parent.mkdir(parents=True)
     stale.write_text("an earlier walk's dump")
 
+    capsys.readouterr()
+
     assert _blind(cand).failed == ["artifact identity"]
+    cause = f"WNBA AST: blind dump and pickle not read: {FileNotFoundError(stale)!r}"
+    assert cause in capsys.readouterr().out
 
 
 def test_run_canonical_refits_from_the_blind_pickle_and_reads_persisted_controls(
@@ -1254,6 +1259,25 @@ def test_confirm_accepts_a_retrain_whose_force_update_moved_the_matrix(monkeypat
     assert mcr.confirm_meditate(candidate["league"], candidate["market"], candidate) == []
     # The pickle leg is held to the retrain's matrix too, so a stale artifact still fails there.
     assert seen["matrix_hash"] == retrained_hash
+
+
+def test_a_refit_whose_files_cannot_be_read_names_the_cause_at_each_leg(monkeypatch, capsys):
+    """Each read-back leg fails closed with the same verdict as before and prints why."""
+    candidate = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
+    expected = mcr._candidate_identity(candidate, _MATRIX_SHA)
+
+    def unreadable(*args, **kwargs):
+        raise OSError("truncated footer")
+
+    monkeypatch.setattr(mcr.pd, "read_parquet", unreadable)
+    monkeypatch.setattr(mcr.pd, "read_csv", unreadable)
+
+    assert mcr.refit_failures("WNBA", "AST", candidate) == ["no model_stats row"]
+    assert not mcr._produced_artifacts_match("WNBA", "AST", candidate, expected)
+    assert not mcr._ship_from_model_stats("WNBA", "AST", expected)
+    printed = capsys.readouterr().out
+    for leg in ("retrained matrix hash", "produced artifacts", "ship verdict"):
+        assert f"WNBA AST: {leg} not read: OSError('truncated footer')" in printed
 
 
 def test_withheld_confirm_fails_closed_before_model_stats_when_artifacts_do_not_match(monkeypatch):

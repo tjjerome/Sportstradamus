@@ -179,6 +179,11 @@ def _cell_row(league: str, market: str, columns: list[str] | None) -> pd.Series 
     return None if hit.empty else hit.iloc[0]
 
 
+def _say_unread(league: str, market: str, leg: str, exc: Exception) -> None:
+    """Print why a read-back leg failed closed: its verdict alone reads as a gate miss."""
+    click.secho(f"  {league} {market}: {leg} not read: {exc!r}", fg="yellow")
+
+
 def _split_matches(actual: object, expected: str | None) -> bool:
     """Whether a model_stats split fingerprint matches the expected value (both-absent counts)."""
     if expected is None:
@@ -190,7 +195,8 @@ def _ship_from_model_stats(league: str, market: str, expected: ArtifactIdentity)
     """The official ship verdict bound to the exact reported strategy contract."""
     try:
         row = _cell_row(league, market, _SHIP_IDENTITY_COLUMNS)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        _say_unread(league, market, "ship verdict", exc)
         return False
     if row is None or not bool(row["ship"]) or row["strategy_status"] != "active":
         return False
@@ -408,7 +414,8 @@ def _retrained_matrix_hash(league: str, market: str) -> str | None:
     """The matrix hash the just-finished retrain reported, or ``None`` when it wrote no row."""
     try:
         row = _cell_row(league, market, ["league", "market", "strategy_matrix_hash"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        _say_unread(league, market, "retrained matrix hash", exc)
         return None
     if row is None or not isinstance(row["strategy_matrix_hash"], str):
         return None
@@ -442,7 +449,8 @@ def _produced_artifacts_match(
             market=market,
             matrix_hash=expected.matrix_hash,
         )
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        _say_unread(league, market, "produced artifacts", exc)
         return False
     return actual == expected
 
@@ -566,7 +574,8 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
         return run._replace(failed=[f"retrain {error}"])
     try:
         scored = score_corner(lg, mkt, candidate["controls"], spec, run.dump, run.model)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        _say_unread(lg, mkt, "blind dump and pickle", exc)
         return run._replace(failed=["artifact identity"])
     identity = _candidate_identity(candidate, scored["matrix_hash"])
     row = {
