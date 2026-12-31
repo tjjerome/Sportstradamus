@@ -243,18 +243,6 @@ def route_spec(spec: EndpointSpec) -> tuple[str, str]:
     return "", spec.name
 
 
-def write_parquet(df: pd.DataFrame, path: Path) -> None:
-    """Write ``df`` to ``path`` as a parquet file, creating parent dirs as needed.
-
-    Args:
-        df: DataFrame to serialise.
-        path: Destination path (absolute). Parent directories are created
-            automatically if they don't exist.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)
-
-
 def extract_rows(payload: object) -> list[dict]:
     """Return the row list from a tool response.
 

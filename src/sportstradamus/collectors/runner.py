@@ -35,6 +35,7 @@ from sportstradamus.collectors.report import (
     existing_parquet_rows,
     summarize,
     truncate_for_preview,
+    write_snapshot,
 )
 from sportstradamus.collectors.transport import CollectorAuthRecoveryError
 
@@ -67,7 +68,8 @@ def fetch_and_write_one(
     disk for this cell short-circuits the network call — the file is treated
     as already-fetched and the result is recorded as ``RESULT_SKIPPED``.
     Zero-row parquets are treated as failed downloads and re-fetched anyway.
-    Pass ``refetch=True`` to force a re-download.
+    Pass ``refetch=True`` to force a re-download; an empty reply then leaves
+    the rows on disk and is recorded as ``RESULT_EMPTY``.
 
     ``after_write(spec, df, season)`` runs once the parquet of a non-empty table
     has landed, never on a skip. An error in it, like one in ``transform``, is
@@ -117,8 +119,7 @@ def fetch_and_write_one(
         base_result.response_preview = err.get("response_preview")
         return base_result
     df = transform(body, spec=spec, season=season, week=week)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(target, index=False)
+    wrote = write_snapshot(df, target)
     base_result.path = str(target)
     base_result.rows = len(df)
     base_result.status = RESULT_EMPTY if df.empty else RESULT_OK
@@ -129,14 +130,23 @@ def fetch_and_write_one(
         # a previous bad query") is invisible without this.
         base_result.response_preview = truncate_for_preview(body)
         log.warning(
-            "empty response — writing empty parquet anyway",
-            extra={"endpoint": spec.name, "season": season, "week": week, "path": str(target)},
+            "empty response",
+            extra={
+                "endpoint": spec.name,
+                "season": season,
+                "week": week,
+                "path": str(target),
+                "kept_rows_on_disk": not wrote,
+            },
         )
-    click.echo(f"  {spec.name}: wrote {len(df)} rows -> {target}", err=True)
-    log.info(
-        "wrote parquet",
-        extra={"endpoint": spec.name, "path": str(target), "rows": len(df)},
-    )
+    if wrote:
+        click.echo(f"  {spec.name}: wrote {len(df)} rows -> {target}", err=True)
+        log.info(
+            "wrote parquet",
+            extra={"endpoint": spec.name, "path": str(target), "rows": len(df)},
+        )
+    else:
+        click.echo(f"  {spec.name}: empty reply, kept the rows on disk at {target}", err=True)
     if after_write is not None and not df.empty:
         after_write(spec, df, season)
     return base_result

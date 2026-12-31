@@ -2,8 +2,8 @@
 
 The runner records one :class:`RunResult` per endpoint and dumps them to a
 tempdir report at the end of a ``run`` / ``backfill``. Kept apart from the
-drive loop so the reporting and small I/O utilities (parquet row count, URL
-build, error-to-dict) have one home.
+drive loop so the reporting and small I/O utilities (parquet row count and
+write, URL build, error-to-dict) have one home.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import click
+import pandas as pd
 
 # Status values for `RunResult.status` — also the dict keys in the report
 # summary. ``ok`` = wrote rows; ``empty`` = wrote a zero-row parquet;
@@ -142,6 +143,19 @@ def existing_parquet_rows(path: Path) -> int:
         return pq.read_metadata(path).num_rows
     except (OSError, ValueError):
         return 0
+
+
+def write_snapshot(df: pd.DataFrame, path: Path) -> bool:
+    """Write ``df`` to ``path`` unless it is empty and ``path`` already holds rows.
+
+    Only ``--refetch`` reaches a cell with rows on disk, and an empty reply there is a
+    download that went wrong, not a table that lost its rows. Returns whether it wrote.
+    """
+    if df.empty and existing_parquet_rows(path) > 0:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
+    return True
 
 
 def truncate_for_preview(body: Any) -> str:

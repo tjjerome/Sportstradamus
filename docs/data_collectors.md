@@ -88,7 +88,8 @@ sportstradamus fetch <fp|ctg> refresh-auth <curl>                # (authed sourc
 
 `run` is idempotent: it skips a cell whose parquet already exists non-empty, so
 re-running after a partial failure only fetches the gaps. `--refetch` forces a
-re-download; zero-row parquets are always retried. `--dry-run` lists what would
+re-download, and an empty reply under it leaves the stored rows in place (the run
+report records it as `empty`); zero-row parquets are always retried. `--dry-run` lists what would
 be fetched, touching nothing — the capture-stub-drift guard: dry-run one date
 before any real (paid or rate-limited) run to confirm auth and the catalog.
 

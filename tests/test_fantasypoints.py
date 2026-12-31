@@ -23,7 +23,6 @@ from sportstradamus.collectors.fantasypoints.source import FP_SOURCE
 from sportstradamus.collectors.fantasypoints.transform import (
     parquet_path_for_spec,
     parse_table_response,
-    write_parquet,
 )
 from sportstradamus.collectors.transport import (
     REQUEST_TIMEOUT_S,
@@ -588,6 +587,26 @@ def test_cli_season_writes_one_parquet_per_week_from_a_single_split_request(monk
     assert len(pd.read_parquet(season_dir / "week_09" / "passing_situation.parquet")) == 2
 
 
+def test_cli_season_refetch_keeps_a_stored_week_the_reply_leaves_empty(monkeypatch, tmp_path):
+    """Under ``--refetch`` a week the split reply holds no rows for keeps its rows on disk."""
+    replies = iter([2, 0])
+
+    def respond(method, url, headers=None, params=None, json=None, timeout=None):
+        return FakeResponse(200, body=_split_rows(params, per_week=next(replies)))
+
+    spec = _season_spec(
+        "player_passing_situation",
+        "/api/nfl/passing-situation",
+        {"positions": "QB", "seasons": "{season}", "regWeeks": "{week}"},
+        "player/passing_situation",
+    )
+    _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2024")
+    result = _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2024", "--refetch")
+    week_07 = tmp_path / "player_data" / "NFL" / "2024" / "week_07" / "passing_situation.parquet"
+    assert len(pd.read_parquet(week_07)) == 2
+    assert _read_report(result)["summary"]["empty"] == 22
+
+
 def test_cli_season_halves_a_window_the_api_truncated(monkeypatch, tmp_path):
     """The API flags a row-capped response; the window is halved until every part fits."""
     windows_seen = []
@@ -1053,6 +1072,53 @@ def test_cli_run_refetch_flag_overrides_skip(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     df = pd.read_parquet(target)
     assert list(df["teamAbbreviation"]) == ["NEW"]
+
+
+def test_cli_run_refetch_keeps_the_stored_snapshot_when_the_reply_is_empty(monkeypatch, tmp_path):
+    """An empty reply under ``--refetch`` is recorded as ``empty`` and leaves the rows on disk."""
+    from sportstradamus.collectors import transport as client_mod
+
+    _redirect_parquet_dirs(monkeypatch, tmp_path)
+    catalog_path = tmp_path / "catalog.json"
+    save_catalog(
+        [
+            EndpointSpec(
+                name="team_coverage_matrix",
+                url="https://fantasypointsdata.com/api/nfl/coverage-matrix",
+                output_subdir="team/coverage_matrix",
+            ),
+            EndpointSpec(
+                name="team_passing_basic",
+                url="https://fantasypointsdata.com/api/nfl/passing",
+                output_subdir="team/passing_basic",
+            ),
+        ],
+        catalog_path,
+    )
+    monkeypatch.setenv("FANTASYPOINTS_COOKIE", "ds_session=test")
+    monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
+    week_dir = tmp_path / "team_data" / "NFL" / "2025" / "week_05"
+    week_dir.mkdir(parents=True)
+    for tool in ("coverage_matrix", "passing_basic"):
+        pd.DataFrame({"teamAbbreviation": ["OLD"]}).to_parquet(week_dir / f"{tool}.parquet")
+
+    def respond(method, url, **_kwargs):
+        rows = [] if url.endswith("/coverage-matrix") else [{"team": "NEW", "games": 1}]
+        return FakeResponse(200, body=rows)
+
+    monkeypatch.setattr(client_mod.requests, "request", respond)
+    result = CliRunner().invoke(
+        fp_fetch,
+        ["run", "--season", "2025", "--week", "5", "--refetch", "--catalog", str(catalog_path)],
+    )
+    assert result.exit_code == 0, result.output
+    kept = pd.read_parquet(week_dir / "coverage_matrix.parquet")
+    assert list(kept["teamAbbreviation"]) == ["OLD"]
+    assert list(pd.read_parquet(week_dir / "passing_basic.parquet")["teamAbbreviation"]) == ["NEW"]
+    by_name = {r["name"]: r for r in _read_report(result)["results"]}
+    assert by_name["team_coverage_matrix"]["status"] == "empty"
+    assert by_name["team_coverage_matrix"]["rows"] == 0
+    assert by_name["team_passing_basic"]["status"] == "ok"
 
 
 def test_cli_run_zero_row_parquet_does_not_skip(monkeypatch, tmp_path):
@@ -1760,13 +1826,6 @@ def test_cli_run_records_routing_failure_in_report_without_aborting_batch(monkey
     assert by_name["player_passing_basic"]["status"] == "ok"
     parquet = tmp_path / "player_data" / "NFL" / "2025" / "week_05" / "passing_basic.parquet"
     assert parquet.is_file()
-
-
-def test_write_parquet_creates_parent_dirs(tmp_path):
-    target = tmp_path / "a" / "b" / "c.parquet"
-    write_parquet(pd.DataFrame({"x": [1, 2, 3]}), target)
-    assert target.is_file()
-    assert list(pd.read_parquet(target)["x"]) == [1, 2, 3]
 
 
 def test_client_refresh_credentials_updates_in_place(monkeypatch):
