@@ -121,12 +121,10 @@
       .win {
         font-size: 24px;
         font-weight: 600;
-        margin: 2px 0;
       }
       .mid .lv {
         font-size: 18px;
         font-weight: 600;
-        margin: 2px 0;
       }
       .sub {
         font-size: 12px;
@@ -191,8 +189,9 @@
         scroll-snap-align: center;
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 6px 10px;
+        gap: 4px;
+        /* On the scale's larger step, so the press target does not shrink. */
+        padding: 8px 12px;
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 4px;
@@ -217,7 +216,6 @@
       .gem {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
         font-size: 10px;
         color: var(--gray);
       }

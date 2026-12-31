@@ -93,6 +93,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Streamlit's Deploy button and its other developer options (rerun, clear cache) no longer show: `.streamlit/config.toml` sets `[client] toolbarMode = "viewer"`. They showed on localhost only.
 - Every Cinzel label in the theme and the custom components is at least 11px: kickers, stat-strip and kicker-stat labels, the Tonight card kicker, the offer dialog's stat names, the phone card's alt tag, the astrolabe's labels and the line slider's side marks ran from 9 to 10.5px.
 - A note that lived in a hover title alone opens on a tap or a Tab too: a hinted section heading, a titled stat, the empty-state eclipse, a chart's seal and its legend glyphs take focus and print the title under themselves while they hold it.
+- Margins, paddings and gaps in the theme stylesheet, the page chrome and the four custom components sit on the 4 / 8 / 12 / 16 / 24 scale: each off-scale value moved to the nearest step, a tie to the smaller, except a button's padding, which took the larger.
 
 ## [5.0.0] - 2026-12-28
 

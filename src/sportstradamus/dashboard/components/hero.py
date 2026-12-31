@@ -138,7 +138,7 @@ def kicker_stat(label: str, value: str) -> str:
         f"<span><div style=\"font-family:'Cinzel',serif;font-size:11px;"
         f'letter-spacing:.14em;text-transform:uppercase;color:{GRAY}">{label}</div>'
         f"<div style=\"font-family:'IBM Plex Mono',monospace;font-size:16px;"
-        f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
+        f'font-weight:600">{html.escape(value)}</div></span>'
     )
 
 
@@ -154,4 +154,4 @@ def script_stats(
     stats = kicker_stat(label, f"{chance:.0%}")
     if script:
         stats += kicker_stat(f"If {script_label(script, team, mark)}", f"{inside:.0%}")
-    return f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin:6px 0 8px">{stats}</div>'
+    return f'<div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin:4px 0 8px">{stats}</div>'

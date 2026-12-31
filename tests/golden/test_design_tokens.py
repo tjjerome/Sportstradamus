@@ -136,6 +136,30 @@ def test_stylesheets_and_component_pages_name_only_the_sanctioned_faces() -> Non
         assert loaded <= _SANCTIONED_FACES, f"{name}: {sorted(loaded)}"
 
 
+# DESIGN.md §2: a custom gap stays on a 4 / 8 / 12 / 16 / 24 step.
+_SPACING_STEPS = {0, 4, 8, 12, 16, 24}
+_SPACED = re.compile(
+    r"(?<![\w-])(?:(?:margin|padding)(?:-\w+)?|(?:row-|column-)?gap)\s*:\s*([^;}\"]+)"
+)
+
+
+def test_custom_gaps_stay_on_the_spacing_scale() -> None:
+    """Margins, paddings and gaps ran off the scale all over the theme and the components
+    (15px 17px on a Tonight card, a 34px gap in the stat strip, 1 to 3px nudges)."""
+    from sportstradamus.dashboard.components import hero
+
+    spaced = {
+        f"{name}: {selector}": body
+        for name, css in _stylesheets().items()
+        for _, selector, body in _css_rules(css)
+    }
+    spaced["hero.script_stats"] = hero.script_stats("Chance", 0.6, "", "", 0.0, 0.0)
+    for where, text in spaced.items():
+        for value in _SPACED.findall(text):
+            for step in re.findall(r"([\d.]+)px", value):
+                assert float(step) in _SPACING_STEPS, f"{where} {value}"
+
+
 # The smallest a Cinzel label is set: small caps on wide tracking stop reading under it.
 _CINZEL_FLOOR_PX = 11
 
