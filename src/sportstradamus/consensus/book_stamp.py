@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.consensus import book_consensus
+from sportstradamus.helpers.frames import concat_rows
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 
 # What names one game selection in the archive's game ladder, in the argument order of
@@ -137,7 +138,7 @@ def stamp(
             tables[league],
         )
         slates.append(inputs.set_axis(slate.index))
-    books = pd.concat(slates).reindex(offers.index)
+    books = concat_rows(slates).reindex(offers.index)
     over = offers["Bet"].eq("Over")
     books["Book Prob"] = books["Book Over"].where(over, 1 - books["Book Over"])
     books["Book Mean"] = books["Book Mean Over"].where(over, 1 - books["Book Mean Over"])

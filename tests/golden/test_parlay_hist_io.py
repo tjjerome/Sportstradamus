@@ -16,6 +16,7 @@ import warnings
 from datetime import date
 from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
@@ -149,6 +150,36 @@ def test_upsert_retention_prunes_old_day_files(tmp_path, monkeypatch):
     assert io.trim_parlay_hist(365) == 1
     assert not (tmp_path / "parlay_hist" / f"{old_day}.parquet").exists()
     assert set(io.read_parlay_hist()["Date"]) == {recent_day}
+
+
+def test_blank_rows_never_change_a_settled_column_s_type(tmp_path, monkeypatch):
+    """Fresh parlays carry ``None`` where a settled day holds numbers. Stacked either way,
+    on the day file or across days on a read, the column keeps the numbers' type, and pandas
+    has nothing to warn about."""
+    _patch_paths(tmp_path, monkeypatch)
+    settled = _parlays([("BOS/NYY", "2026-08-01", 1.10, 1.00, 3.0)]).assign(Misses=1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        io.write_parlay_hist(settled)
+        io.upsert_parlay_hist(
+            _parlays([("LAD/SD", "2026-08-01", 1.20, 1.05, None)]), dedup_subset=["Model EV"]
+        )
+        io.upsert_parlay_hist(
+            _parlays([("CHC/STL", "2026-08-02", 1.30, 1.15, None)]), dedup_subset=["Model EV"]
+        )
+        back = io.read_parlay_hist()
+
+    stored = {
+        day: pq.read_schema(tmp_path / "parlay_hist" / f"{day}.parquet")
+        for day in ("2026-08-01", "2026-08-02")
+    }
+    for column in ("Legs Resolved", "Misses"):
+        assert str(stored["2026-08-01"].field(column).type) == "double"
+        assert str(stored["2026-08-02"].field(column).type) == "null"
+        assert back[column].dtype == "float64"
+    assert back.set_index("Game")["Legs Resolved"].to_dict() == pytest.approx(
+        {"LAD/SD": np.nan, "BOS/NYY": 3.0, "CHC/STL": np.nan}, nan_ok=True
+    )
 
 
 def test_days_read_skips_the_legacy_single_file(tmp_path, monkeypatch):

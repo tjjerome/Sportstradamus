@@ -127,6 +127,7 @@ Sportstradamus/
 | `market_display.py` | Market slug → human display name |
 | `parlay_modifiers.py` | Expected-vs-actual quote reconciliation for pick'em correlation modifiers |
 | `provenance.py` | Code-version stamps for training artifacts |
+| `frames.py` | `concat_rows` — stacks frames with a blank column taking its dtype from the frames holding values, so persisted dtypes hold across the pandas 3 concat change |
 | `training_quotes.py` | Training-quote resolution with explicit provenance |
 | `book_levelling.py` | The I6d training read's levelling of archived sportsbook rows: ladder repair of native rows, re-decode or drop of migrated rows by `data/config/book_decode.json` |
 | `cli_options.py` | `LOG_LEVEL_OPTION`, the `--log-level` option the pipeline CLIs share |

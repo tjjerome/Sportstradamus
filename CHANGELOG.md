@@ -70,6 +70,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A game-line tilt the optimiser cannot fit logs a warning naming the game.
 - The confirm walk prints the cause when a read-back leg fails closed on an unreadable file.
 - `double_poisson.py` clamps phi to `helpers.distributions`' `DP_PHI_FLOOR` and `DP_PHI_CEILING` instead of its own copies; the centered SkewNormal docstring states the 0.99 skew bound the code applies.
+- The parlay history's upsert and read and the book stamp stack frames through `helpers.frames.concat_rows`: same stored dtypes, no pandas concat `FutureWarning`.
 - Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
 
 ### Removed

@@ -26,6 +26,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from sportstradamus import data
+from sportstradamus.helpers.frames import concat_rows
 
 # Layout: data/config/ (live configs), data/runtime/ (job state),
 # data/training/ (training outputs), data/leagues/{league}/ (per-league files),
@@ -472,7 +473,7 @@ def upsert_parlay_hist(new_df: pd.DataFrame, dedup_subset: list[str]) -> None:
         day_new = new_df.loc[new_df["Date"] == day]
         day_old = read_parquet_safe(_parlay_day_path(day))
         if not day_old.empty:
-            day_new = pd.concat([day_new, day_old], ignore_index=True)
+            day_new = concat_rows([day_new, day_old], ignore_index=True)
         _write_parlay_day(day_new.drop_duplicates(subset=dedup_subset, ignore_index=True), day)
 
 
@@ -530,7 +531,7 @@ def read_parlay_hist(
     frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame()
-    df = pd.concat(frames, ignore_index=True)
+    df = concat_rows(frames, ignore_index=True)
     for col in _PARLAY_LIST_COLS:
         if col in df.columns:
             df[col] = df[col].apply(_list_to_tuple)
