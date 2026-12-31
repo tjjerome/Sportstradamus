@@ -32,11 +32,11 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.lenses import price_board, unlocked
-from sportstradamus.dashboard.slip_engine import slip_correlation
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import market_display_name
 from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.prediction.team_legs import is_line
+from sportstradamus.strategies.slip_engine import slip_correlation
 
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))

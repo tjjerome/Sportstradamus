@@ -23,11 +23,11 @@ import streamlit as st
 
 from sportstradamus.dashboard.components.mixed_quote import active_payout_tiers, clear_quotes
 from sportstradamus.dashboard.legs import find_offer_idx, fixture_offers, leg_cell_market
-from sportstradamus.dashboard.slip_engine import SlipScore
 from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.io import upsert_user_slip
 from sportstradamus.leg_schema import build_leg, game_key
 from sportstradamus.prediction.team_legs import corr_key
+from sportstradamus.strategies.slip_engine import SlipScore
 
 LEGS = "slip_legs"
 PLATFORM = "slip_platform"

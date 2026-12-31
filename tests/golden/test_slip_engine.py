@@ -1,4 +1,4 @@
-"""Behavior pins for the live slip scorer (``dashboard/slip_engine.py``).
+"""Behavior pins for the live slip scorer (``strategies/slip_engine.py``).
 
 These prove ``score_slip`` reuses the prediction layer's copula scorer over a
 **block-diagonal** correlation matrix, prices Underdog vs Sleeper per the lane
@@ -29,15 +29,6 @@ import pytest
 from scipy.optimize import brentq
 from scipy.stats import binom, multivariate_normal, norm
 
-from sportstradamus.dashboard.slip_engine import (
-    astrolabe_payload,
-    banned_partners,
-    modifier_map,
-    payout_check,
-    rho_map,
-    score_slip,
-    slip_correlation,
-)
 from sportstradamus.helpers import sleeper_payouts, underdog_payouts
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
@@ -57,6 +48,15 @@ from sportstradamus.prediction.payouts import (
     SLEEPER_FULL_REFUND_MAX_SIZE,
     expected_payout_with_pushes,
     payout_curve_for,
+)
+from sportstradamus.strategies.slip_engine import (
+    astrolabe_payload,
+    banned_partners,
+    modifier_map,
+    payout_check,
+    rho_map,
+    score_slip,
+    slip_correlation,
 )
 
 _DATE = "2026-12-24"

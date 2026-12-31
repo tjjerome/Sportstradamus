@@ -264,6 +264,7 @@ settled posted picks. Imports run `prediction` → `blend` → {`consensus`, `mo
 | `_pickem_emit.py` | YAML-emit helpers split out of `underdog_pickem.py` |
 | `ledger.py`, `_ledger_*.py`, `entry_boards.py`, `entry_replay.py` | Freeze dashboard prices, select and settle paper entries, and summarize for Receipts. See [policy v6](handoffs/sim-bettor-ledger.md#policy-v6) |
 | `profit_sim.py` | Kelly-sized profit / ROI / Sharpe / drawdown backtest |
+| `slip_engine.py` | Live slip scoring for the dashboard's builders and the bettor ledger's selection, on the legs' fitted chances with the model's claim beside it, and the payout at which a slip breaks even — the one sanctioned live calc |
 | `README.md` | Module-level docs: pick'em entries, the trust weight, dependencies |
 
 ### `collectors/` — Authenticated data collectors
@@ -297,7 +298,6 @@ NBA / WNBA / NHL lists) pull the training-side history dev-side; NBA's gamelog u
 | `assets.py` | Ambient-art loader over `data/assets/ambient/ambient_manifest.json` — a slot renders only when it names a file on disk (downscaled to 1600 px WebP at import), else the token gradient; `placement` picks hero crop vs. the Tonight card-deck tiling (slot catalog: [art_assets.md](art_assets.md)) |
 | `static/` | Hand-authored favicon; the `st.logo` files land here when commissioned |
 | `columns.py`, `legs.py`, `lenses.py`, `narrative.py`, `viewport.py` | Scoring-column semantics; leg lookup and the picks' record line; preset filter lenses; narrative display; mobile detection |
-| `slip_engine.py` | Live slip scoring for the builders, on the legs' fitted chances with the model's claim beside it, and the payout at which a slip breaks even — the one sanctioned live calc |
 | `surfaces/` | The pages: board, tonight, games, receipts, and the lab_* diagnostics surfaces |
 | `components/` | Reusable widgets: slip dock/builder, offer cards, tickets, deep-dive, gate matrix, the simulation health panel (`sim_health.py`), and the constellation family — `constellation.py` orchestrates the figure; `_spring` (shapeless layout), `_slate` + `_shapes` (dealt templates), `_traces` (node/edge/label builders), `_spacing` + `_layout` (px geometry), `_deep` + `_deep_layer` and `_wider` + `_sky` (the two lenses) |
 

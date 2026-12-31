@@ -38,7 +38,6 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
 from sportstradamus.dashboard.narrative import team_mark
-from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import (
     BORDER,
     DIVERGING_COLORS,
@@ -50,6 +49,7 @@ from sportstradamus.dashboard.theme import (
 )
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.team_legs import is_line
+from sportstradamus.strategies.slip_engine import SlipScore, score_slip
 
 # Comps-tab deviation bars: the diverging ramp's buckets as grid.py cuts them (DESIGN §4), so a
 # bar reads the way a painted cell does elsewhere. Only the tails take a hue (red below the

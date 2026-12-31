@@ -60,18 +60,18 @@ from sportstradamus.dashboard.components.slip_state import (
 from sportstradamus.dashboard.data import load_model_stats
 from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.dashboard.narrative import game_mask
-from sportstradamus.dashboard.slip_engine import (
+from sportstradamus.dashboard.viewport import is_mobile
+from sportstradamus.leg_schema import GameKey, game_key, leg_label
+from sportstradamus.prediction.stories.legs import validate_parlay_legs
+from sportstradamus.prediction.team_legs import corr_key
+from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
+from sportstradamus.strategies.slip_engine import (
     SlipScore,
     astrolabe_payload,
     banned_partners,
     score_slip,
     slip_headline,
 )
-from sportstradamus.dashboard.viewport import is_mobile
-from sportstradamus.leg_schema import GameKey, game_key, leg_label
-from sportstradamus.prediction.stories.legs import validate_parlay_legs
-from sportstradamus.prediction.team_legs import corr_key
-from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
 # The selected-legs list rides in a fixed-height scroll region so adding or removing a leg never
 # grows or shrinks the page under the constellation (owner: that reflow undercut the astrolabe

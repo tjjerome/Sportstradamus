@@ -1008,7 +1008,7 @@ from decimal import Decimal
 import streamlit as st
 
 from sportstradamus.dashboard.components.pair_note import render_pair_note
-from sportstradamus.dashboard.slip_engine import SlipScore
+from sportstradamus.strategies.slip_engine import SlipScore
 
 score = SlipScore(
     ev=0.8,

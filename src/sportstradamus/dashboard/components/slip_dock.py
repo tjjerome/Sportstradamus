@@ -33,10 +33,10 @@ from sportstradamus.dashboard.components.slip_state import (
     remove_leg,
 )
 from sportstradamus.dashboard.data import load_pair_modifiers, load_pair_rho
-from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import SURFACE, TEXT
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
+from sportstradamus.strategies.slip_engine import SlipScore, score_slip
 
 _OPEN = "slip_dock_open"
 

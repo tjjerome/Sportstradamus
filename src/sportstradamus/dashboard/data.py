@@ -19,7 +19,6 @@ from sportstradamus.dashboard.components import constellation_shapes
 from sportstradamus.dashboard.components.constellation_slate import GameShape, slate_shapes
 from sportstradamus.dashboard.components.hero import section
 from sportstradamus.dashboard.components.lab_filters import FILTER_AXES
-from sportstradamus.dashboard.slip_engine import modifier_map, rho_map
 from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
     CURRENT_GAME_CONTEXT_PATH,
@@ -61,6 +60,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.history_schema import DECISION_COLS, PREDICTION_KEY, PREDICTION_LEVEL_COLS
 from sportstradamus.realized import last_scored_lines, settled_offers
+from sportstradamus.strategies.slip_engine import modifier_map, rho_map
 
 # Column names that differ across league gamelog parquets.
 # Keys: player, date, opp (None if not available), home (None if not available).

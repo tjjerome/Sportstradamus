@@ -31,11 +31,11 @@ from sportstradamus.dashboard.components import slip_state
 from sportstradamus.dashboard.components.slip_builder import slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import LEGS, load_slip, load_story
-from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
+from sportstradamus.strategies.slip_engine import SlipScore, modifier_map, slip_headline
 
 
 def _offer(player, market, bet, line, game, team, platform, ev, pick=True):

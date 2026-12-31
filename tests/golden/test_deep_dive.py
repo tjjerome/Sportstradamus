@@ -37,12 +37,12 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.legs import find_offer_idx
-from sportstradamus.dashboard.slip_engine import rho_map, score_slip
 from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED, RED_TEXT, TEXT
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.correlation import corr_partners
+from sportstradamus.strategies.slip_engine import rho_map, score_slip
 from tests.golden.sim_game_rows import sim_games
 
 _SIM_SCAR = '<div class="celestial-kicker">◈ Game simulation — coming</div>'
