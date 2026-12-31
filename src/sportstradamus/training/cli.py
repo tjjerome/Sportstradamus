@@ -746,6 +746,7 @@ def meditate(
     # stages plus per-league/-cell guards, not nested logic.
     # style: allow-length — the CLI orchestrator: one parameter line per option, then the
     # per-cell knob resolution that forwards them.
+    # Set here, not at import: a job that only imports this module keeps its own warnings.
     warnings.simplefilter("ignore", UserWarning)
     np.seterr(divide="ignore", invalid="ignore")
     _validate_mode_flags(
