@@ -30,6 +30,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The catalog fields `method` and `json_body`, and the method in `fetch <source> list`, `run --dry-run` and the run report: every collector request is a GET.
 
 ### Fixed
+- A non-200 from Sleeper's lines or games feed fails prophecize's `score Sleeper` stage, as a timeout does; the stage used to pass with an empty Sleeper board.
 - `fetch fp import-curl` refuses a curl that is not a GET; it used to record a POST and its body, which `run` then sent as a GET.
 - `fetch fp|ctg|savant run --refetch` (and `fetch fp backfill|season --refetch`) keeps the stored snapshot when the reply is empty, and records the reply as `empty`; it used to write the empty table over the rows.
 

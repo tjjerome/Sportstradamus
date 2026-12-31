@@ -7,7 +7,8 @@ string-form team metadata), the ``available`` + ``alt`` line merge, per-line
 outcome padding (over-only and under-only), opponent resolution, the
 unknown-player skip, and the missing-game skip — so the CC-19 decomposition
 can be proven behavior preserving. A second test pins the opponent of a team
-whose code ``ABBR_MAP`` remaps; two more pin the fetch's retry of a timed-out feed.
+whose code ``ABBR_MAP`` remaps; four more pin the fetch's retry of a timed-out feed and
+what a refused one costs.
 """
 
 from __future__ import annotations
@@ -292,20 +293,38 @@ def test_get_sleeper_raises_once_every_try_times_out(monkeypatch: pytest.MonkeyP
     assert len(calls) == sleeper.SLEEPER_ATTEMPTS
 
 
-def test_get_sleeper_names_the_feed_that_answered_an_error(monkeypatch, caplog) -> None:
-    """A refused lines feed empties the board, so the log says which feed and what it answered."""
-
+def _answering(refused_url: str, status: HTTPStatus):
     def get(url, timeout=None):
         response = _FakeResponse(_ROUTES[url])
-        if url == sleeper.SLEEPER_AVAILABLE_URL:
-            response.status_code = HTTPStatus.SERVICE_UNAVAILABLE
+        if url == refused_url:
+            response.status_code = status
         return response
 
-    monkeypatch.setattr(sleeper.requests, "get", get)
+    return get
+
+
+def test_get_sleeper_raises_when_the_lines_or_games_feed_answers_an_error(monkeypatch) -> None:
+    """No board builds without either feed, so a refusal fails the stage as a timeout does."""
+    for feed in (sleeper.SLEEPER_AVAILABLE_URL, sleeper.SLEEPER_GAMES_URL):
+        monkeypatch.setattr(
+            sleeper.requests, "get", _answering(feed, HTTPStatus.SERVICE_UNAVAILABLE)
+        )
+
+        with pytest.raises(requests.HTTPError, match=f"Sleeper GET answered 503: {feed}"):
+            sleeper.get_sleeper()
+
+
+def test_get_sleeper_builds_without_a_refused_alternate_feed(monkeypatch, caplog) -> None:
+    """The alternate lines are extra rungs: the board builds on the rest and the log says why."""
+    monkeypatch.setattr(
+        sleeper.requests, "get", _answering(sleeper.SLEEPER_ALT_URL, HTTPStatus.BAD_GATEWAY)
+    )
 
     with caplog.at_level(logging.WARNING, logger="log"):
-        assert sleeper.get_sleeper() == {}
-    assert f"Sleeper GET answered 503: {sleeper.SLEEPER_AVAILABLE_URL}" in caplog.text
+        offers = sleeper.get_sleeper()
+    assert offers["NBA"]["Points"] == _EXPECTED["NBA"]["Points"]
+    assert "Assists" not in offers["NBA"]
+    assert f"Sleeper GET answered 502: {sleeper.SLEEPER_ALT_URL}" in caplog.text
 
 
 def test_sleeper_opponent_of_a_remapped_team_code(monkeypatch: pytest.MonkeyPatch) -> None:
