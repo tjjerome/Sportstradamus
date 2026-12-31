@@ -246,9 +246,9 @@ def _stamp_alt_line(offers: pd.DataFrame) -> pd.DataFrame:
     type=click.Choice(["pooled", "power", "flex"]),
     default="pooled",
     help=(
-        "Underdog payout pool for parlay scoring. Default 'pooled' "
-        "combines power (2-3 legs) and flex (4-6 legs) into one pool; "
-        "single-variant names are kept for the bet pickem path."
+        "Payout pool for parlay scoring. Default 'pooled' prices the smaller "
+        "entries on power and the larger on flex; 'power' or 'flex' prices "
+        "every entry on that pool alone."
     ),
 )
 @LOG_LEVEL_OPTION

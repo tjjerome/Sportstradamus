@@ -13,6 +13,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `bet ledger-commit` on a board over two hours old answers in one line (run `prophecize`) and exits 1; it ended in a traceback.
 - `admin realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
 - `scripts/run_job.sh` takes its lock folder from `SPORTSTRADAMUS_LOCK_DIR`, the name `helpers/locks.py` reads; under its own `LOCK_DIR`, setting either left the shell and Python locking different files.
+- `prophecize --contest-variant` help no longer names a `bet pickem` path through `prophecize` or a 2-3 / 4-6 leg split the pools do not have.
 
 ## [5.0.0] - 2026-12-28
 
