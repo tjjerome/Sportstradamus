@@ -70,6 +70,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A game-line tilt the optimiser cannot fit logs a warning naming the game.
 - Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
 
+### Removed
+- `--confirm`'s league activation guard, empty since MLB and NHL went live.
+
 ## [5.0.0] - 2026-12-28
 
 A cleanup release: nine review passes over the whole codebase and new permanent gates. Major

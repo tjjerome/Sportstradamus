@@ -509,12 +509,6 @@ rather than row number; missing, mismatched, or ambiguous identities hold the in
 never a ship; the val→test discount tips knife-edge cells both ways, so the full-HPO confirm is
 mandatory and a deterministic score is never shipped.
 
-**League activation guard.** `--confirm` **never** auto-flips a withheld cell in a league listed
-in `_ACTIVATION_GATED_LEAGUES`: a board-passing withheld cell there is announced and skipped
-(`model_strategy.confirm._drop_activation_gated`). The tuple has been empty since D1/D2 went GO on
-2026-07-09; a future league goes in it until its owner gate. Already-live cells in a gated league
-still supersession-test (a strategy swap never changes the release surface).
-
 **Shipped cell with a better corner → supersede, not auto-ship.** `--include-shipped` routes a
 shipped cell through the higher §7.1 bar (S1+S2+S3), never the fresh-ship flip.
 
@@ -1347,8 +1341,9 @@ Entry: D1 and D2 are GO (2026-07-09, roadmap v3 §7), so both leagues train and 
 normal gates; the per-league activation detail stays in
 [`mlb-nhl-activation.md`](../archive/mlb-nhl-activation.md).
 
-**Reality (re-derive counts from §3).** Both leagues are live and the league-activation guard is
-empty (§6), so their withheld cells walk the §6 operating loop like any other. Their book-honesty
+**Reality (re-derive counts from §3).** Both leagues are live and `--confirm` holds no league back
+(the activation guard was removed in 5.1), so their withheld cells walk the §6 operating loop like
+any other. Their book-honesty
 repair is done (§3.2), so a g1 failure there grades against a real book, bar the .5-priced rows
 of §8.2 #0f.
 
