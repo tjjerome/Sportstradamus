@@ -620,7 +620,7 @@ def archive_settled_slips(settled: pd.DataFrame) -> None:
     existing = read_settled_slips()
     if not existing.empty:
         existing = existing.loc[~existing["slip_id"].isin(settled["slip_id"])]
-    _write_slips(pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
+    _write_slips(concat_rows([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
 
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"

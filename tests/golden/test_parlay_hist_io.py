@@ -277,11 +277,20 @@ def test_delete_removes_one_slip_and_no_ops_when_absent(tmp_path, monkeypatch):
 
 def test_archive_appends_settled_slips_and_replaces_a_rearchived_one(tmp_path, monkeypatch):
     monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
-    io.archive_settled_slips(pd.DataFrame([_row("s1"), _row("s2")]))
-    io.archive_settled_slips(pd.DataFrame([_row("s1", stake=Decimal("9.00")), _row("s3")]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        io.archive_settled_slips(pd.DataFrame([_row("s1"), _row("s2")]))
+        io.archive_settled_slips(pd.DataFrame([_row("s1", stake=Decimal("9.00")), _row("s3")]))
+        archive = io.read_settled_slips().set_index("slip_id")
+        assert sorted(archive.index) == ["s1", "s2", "s3"]
+        assert archive.loc["s1", "stake"] == Decimal("9.00")
+        # A slip saved before a column existed carries it blank beside archived values.
+        io.archive_settled_slips(pd.DataFrame([{**_row("s4"), "payout_realized": 3.0}]))
+        io.archive_settled_slips(pd.DataFrame([{**_row("s5"), "payout_realized": None}]))
     archive = io.read_settled_slips().set_index("slip_id")
-    assert sorted(archive.index) == ["s1", "s2", "s3"]
-    assert archive.loc["s1", "stake"] == Decimal("9.00")
+    assert sorted(archive.index) == ["s1", "s2", "s3", "s4", "s5"]
+    assert archive["payout_realized"].dtype == "float64"
+    assert archive.loc["s4", "payout_realized"] == 3.0
 
 
 def _column_types(path) -> dict[str, str]:

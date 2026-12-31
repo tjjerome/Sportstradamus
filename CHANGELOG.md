@@ -74,7 +74,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The confirm walk prints the cause when a read-back leg fails closed on an unreadable file.
 - The sweep board's `code_rev` comes from `helpers.provenance.git_sha`, the stamp every other artifact uses.
 - `double_poisson.py` clamps phi to `helpers.distributions`' `DP_PHI_FLOOR` and `DP_PHI_CEILING` instead of its own copies; the centered SkewNormal docstring states the 0.99 skew bound the code applies.
-- The parlay history's upsert and read and the book stamp stack frames through `helpers.frames.concat_rows`: same stored dtypes, no pandas concat `FutureWarning`.
+- The parlay history's upsert and read, the book stamp and the settled-slip archive stack frames through `helpers.frames.concat_rows`: same stored dtypes, no pandas concat `FutureWarning`.
 - Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
 - The odds archive runs its schema upgrade once per schema version (a `schema_version` table it stamps), not on every connect; an unstamped archive is upgraded and stamped on its next writable connect.
 - `sportstradamus.training` re-exports nothing; import each name from its own module. `prophecize` and `reflect` no longer load torch and the training command at import, and `meditate`'s `UserWarning` filter and numpy divide/invalid silence apply only inside `meditate`. Every command now prints a Python stack when a native library kills it (`faulthandler`, enabled in `sportstradamus/cli.py`); only jobs that imported the training command had it.
