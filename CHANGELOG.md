@@ -115,6 +115,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The Games win bar parts its sides with a gap, and the away side takes the text token's neutral where the two team colours are close (two reds read as one bar).
 - Desktop Board grid: a game line's Market cell is blank (its label already names the market), League is hidden while one sport or one league is chosen, the Move trace is drawn 48px wide in a 120px column, and the grids' text cells load Spectral inside their own frame.
 - The offer dialog's charts draw the offer's line, the projection point and its label in the text token, not pure white.
+- Games hero and forecast panel, the phone slip dock and the Receipts ticket rail keep to the 4/8/12/16/24 spacing steps, and the ticket rail's corners to the 4px radius.
 
 ## [5.0.0] - 2026-12-28
 

@@ -144,7 +144,7 @@ def _render_hero(
         stats += kicker_stat("Spread", f"{fav} -{spread:.1f}" if fav and spread > 0 else "Even")
     if stats:
         stats = (
-            f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:12px">{stats}</div>'
         )
     headline = game_headline(
         stories, parlays, league=league, game=game, date=date, platform=platform
@@ -153,14 +153,14 @@ def _render_hero(
     glyph = game_shape_glyph(shape, size=_HERO_GLYPH_SIZE)
     shape_title = html.escape(f"{SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY['even'])}: {SHAPE_HELP}")
     subline = (
-        '<div class="celestial-headline" style="font-size:17px;margin-top:2px">'
+        '<div class="celestial-headline" style="font-size:17px;margin-top:4px">'
         f"{html.escape(headline)}</div>"
         if headline
         else ""
     )
     st.markdown(
         f'<div style="overflow:hidden;border:1px solid {BORDER};border-radius:4px;'
-        f'padding:16px 18px;background:{_HERO_BG}">'
+        f'padding:16px;background:{_HERO_BG}">'
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">'
         '<div style="min-width:0">'
         f'<div style="font-size:20px;font-weight:700;letter-spacing:.01em">'

@@ -141,7 +141,7 @@ def _win_bar_html(league, home, away, home_win, tie) -> str:
         if share
     )
     return (
-        f'<div style="display:flex;justify-content:space-between;{mono};margin-top:10px">'
+        f'<div style="display:flex;justify-content:space-between;{mono};margin-top:12px">'
         f"<span>{html.escape(away)} {away_win:.0%}</span>{tie_label}"
         f"<span>{html.escape(home)} {home_win:.0%}</span></div>"
         f'<div style="display:flex;gap:4px;height:6px;margin-top:4px">{sides}</div>'
@@ -161,12 +161,12 @@ def _window_html(sim, label, segment, quoted) -> str:
     if pd.notna(home_score):
         body += (
             '<div style="display:flex;justify-content:space-between;align-items:flex-end;'
-            f'gap:12px;margin-top:6px">{_side_html(away, away_score, align="left")}'
-            f'<span style="color:{GRAY};padding-bottom:6px">@</span>'
+            f'gap:12px;margin-top:8px">{_side_html(away, away_score, align="left")}'
+            f'<span style="color:{GRAY};padding-bottom:4px">@</span>'
             f"{_side_html(home, home_score, align='right')}</div>"
         )
         if quoted:
-            body += f'<div style="color:{GRAY};font-size:12px;margin-top:2px">{html.escape(quoted)}</div>'
+            body += f'<div style="color:{GRAY};font-size:12px;margin-top:4px">{html.escape(quoted)}</div>'
     if pd.notna(home_win):
         body += _win_bar_html(league, home, away, home_win, tie)
     stats = [
@@ -178,11 +178,11 @@ def _window_html(sim, label, segment, quoted) -> str:
         if value
     ]
     if stats:
-        body += f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{"".join(stats)}</div>'
+        body += f'<div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:12px">{"".join(stats)}</div>'
     if not body:
         return ""
     return (
-        f'<div style="border-top:1px solid {BORDER};padding:10px 0 4px">'
+        f'<div style="border-top:1px solid {BORDER};padding:12px 0 4px">'
         f"<div style=\"font-family:'Cinzel',serif;font-size:11px;letter-spacing:.14em;"
         f'text-transform:uppercase;color:{GOLD}">{html.escape(label)}</div>{body}</div>'
     )

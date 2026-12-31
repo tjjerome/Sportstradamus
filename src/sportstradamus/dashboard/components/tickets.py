@@ -135,8 +135,8 @@ def render_tickets(tickets: list[dict]) -> None:
         for card_col, ticket in zip(cols, tickets[i : i + _TICKETS_PER_ROW], strict=False):
             with card_col, st.container(border=True):
                 st.markdown(
-                    f'<div style="height:{_RAIL_HEIGHT_PX}px;margin:-1px -1px 10px -1px;'
-                    f"border-radius:3px 3px 0 0;"
+                    f'<div style="height:{_RAIL_HEIGHT_PX}px;margin:-1px -1px 12px -1px;'
+                    f"border-radius:4px 4px 0 0;"
                     f'background:{html.escape(str(ticket["color"]), quote=True)}"></div>',
                     unsafe_allow_html=True,
                 )
