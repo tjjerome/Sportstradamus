@@ -7,7 +7,8 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import skewnorm
+from scipy.stats import gamma as gamma_dist
+from scipy.stats import nbinom, skewnorm
 from sklearn.metrics import brier_score_loss
 
 from sportstradamus.analysis import (
@@ -261,6 +262,33 @@ def test_interval_hits_read_each_family_and_its_zero_gate():
     assert hits.index.tolist() == [0, 1, 2, 3, 4]
     assert hits.all(axis=1).tolist() == [True, False, True, True, False]
     assert not hits.loc[[1, 4]].any(axis=None)
+
+
+def test_interval_hits_read_a_gated_count_or_gamma_row_from_the_mean_before_its_gate():
+    """History keeps the mean after the gate. Read as the mean before it, the gate counted
+    twice: a ZINB row of base mean 10 behind a 0.3 gate topped its 90% interval at 14, not 19."""
+    gate, base_mean = 0.3, 10.0
+    predictions = pd.DataFrame(
+        {
+            "Dist": ["ZINB", "ZINB", "ZAGamma", "ZAGamma"],
+            "CV": np.nan,
+            "Projection": (1 - gate) * base_mean,
+            "Model Param": [5.0, 5.0, 4.0, 4.0],
+            "Served Skew": np.nan,
+            "Gate": gate,
+            "Actual": [17.0, 21.0, 16.0, 21.0],
+        }
+    )
+    levels = (0.5, 0.8, 0.9)
+
+    bases = {"ZINB": nbinom(5.0, 5.0 / (5.0 + base_mean)), "ZAGamma": gamma_dist(4.0, scale=2.5)}
+    expected = []
+    for dist, actual in zip(predictions["Dist"], predictions["Actual"], strict=True):
+        tops = [bases[dist].ppf(((1 + lv) / 2 - gate) / (1 - gate)) for lv in levels]
+        expected.append([actual <= top for top in tops])
+
+    assert interval_hits(predictions, levels).to_numpy().tolist() == expected
+    assert expected == [[False, False, True], [False] * 3, [False, False, True], [False] * 3]
 
 
 def test_interval_hits_draw_a_skewnormal_row_from_its_own_skewnormal():

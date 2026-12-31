@@ -540,10 +540,14 @@ def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
         mu = dp_mu_from_mean(ev[rows], phi[chunk])
         out[:, rows] = [dp_ppf(level, mu, phi[chunk]) for level in qs]
 
+    # ``Projection`` is the mean after the gate; ZINB and ZAGamma draw from the mean before it.
+    gated = np.isin(dist, ("ZINB", "ZAGamma")) & ~np.isnan(gate)
+    base = np.where(gated, ev / (1 - gate), ev)
+
     nb = np.isin(dist, ("NegBin", "ZINB"))
     r = np.where(np.isnan(param), 1 / cv, param)[nb]
     q_nb, zero = _gate_split(q, np.where(dist == "ZINB", gate, np.nan)[nb])
-    out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + ev[nb])))
+    out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + base[nb])))
 
     sn = dist == "SkewNormal"
     skew = valid["Served Skew"].to_numpy(float)
@@ -552,7 +556,7 @@ def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
     gm = ~dp & ~nb & ~sn
     alpha = np.where(np.isnan(param), 1 / cv**2, param)[gm]
     q_gm, zero = _gate_split(q, np.where(dist == "ZAGamma", gate, np.nan)[gm])
-    out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=ev[gm] / alpha))
+    out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=base[gm] / alpha))
     return out
 
 

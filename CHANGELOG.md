@@ -20,6 +20,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The names `sportstradamus.strategies` re-exported (`construct_entries`, `fractional_kelly_stake` and five more); nothing imported them there. Import each from its module.
 
 ### Fixed
+- Lab Diagnostics' interval coverage reads a zero-gated count or gamma row (ZINB, ZAGamma) from the mean before its gate; it took the stored after-gate mean as that base and so counted the gate twice. On the last 90 days' 8,914 gated rows coverage at 50/80/90% reads 86.4/98.1/99.8%, was 79.3/89.7/95.6%; other rows are unchanged.
 - `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
 - `bet ledger-commit` on a board over two hours old answers in one line (run `prophecize`) and exits 1; it ended in a traceback.
 - `report realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
