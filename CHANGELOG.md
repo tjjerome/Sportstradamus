@@ -128,6 +128,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Games hero and forecast panel, the phone slip dock and the Receipts ticket rail keep to the 4/8/12/16/24 spacing steps, and the ticket rail's corners to the 4px radius.
 - A guard test pins why CI's audit may ignore the LightGBM SHAP advisory (GHSA-fhjh-xqqj-cjf5): only `training/shap.py` imports `shap`, and no module asks a booster for contributions.
 
+### Changed
+- Tooling and plain libraries move to their current releases (pytest 9.2, pytest-xdist 3.9, mypy 2.5, playwright 1.66.1, pyyaml 6.0.5, idna 3.22, urllib3 2.8.1, matplotlib 3.11.2, altair 6.4, optuna-dashboard 0.21, nba-api 1.12, click 8.5); playwright's hand tools need `poetry run playwright install chromium` once.
+
 ## [5.0.0] - 2026-12-28
 
 A cleanup release: nine review passes over the whole codebase and new permanent gates. Major

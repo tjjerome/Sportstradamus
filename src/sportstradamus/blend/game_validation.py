@@ -201,5 +201,5 @@ def _largest_edge_returns(rows: pd.DataFrame, columns: list[str]) -> list[Decima
         # A pending pick leaves the slate ungraded for this pillar.
         pending = chosen.loc[chosen["_unit"].isna(), "Date"]
         units = chosen.loc[~chosen["Date"].isin(pending), "_unit"]
-        returns.append(Decimal(0) if units.empty else sum(units) / len(units))
+        returns.append(Decimal(0) if units.empty else sum(units, Decimal(0)) / len(units))
     return returns

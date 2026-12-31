@@ -110,7 +110,7 @@ def _evaluate(df: pd.DataFrame, expr: dict) -> pd.Series | None:
     den_col = expr["den"]
     if den_col not in df.columns or any(c not in df.columns for c in num_cols):
         return None
-    num = sum(_coerce_numeric(df, c) for c in num_cols)
+    num: pd.Series = sum(_coerce_numeric(df, c) for c in num_cols)
     den = _coerce_numeric(df, den_col)
     return num.divide(den).where(den > 0)
 
