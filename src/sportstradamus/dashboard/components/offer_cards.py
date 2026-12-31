@@ -120,8 +120,11 @@ def _render_card(idx, row: pd.Series, shots: dict[str, str], can_add: bool) -> N
     paired = row["Slip Corr"] >= MIN_EDGE_RHO
     key = f"offer_card_corr_{idx}" if paired else f"offer_tile_{idx}"
     # The read on the left, the two actions side by side at the card's right edge: a horizontal
-    # container never stacks on a phone the way st.columns does.
-    with st.container(border=True, key=key, horizontal=True, vertical_alignment="center"):
+    # container never stacks on a phone the way st.columns does. Held to one row, a long strip
+    # wraps inside the read; left to wrap, it pushed the actions onto a row of their own.
+    with st.container(
+        border=True, key=key, horizontal=True, wrap=False, vertical_alignment="center"
+    ):
         st.markdown(
             _head_html(row, shots) + _strip_html(row, paired),
             unsafe_allow_html=True,
