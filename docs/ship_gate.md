@@ -560,7 +560,7 @@ consult.
 
 ### Column groups
 
-One row per cell, ~127 columns.
+One row per cell, about 130 columns.
 
 | Group | Columns | Owner |
 |---|---|---|
