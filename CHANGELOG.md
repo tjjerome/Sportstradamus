@@ -58,6 +58,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A phone Board card's Kelly and projection (app gap on a line) open under its EV ring on a tap or Enter; they sat only in a hover title, which a phone never shows.
 - The shelf's Edit and a game script's Load take a second press over legs not yet locked, as Delete does; each replaced them without a word. A reopened slip says "Editing a locked slip" beside its lock.
 - The Board's sort, search and filters are still set after a look at another page; each reset on the way back. The Win % and EV range sliders still start over.
+- The offer dialog's context strip sets a lean against the bet (team total, opponent defense) in the lighter red that clears 4.5:1 on a panel.
 
 ### Changed
 - Receipts' Edge captured header tip says what the number is, the share of the claimed edge that came true on the legs a sportsbook priced; its formula no longer reproduced from the Hit and Model columns beside it, which count every leg.

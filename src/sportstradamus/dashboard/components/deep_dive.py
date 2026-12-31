@@ -55,7 +55,16 @@ from sportstradamus.dashboard.narrative import (
     context_strip,
     team_mark,
 )
-from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GREEN, RED, TEXT, team_colors
+from sportstradamus.dashboard.theme import (
+    BORDER,
+    GOLD,
+    GRAY,
+    GREEN,
+    RED,
+    RED_TEXT,
+    TEXT,
+    team_colors,
+)
 from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS, SIM_GAME_KEYS, SIM_LEG_KEYS
 from sportstradamus.prediction.team_legs import is_line
 
@@ -242,7 +251,8 @@ def _lean_color(delta: float, bet: str) -> str:
     """Green where ``delta`` leans the bet's way (up for an Over, down for an Under)."""
     if delta == 0:
         return GRAY
-    return GREEN if (delta > 0) == (bet == "Over") else RED
+    # The strip's figures are small text on a panel, where RED falls short of AA.
+    return GREEN if (delta > 0) == (bet == "Over") else RED_TEXT
 
 
 def _total_cell(row: pd.Series, strip: dict | None) -> str:

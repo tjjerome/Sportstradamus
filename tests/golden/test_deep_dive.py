@@ -38,7 +38,7 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
 )
 from sportstradamus.dashboard.legs import find_offer_idx
 from sportstradamus.dashboard.slip_engine import rho_map, score_slip
-from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED, TEXT
+from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED, RED_TEXT, TEXT
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
@@ -211,6 +211,19 @@ def test_the_strips_shape_glyph_has_a_name(monkeypatch):
     """The glyph has no other text, so a screen reader needs the hover title as its name."""
     [blocks] = _player_dialogs(monkeypatch, _offer())
     assert 'role="img" aria-label="Shootout: ' in _one(blocks, 'class="detail-strip"')
+
+
+def test_a_lean_against_the_bet_reads_in_the_red_set_for_small_text(monkeypatch):
+    """Red is 4.31:1 on the dialog's panel, under AA for the strip's small figures: a lean
+    against the bet takes the lighter red, and one toward it stays green."""
+    against, toward = (
+        _one(blocks, 'class="detail-strip"')
+        for blocks in _player_dialogs(
+            monkeypatch, _offer(Bet="Over", DVPOA=-0.05), _offer(Bet="Under", DVPOA=-0.05)
+        )
+    )
+    assert f'<span style="color:{RED_TEXT}">-5.0%</span>' in against
+    assert f'<span style="color:{GREEN}">-5.0%</span>' in toward
 
 
 def test_the_win_cell_reads_the_players_own_team_and_its_moneyline_chance(monkeypatch):
