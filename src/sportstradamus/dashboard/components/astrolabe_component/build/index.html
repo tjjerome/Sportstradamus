@@ -132,6 +132,13 @@
       .rv[data-sign="up"] {
         color: var(--green);
       }
+      /* The Lift and Edge legend dots wear the colour of the arc and the bead they key. */
+      .dot[data-sign="up"] {
+        background: var(--green);
+      }
+      .dot[data-sign="down"] {
+        background: var(--red);
+      }
       .rv[data-sign="down"] {
         color: var(--red);
       }
@@ -346,11 +353,11 @@
           >
         </div>
         <div class="ro">
-          <span class="dot" style="background: var(--gold)"></span><span class="rk">Lift</span
+          <span class="dot" id="dot-lift"></span><span class="rk">Lift</span
           ><span class="rv" id="ro-lift">—</span>
         </div>
         <div class="ro">
-          <span class="dot" style="background: var(--green)"></span><span class="rk">Edge</span
+          <span class="dot" id="dot-ev"></span><span class="rk">Edge</span
           ><span class="rv" id="ro-ev">—</span>
         </div>
         <div class="ro">

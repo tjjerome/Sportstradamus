@@ -52,6 +52,8 @@
     lift: document.getElementById("ro-lift"),
     ev: document.getElementById("ro-ev"),
     kelly: document.getElementById("ro-kelly"),
+    liftDot: document.getElementById("dot-lift"),
+    evDot: document.getElementById("dot-ev"),
     wincorr: astro.querySelector(".wincorr"),
     winindep: astro.querySelector(".winindep"),
     ev_g: astro.querySelector(".ev"),
@@ -191,12 +193,14 @@
       node.style.strokeDasharray = dash;
       node.dataset.sign = sign(lift);
     });
+    el.liftDot.dataset.sign = sign(lift);
 
     const overflow = cur.ev >= crowns.ev || cur.ev <= crowns.ev_min;
     el.ev_g.style.setProperty("--angle", evAngle(cur.ev) + "deg");
     el.evbead.forEach(function (node) {
       node.dataset.sign = sign(cur.ev);
     });
+    el.evDot.dataset.sign = sign(cur.ev);
 
     const kellyT = clamp01(cur.kelly, crowns.kelly);
     const gemScale = GEM_SCALE_MIN + (GEM_SCALE_MAX - GEM_SCALE_MIN) * kellyT;

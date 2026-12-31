@@ -920,6 +920,20 @@ def test_the_astrolabes_dials_are_decoration_to_a_screen_reader():
     assert re.search(r'<svg viewBox="0 0 300 300"[^>]* aria-hidden="true">', page)
 
 
+def test_the_astrolabes_lift_and_edge_dots_take_the_color_of_their_marks():
+    """The legend's Lift dot was always gold and its Edge dot always green, while the arc and
+    the bead they key turn red below zero."""
+    page = (ASTROLABE_JS.parent / "index.html").read_text()
+    for sign, token in (("up", "green"), ("down", "red")):
+        rule = re.search(rf'\.dot\[data-sign="{sign}"\] \{{([^}}]*)\}}', page)
+        assert rule is not None, sign
+        assert f"background: var(--{token});" in rule.group(1)
+    script = ASTROLABE_JS.read_text()
+    for dot, value in (("lift", "lift"), ("ev", "cur.ev")):
+        assert re.search(rf'<span class="dot" id="dot-{dot}"></span>', page), dot
+        assert f"el.{dot}Dot.dataset.sign = sign({value});" in script, dot
+
+
 def test_the_star_map_is_walked_and_worked_from_the_keyboard():
     """The map is the only place the Games page adds a leg, and it answered the pointer alone."""
     page = (CONSTELLATION_JS.parent / "index.html").read_text()
