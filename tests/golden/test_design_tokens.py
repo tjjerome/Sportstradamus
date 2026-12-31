@@ -279,13 +279,14 @@ def test_glyphs_and_component_pages_reach_tokens_by_name() -> None:
 # WCAG 2.2 AA: body text, and a mark or control edge that has to be told from its ground.
 _TEXT_CONTRAST = 4.5
 _MARK_CONTRAST = 3.0
-# Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Three it
-# draws do not, and the tokens are FIXED: red text on the surface, a face disc's gray initials
-# on the border token, and the border token as a control's edge.
+# Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Two it
+# draws do not, and the tokens are FIXED: a face disc's gray initials on the border token, and
+# the border token as a control's edge. Red on the surface clears only the mark floor, so small
+# red text on a panel is set in the lighter "red text" token.
 _CONTRAST_PAIRS = (
     *(
         (ink, ground, _TEXT_CONTRAST)
-        for ink in ("text", "gray", "gold", "green", "orange", "link")
+        for ink in ("text", "gray", "gold", "green", "orange", "link", "red text")
         for ground in ("bg", "surface")
     ),
     ("red", "bg", _TEXT_CONTRAST),
@@ -322,6 +323,7 @@ def test_token_pairs_in_use_clear_wcag_aa() -> None:
     assert f"background:rgba(201,162,39,{_SELECTED_WASH:.2f}".replace("0.", ".") in theme.APP_CSS
     colors = {name: _rgb(value) for name, value in _tokens().items()}
     colors["link"] = _rgb(_theme()["linkColor"])
+    colors["red text"] = _rgb(theme.RED_TEXT)
     colors["button"] = _rgb("#FFFFFF")  # Streamlit's primary-button text, and .cst-btn's
     for ground in ("bg", "surface"):
         colors[f"gold wash on {ground}"] = [
@@ -331,6 +333,15 @@ def test_token_pairs_in_use_clear_wcag_aa() -> None:
     for ink, ground, floor in _CONTRAST_PAIRS:
         ratio = _contrast(colors[ink], colors[ground])
         assert ratio >= floor, f"{ink} on {ground} is {ratio:.2f}:1, under {floor}:1"
+
+
+def test_small_red_text_on_a_panel_is_the_red_text_token() -> None:
+    """Red on the surface is 4.31:1, under AA for text: the Tonight card's ten-pixel "locks
+    soon" kicker sits on the card's panel, so it takes the lighter red."""
+    from sportstradamus.dashboard import theme
+
+    urgent = [body for _, selector, body in _css_rules(theme.APP_CSS) if "tc-urgent" in selector]
+    assert urgent == [f"color:{theme.RED_TEXT}"]
 
 
 def test_sequential_ramp_mirrors_config() -> None:

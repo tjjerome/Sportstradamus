@@ -7,7 +7,7 @@ import streamlit as st
 
 from sportstradamus.dashboard.components.glyphs import ECLIPSE
 from sportstradamus.dashboard.narrative import script_label
-from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import GRAY, GREEN, RED_TEXT
 from sportstradamus.dashboard.viewport import is_mobile
 
 
@@ -102,7 +102,7 @@ def _stat_html(stat: Stat) -> str:
         arrow, tone = "", GRAY
         if stat.good is not None:
             arrow = "▼ " if stat.note.lstrip().startswith(("-", "−")) else "▲ "
-            tone = GREEN if stat.good else RED
+            tone = GREEN if stat.good else RED_TEXT
         note = f'<div class="stat-note" style="color:{tone}">{arrow}{html.escape(stat.note)}</div>'
     return (
         f'<span class="stat"{title}><div class="stat-label">{html.escape(stat.label)}</div>'

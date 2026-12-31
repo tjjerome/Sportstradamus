@@ -61,6 +61,11 @@ GREEN = "#1F9D55"
 RED = "#E5484D"
 ORANGE = "#F5A524"
 
+# Red for small text on a panel, where RED is 4.31:1 and WCAG AA asks 4.5 of text under 24px
+# (18.66px bold): this one is 4.69:1 on SURFACE and 5.26:1 on BACKGROUND. RED stays for marks,
+# fills and large text.
+RED_TEXT = "#E7555A"
+
 # Sequential heatmap ramp — mirrors config.toml chartSequentialColors verbatim.
 SEQUENTIAL_COLORS = [
     "#EAF1FC",
@@ -283,7 +288,7 @@ _APP_CSS_TEMPLATE = """
 .tc-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:10px;letter-spacing:.2em;
   text-transform:uppercase;color:#8A91A0}
 /* A game tipping off soon turns its kicker red as a "time running out" cue. */
-.tc-kicker.tc-urgent{color:#E5484D}
+.tc-kicker.tc-urgent{color:__RED_TEXT__}
 .tc-matchup{font-size:22px;font-weight:700;line-height:1.12;margin:3px 0 1px;color:#E6E9EF}
 .tc-matchup .tc-vs{color:#8A91A0;font-weight:500}
 .tc-prophecy{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:600;
@@ -500,6 +505,7 @@ APP_CSS = (
     .replace("__TONIGHT_CARD_BG__", _TONIGHT_CARD_BG)
     .replace("__TONIGHT_CARD_MUTED_BG__", _TONIGHT_CARD_MUTED_BG)
     .replace("__TEXT__", TEXT)
+    .replace("__RED_TEXT__", RED_TEXT)
 )
 
 # Dust + wash render via .starfield's own CSS background above; these 11 divs are

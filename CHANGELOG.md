@@ -81,6 +81,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Removed
 - `--confirm`'s league activation guard, empty since MLB and NHL went live.
+- Small red text on a panel (Tonight's locks-soon kicker, a stat strip's losing delta) takes a new `theme.RED_TEXT` token, `#E7555A`: 4.69:1 on the surface, where `redColor` is 4.31:1 and AA asks 4.5. `redColor` stays for marks, fills and large text.
 
 ## [5.0.0] - 2026-12-28
 

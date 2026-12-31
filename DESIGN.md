@@ -39,12 +39,16 @@ prophecy-voice naming map (stories→prophecies, etc.) lives in
 | Link | `linkColor` | `#5B8DEF` (no underline) |
 | Good / positive | `greenColor` | `#1F9D55` |
 | Bad / negative | `redColor` | `#E5484D` |
+| Bad / negative, small text on a surface | `theme.RED_TEXT` | `#E7555A` |
 | Warning | `orangeColor` | `#F5A524` |
 | Neutral | `grayColor` | `#8A91A0` |
 | Prophecy / celestial accent | `goldColor` | `#C9A227` |
 
 Semantic colors are used **only by intent** in tables/badges/sparklines. Red is reserved for
-negative/bad values — never a brand accent. Gold is the *oracle's* color and marks
+negative/bad values — never a brand accent. `redColor` is 4.31:1 on the surface, under AA for
+text, so small red text on a surface (under 24px, or 18.66px bold) takes `theme.RED_TEXT`
+(4.69:1 there, 5.26:1 on the background); `redColor` stays for marks, fills and large text.
+Gold is the *oracle's* color and marks
 **active/selected/hovered** states: table row hover, active lens, active filter chip (a
 multiselect's chosen tags), active tab underline, active segmented-control segment, the checked
 radio dot, and a toggle or checkbox that is on. Gold also highlights kickers, prophecy headlines,
@@ -59,8 +63,8 @@ own value — the same role as a legend swatch. Both mark identity/strength, nev
 value on their own axis; don't generalize either into license to use gold on other charts.
 
 Streamlit's `[theme]` block has no free-form keys, so `config.toml` mirrors only the tokens
-Streamlit understands; `goldColor`, the display fonts, and the ambient-image rules are mirrored in
-`sportstradamus/dashboard/theme.py` instead. The two mirrors together are the machine-readable
+Streamlit understands; `goldColor`, `RED_TEXT`, the display fonts, and the ambient-image rules are
+mirrored in `sportstradamus/dashboard/theme.py` instead. The two mirrors together are the machine-readable
 token set — edit DESIGN.md and the relevant mirror in the same commit.
 
 **Type** — the *manuscript* treatment. `Spectral` (a screen-tuned serif) sets body + prose;

@@ -1343,9 +1343,10 @@ def test_summary_table_block_builds_rows_via_summarize_runs() -> None:
 
 def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(monkeypatch):
     """A note with a verdict reads as a delta (arrow from its sign, green or red); a note
-    without one stays gray context. A section heading carries its long wording on hover."""
+    without one stays gray context. The red is the one for small text: the strip is a panel.
+    A section heading carries its long wording on hover."""
     from sportstradamus.dashboard.components import hero
-    from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+    from sportstradamus.dashboard.theme import GRAY, GREEN, RED_TEXT
 
     drawn = []
     monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
@@ -1357,7 +1358,7 @@ def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(mo
         ]
     )
     worse, better, context = drawn.pop().split('<span class="stat"')[1:]
-    assert f'color:{RED}">▼ -0.2% vs book' in worse
+    assert f'color:{RED_TEXT}">▼ -0.2% vs book' in worse
     assert f'color:{GREEN}">▲ +12.0u' in better
     assert f'color:{GRAY}">290,816 legs' in context
 
