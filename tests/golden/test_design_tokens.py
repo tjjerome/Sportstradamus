@@ -344,6 +344,19 @@ def test_small_red_text_on_a_panel_is_the_red_text_token() -> None:
     assert urgent == [f"color:{theme.RED_TEXT}"]
 
 
+def test_card_edges_are_the_border_token() -> None:
+    """Tonight's cards and the phone Board's wore the mockup's purple ``#3a3450``, a colour
+    DESIGN.md §2 does not hold. A bordered container takes ``borderColor`` from config.toml on
+    its own, so the Board's cards need no rule for it."""
+    from sportstradamus.dashboard import theme
+
+    rules = {selector: body for media, selector, body in _css_rules(theme.APP_CSS) if not media}
+    assert f"border:1px solid {theme.BORDER};" in rules[".tonight-card"]
+    tiles = '[class*="st-key-offer_tile_"],[class*="st-key-offer_card_corr_"]'
+    assert "border" not in rules[tiles]
+    assert "#3a3450" not in theme.APP_CSS.lower()
+
+
 def test_sequential_ramp_mirrors_config() -> None:
     """theme.SEQUENTIAL_COLORS is the non-Streamlit mirror of config.toml chartSequentialColors."""
     from sportstradamus.dashboard.theme import SEQUENTIAL_COLORS

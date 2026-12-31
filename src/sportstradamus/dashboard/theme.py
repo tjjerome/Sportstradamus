@@ -265,9 +265,8 @@ _APP_CSS_TEMPLATE = """
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through
    faintly — or, with art in the ambient_tonight slot, the image scaled to the column and
    tiled down it, each card offset to its own slice by tonight.py's script; the game-shape
-   glyph rides the right rail, its name on hover. .muted is the no-edge state. #3a3450 is the
-   mockup's celestial border (solid, not a gradient). */
-.tonight-card{position:relative;overflow:hidden;display:flex;gap:14px;border:1px solid #3a3450;
+   glyph rides the right rail, its name on hover. .muted is the no-edge state. */
+.tonight-card{position:relative;overflow:hidden;display:flex;gap:14px;border:1px solid #2A2E37;
   border-radius:4px;padding:15px 17px;margin:12px 0;background:__TONIGHT_CARD_BG__}
 /* tonight.py puts each card in a keyed container with one real button stretched over it, so a
    click opens Games in the running session (a markup link reloads the page and starts a new
@@ -281,7 +280,7 @@ _APP_CSS_TEMPLATE = """
 [class*="st-key-tonight_card_"]:has(button:hover) .tonight-card:not(.muted){border-color:#C9A227}
 [class*="st-key-tonight_card_"]:has(button:focus-visible) .tonight-card{
   outline:2px solid __TEXT__;outline-offset:2px}
-.tonight-card.muted{border-color:#2A2E37;background:__TONIGHT_CARD_MUTED_BG__}
+.tonight-card.muted{background:__TONIGHT_CARD_MUTED_BG__}
 .tonight-card .tc-main{flex:1;min-width:0}
 .tonight-card .tc-side{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:6px}
@@ -374,9 +373,9 @@ _APP_CSS_TEMPLATE = """
 .detail-readout .lv{font-size:17px;font-weight:600}
 .detail-readout .dim{font-size:12px;color:#8A91A0}
 /* Board phone cards (offer_cards): face, name and the market's side-and-line chip over one
-   symbol strip; the EV ring's numeral bold, its Win % dim beside it. Each card wears the Tonight
-   card's celestial border and a faint top-lit wash. */
-[class*="st-key-offer_tile_"],[class*="st-key-offer_card_corr_"]{border-color:#3a3450!important;
+   symbol strip; the EV ring's numeral bold, its Win % dim beside it. Each card wears a faint
+   top-lit wash inside the border Streamlit draws in the border token. */
+[class*="st-key-offer_tile_"],[class*="st-key-offer_card_corr_"]{
   background:radial-gradient(ellipse at 12% -30%, rgba(46,107,230,.10), transparent 60%)}
 .oc-head{display:flex;align-items:center;gap:10px}
 .oc-head .shot{margin:0}
