@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 
+import numpy as np
 import pandas as pd
+from pandas.api.extensions import ExtensionDtype
 
 # dtype kinds with no missing value: a blank column stacked on one keeps pandas' own upcast.
 _NO_NA_KINDS = "biu"
@@ -23,7 +25,7 @@ def concat_rows(frames: Sequence[pd.DataFrame], *, ignore_index: bool = False) -
     # Only a column typed two ways can move; the rest skip the scan for blanks.
     mixed = dtypes.index[dtypes.nunique(axis=1) > 1]
     blanks = [frame[frame.columns.intersection(mixed)].isna().all() for frame in frames]
-    held: dict[object, object] = {}
+    held: dict[Hashable, np.dtype | ExtensionDtype] = {}
     for frame, blank in zip(frames, blanks, strict=True):
         for column in blank.index[~blank]:
             held.setdefault(column, frame[column].dtype)
