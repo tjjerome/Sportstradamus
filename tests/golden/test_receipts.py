@@ -480,6 +480,8 @@ def test_marker_lands_on_the_worst_months_final_row():
     expected_point = feb_rows.iloc[-1]
     assert marker.x[0] == expected_point["_date"]
     assert marker.y[0] == pytest.approx(expected_point["Cumulative Profit"])
+    # The label is small text, so it takes the red that clears AA; the dot is a mark.
+    assert (marker.textfont.color, marker.marker.color) == (theme.RED_TEXT, theme.RED)
 
 
 def test_the_units_chart_labels_days_on_a_window_under_a_month(subtests):

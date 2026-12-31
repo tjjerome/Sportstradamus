@@ -122,7 +122,7 @@ def cumulative_profit_chart(daily_profit: pd.DataFrame, wm: dict) -> go.Figure:
                 marker={"size": 8, "color": theme.RED},
                 text=[f"{wm['units']:+.0f}u {month_abbrev}"],
                 textposition="bottom center",
-                textfont={"color": theme.RED},
+                textfont={"color": theme.RED_TEXT},
                 showlegend=False,
                 hovertemplate=f"Worst month: {wm['month']}<br>{wm['units']:+.1f}u",
             )
