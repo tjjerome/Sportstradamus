@@ -213,46 +213,51 @@ import numpy as np
 
 # Features (illustrative — real models have 50–200)
 FEATURES = [
-    'qb_pass_attempts_l5_avg',
-    'qb_pass_yds_per_attempt_l5_avg',
-    'qb_dropbacks_per_game_l16_avg',
-    'opp_pass_yds_allowed_per_game',
-    'opp_pressure_rate',
-    'team_implied_total',
-    'spread',
-    'game_total',
-    'is_dome',
-    'wind_mph',
-    'is_primetime',
-    'days_rest',
-    'wr1_routes_run_share',
+    "qb_pass_attempts_l5_avg",
+    "qb_pass_yds_per_attempt_l5_avg",
+    "qb_dropbacks_per_game_l16_avg",
+    "opp_pass_yds_allowed_per_game",
+    "opp_pressure_rate",
+    "team_implied_total",
+    "spread",
+    "game_total",
+    "is_dome",
+    "wind_mph",
+    "is_primetime",
+    "days_rest",
+    "wr1_routes_run_share",
     # ... and dozens more
 ]
 
 # Mean model
 mean_model = lgb.LGBMRegressor(
-    n_estimators=2000, learning_rate=0.02, max_depth=6,
-    objective='tweedie', tweedie_variance_power=1.5,
+    n_estimators=2000,
+    learning_rate=0.02,
+    max_depth=6,
+    objective="tweedie",
+    tweedie_variance_power=1.5,
 )
-mean_model.fit(X_train, y_train, eval_set=[(X_val, y_val)],
-               callbacks=[lgb.early_stopping(100)])
+mean_model.fit(X_train, y_train, eval_set=[(X_val, y_val)], callbacks=[lgb.early_stopping(100)])
 
 # Quantile models — fit independently for each quantile
 quantile_models = {}
 for q in [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95]:
     m = lgb.LGBMRegressor(
-        objective='quantile', alpha=q,
-        n_estimators=1500, learning_rate=0.02, max_depth=6,
+        objective="quantile",
+        alpha=q,
+        n_estimators=1500,
+        learning_rate=0.02,
+        max_depth=6,
     )
     m.fit(X_train, y_train, eval_set=[(X_val, y_val)])
     quantile_models[q] = m
 
+
 def prob_over(features, line):
     """Estimate P(stat > line) from quantile predictions via interpolation."""
-    quantile_values = np.array([
-        quantile_models[q].predict([features])[0]
-        for q in sorted(quantile_models.keys())
-    ])
+    quantile_values = np.array(
+        [quantile_models[q].predict([features])[0] for q in sorted(quantile_models.keys())]
+    )
     quantile_levels = np.array(sorted(quantile_models.keys()))
     cdf_at_line = np.interp(line, quantile_values, quantile_levels)
     return 1.0 - cdf_at_line
@@ -269,28 +274,26 @@ import pymc as pm
 
 with pm.Model() as nba_points_model:
     # Position-level priors
-    pos_mu = pm.Normal('pos_mu', mu=15, sigma=5, shape=n_positions)
-    pos_sigma = pm.HalfNormal('pos_sigma', sigma=5, shape=n_positions)
+    pos_mu = pm.Normal("pos_mu", mu=15, sigma=5, shape=n_positions)
+    pos_sigma = pm.HalfNormal("pos_sigma", sigma=5, shape=n_positions)
 
     # Player-level params, partially pooled toward position
     player_effect = pm.Normal(
-        'player_effect',
+        "player_effect",
         mu=pos_mu[player_to_pos],
         sigma=pos_sigma[player_to_pos],
         shape=n_players,
     )
 
     # Game-level effects
-    opp_effect = pm.Normal('opp_effect', mu=0, sigma=2, shape=n_teams)
-    pace_coef  = pm.Normal('pace_coef',  mu=0, sigma=1)
+    opp_effect = pm.Normal("opp_effect", mu=0, sigma=2, shape=n_teams)
+    pace_coef = pm.Normal("pace_coef", mu=0, sigma=1)
 
-    mu = (player_effect[player_idx]
-          + opp_effect[opp_idx]
-          + pace_coef * pace_z)
+    mu = player_effect[player_idx] + opp_effect[opp_idx] + pace_coef * pace_z
 
     # Negative Binomial likelihood for points
-    alpha = pm.HalfNormal('alpha', sigma=10)
-    pm.NegativeBinomial('y', mu=mu, alpha=alpha, observed=points)
+    alpha = pm.HalfNormal("alpha", sigma=10)
+    pm.NegativeBinomial("y", mu=mu, alpha=alpha, observed=points)
 
     trace = pm.sample(2000, tune=1000, target_accept=0.9)
 ```
@@ -347,14 +350,12 @@ Two approaches:
 ```python
 from scipy.stats import norm, multivariate_normal
 
+
 def sample_joint(marginal_cdfs, corr_matrix, n=10_000):
     """Sample correlated outcomes given marginal CDFs and a correlation matrix."""
-    z = multivariate_normal(mean=np.zeros(len(corr_matrix)),
-                            cov=corr_matrix).rvs(n)
+    z = multivariate_normal(mean=np.zeros(len(corr_matrix)), cov=corr_matrix).rvs(n)
     u = norm.cdf(z)  # to uniform [0,1]
-    samples = np.column_stack([
-        cdf.ppf(u[:, i]) for i, cdf in enumerate(marginal_cdfs)
-    ])
+    samples = np.column_stack([cdf.ppf(u[:, i]) for i, cdf in enumerate(marginal_cdfs)])
     return samples
 ```
 

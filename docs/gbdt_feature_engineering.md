@@ -82,16 +82,19 @@ For a GBDT, most of the gain comes from three things. First, a validation scheme
 import numpy as np, pandas as pd
 from sklearn.model_selection import KFold
 
+
 def oof_target_encode(train, test, col, target, n_splits=5, smooth=20, seed=0):
     prior = train[target].mean()
     oof = np.full(len(train), np.nan)
     for tr_idx, va_idx in KFold(n_splits, shuffle=True, random_state=seed).split(train):
-        stats = train.iloc[tr_idx].groupby(col)[target].agg(['sum', 'count'])
-        enc = (stats['sum'] + smooth * prior) / (stats['count'] + smooth)
+        stats = train.iloc[tr_idx].groupby(col)[target].agg(["sum", "count"])
+        enc = (stats["sum"] + smooth * prior) / (stats["count"] + smooth)
         oof[va_idx] = train.iloc[va_idx][col].map(enc).fillna(prior).values
-    stats = train.groupby(col)[target].agg(['sum', 'count'])  # full-train fit for test
-    enc = (stats['sum'] + smooth * prior) / (stats['count'] + smooth)
+    stats = train.groupby(col)[target].agg(["sum", "count"])  # full-train fit for test
+    enc = (stats["sum"] + smooth * prior) / (stats["count"] + smooth)
     return oof, test[col].map(enc).fillna(prior).values
+
+
 # Must be nested INSIDE your outer CV loop when you evaluate, or use time-ordered folds for temporal data.
 ```
 
@@ -112,15 +115,25 @@ def oof_target_encode(train, test, col, target, n_splits=5, smooth=20, seed=0):
 **Null-importance test (LightGBM):**
 ```python
 import numpy as np, lightgbm as lgb
+
+
 def importances(X, y, shuffle, seed):
     y_ = np.random.default_rng(seed).permutation(y) if shuffle else y
-    m = lgb.LGBMRegressor(n_estimators=300, subsample=0.8, subsample_freq=1,
-                          colsample_bytree=0.8, random_state=seed, verbose=-1)
+    m = lgb.LGBMRegressor(
+        n_estimators=300,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.8,
+        random_state=seed,
+        verbose=-1,
+    )
     m.fit(X, y_)
-    return m.booster_.feature_importance(importance_type='gain')
+    return m.booster_.feature_importance(importance_type="gain")
+
+
 actual = np.mean([importances(X, y, False, s) for s in range(5)], axis=0)
 null = np.array([importances(X, y, True, s) for s in range(50)])
-pval = (null >= actual).mean(axis=0)          # empirical p-value per feature
+pval = (null >= actual).mean(axis=0)  # empirical p-value per feature
 keep = X.columns[pval < 0.05]
 # Then confirm with held-out ablation: drop the candidates and re-run CV.
 ```
@@ -130,12 +143,14 @@ keep = X.columns[pval < 0.05]
 import numpy as np, pandas as pd, lightgbm as lgb
 from sklearn.model_selection import cross_val_predict
 from sklearn.metrics import roc_auc_score
-Xa = pd.concat([X_train, X_test]); ya = np.r_[np.zeros(len(X_train)), np.ones(len(X_test))]
+
+Xa = pd.concat([X_train, X_test])
+ya = np.r_[np.zeros(len(X_train)), np.ones(len(X_test))]
 clf = lgb.LGBMClassifier(n_estimators=300, verbose=-1)
-p = cross_val_predict(clf, Xa, ya, cv=5, method='predict_proba')[:, 1]
-print('adversarial AUC', roc_auc_score(ya, p))   # ~0.5 = similar distributions
+p = cross_val_predict(clf, Xa, ya, cv=5, method="predict_proba")[:, 1]
+print("adversarial AUC", roc_auc_score(ya, p))  # ~0.5 = similar distributions
 clf.fit(Xa, ya)
-drift = pd.Series(clf.booster_.feature_importance('gain'), Xa.columns).sort_values(ascending=False)
+drift = pd.Series(clf.booster_.feature_importance("gain"), Xa.columns).sort_values(ascending=False)
 # Inspect top drifting features: drop, re-define (e.g. use relative instead of absolute), or reweight.
 ```
 
@@ -180,14 +195,19 @@ drift = pd.Series(clf.booster_.feature_importance('gain'), Xa.columns).sort_valu
 ```python
 import numpy as np, lightgbm as lgb
 from sklearn.model_selection import learning_curve, KFold
+
 sizes, tr, va = learning_curve(
     lgb.LGBMRegressor(n_estimators=500, learning_rate=0.05, verbose=-1),
-    X, y, train_sizes=np.geomspace(0.05, 1.0, 8),
-    cv=KFold(5, shuffle=True, random_state=0),   # use TimeSeriesSplit for temporal data
-    scoring='neg_root_mean_squared_error', n_jobs=-1)
+    X,
+    y,
+    train_sizes=np.geomspace(0.05, 1.0, 8),
+    cv=KFold(5, shuffle=True, random_state=0),  # use TimeSeriesSplit for temporal data
+    scoring="neg_root_mean_squared_error",
+    n_jobs=-1,
+)
 tr_err, va_err = -tr.mean(1), -va.mean(1)
 slope = np.polyfit(np.log(sizes[-4:]), np.log(va_err[-4:]), 1)[0]  # local power-law exponent
-print(sizes, va_err, 'local log-log slope:', slope)
+print(sizes, va_err, "local log-log slope:", slope)
 ```
 
 **How to read it:**
@@ -223,12 +243,14 @@ print(sizes, va_err, 'local log-log slope:', slope)
 ```python
 import numpy as np, lightgbm as lgb
 from sklearn.model_selection import cross_val_predict, KFold
-resid = y - oof_pred                                    # from your current CV pipeline
+
+resid = y - oof_pred  # from your current CV pipeline
 cv = KFold(5, shuffle=True, random_state=0)
-r_hat = cross_val_predict(lgb.LGBMRegressor(n_estimators=200, verbose=-1),
-                          Z_candidate, resid, cv=cv)    # Z_candidate: new source on the pilot rows
-gain = 1 - np.mean((resid - r_hat)**2) / np.mean(resid**2)
-print('fraction of residual variance explained by candidate:', gain)
+r_hat = cross_val_predict(
+    lgb.LGBMRegressor(n_estimators=200, verbose=-1), Z_candidate, resid, cv=cv
+)  # Z_candidate: new source on the pilot rows
+gain = 1 - np.mean((resid - r_hat) ** 2) / np.mean(resid**2)
+print("fraction of residual variance explained by candidate:", gain)
 # Confirm with a full ablation: retrain with [X, Z] vs X on the same folds; compare with repeated-CV noise.
 ```
    - If the candidate cannot explain residual variance even nonlinearly, it is unlikely to help much.
@@ -248,7 +270,7 @@ print('fraction of residual variance explained by candidate:', gain)
    - count encodings;
    - cross-fitted target encodings or CatBoost;
    - categorical crosses.
-   
+
    Evaluate in batches, with all target-dependent steps inside the folds.
 6. **Add constraints:** monotone constraints where physics or business logic dictates; interaction constraints where additivity is known.
 7. **Prune:** held-out permutation importance plus null-importance or Boruta, confirmed by drop-column CV. Don't trust gain importance.
@@ -282,7 +304,7 @@ print('fraction of residual variance explained by candidate:', gain)
   - recency weighting;
   - class-weighting advice;
   - residual-correlation pilots.
-  
+
   Kaggle results are real but specific to their competitions.
 - **Vendor claims.** TabPFN-2.5/3 performance claims come from Prior Labs' own technical reports. The 2025 *Nature* paper is peer-reviewed, and the later versions are not.
 - **Power laws.** Power-law scaling with data is well documented for deep learning.\[44\] For GBDTs on tabular data, learning curves are often irregular (LCDB 1.1), so treat extrapolation as a rough estimate.
@@ -290,7 +312,7 @@ print('fraction of residual variance explained by candidate:', gain)
   - correlated features split or mask importance;
   - permutation creates unrealistic rows;
   - outcome-permutation null tests can be low-power.
-  
+
   Final decisions should rest on drop-column CV with repeated seeds.
 - **Documentation drift.** Library behaviour changes between versions (e.g., LightGBM's handling of ordered pandas categoricals; XGBoost's interaction-constraint semantics). Pin versions and verify.\[45\]
 
