@@ -30,6 +30,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The catalog fields `method` and `json_body`, and the method in `fetch <source> list`, `run --dry-run` and the run report: every collector request is a GET.
 
 ### Fixed
+- `fetch fp|ctg|savant run` (and `fetch fp backfill|season`) exits non-zero when every endpoint comes back empty and none holds rows on disk, so a lapsed login no longer passes as a green `fp fetch` stage; empty replies for an NFL week not yet played still pass.
 - A non-200 from Sleeper's lines or games feed fails prophecize's `score Sleeper` stage, as a timeout does; the stage used to pass with an empty Sleeper board.
 - `reflect` says "failed" for a grade or settle stage that failed, in its closing line (once "Parlays: None resolved.") and in a `failed` list in `resolve_meta.json`, which it now writes even when the history grade fails; Lab Diagnostics warns under its timestamp.
 - `fetch fp import-curl` refuses a curl that is not a GET; it used to record a POST and its body, which `run` then sent as a GET.

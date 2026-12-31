@@ -160,14 +160,20 @@ def collect_results(
     command: str,
     extra: dict[str, Any],
     log: logging.Logger,
+    expect_rows: bool,
 ) -> None:
-    """Drain ``walk``, dump the report, and raise if any call failed.
+    """Drain ``walk``, dump the report, and raise if any call failed or all came back empty.
 
     Echoes the ok/skip/empty/failed summary to stderr and raises
     :class:`click.ClickException` on failures so cron surfaces a non-zero
     exit. The same happens early — report written for what completed —
     when the shared credential can't be renewed mid-walk, since every
     remaining call would fail the same way.
+
+    A walk that ends with no rows anywhere, every fetch empty and nothing
+    already on disk, also raises when ``expect_rows``: a lapsed session can
+    answer 200 with a page that parses to no rows. The caller passes False
+    for a period its source cannot hold rows for yet.
     """
     results: list[RunResult] = []
     try:
@@ -186,6 +192,12 @@ def collect_results(
         raise click.ClickException(
             f"{len(failures)} of {len(results)} {unit} failed — see {report_path}"
         )
+    empties = sum(r.status == RESULT_EMPTY for r in results)
+    if expect_rows and empties == len(results) > 0:
+        raise click.ClickException(
+            f"All {empties} {unit} fetched came back empty; the login may have lapsed "
+            f"— see {report_path}"
+        )
 
 
 def run_specs(
@@ -202,12 +214,14 @@ def run_specs(
     season: int,
     week: int,
     refetch: bool,
+    expect_rows: bool,
     after_write: AfterWrite | None = None,
 ) -> None:
     """Walk ``specs`` once, writing each parquet, then dump the report.
 
     ``fetch_one(spec) -> (body, err_dict|None)`` is the source's dispatch,
-    already bound to this run's context.
+    already bound to this run's context. ``expect_rows`` is
+    :func:`collect_results`'s.
     """
     walk = (
         fetch_and_write_one(
@@ -231,6 +245,7 @@ def run_specs(
         command=command,
         extra=extra,
         log=log,
+        expect_rows=expect_rows,
     )
 
 
@@ -248,6 +263,7 @@ def backfill_specs(
     extra: dict[str, Any],
     log: logging.Logger,
     refetch: bool,
+    expect_rows: bool,
     request_range: tuple[float, float],
     week_range: tuple[float, float],
 ) -> None:
@@ -281,6 +297,7 @@ def backfill_specs(
         command="backfill",
         extra=extra,
         log=log,
+        expect_rows=expect_rows,
     )
 
 

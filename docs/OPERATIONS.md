@@ -138,7 +138,8 @@ makes requests.
   (back to 2023-05-03, newest game-date first across leagues) with what the day's
   game-market share and the morning's props share left unspent (couplings, below).
 - `fp fetch`, due Thursdays: Fantasy Points endpoint snapshots; needs a fresh session cookie
-  ([fantasypoints.md](fantasypoints.md)).
+  ([fantasypoints.md](fantasypoints.md)). It fails when every tool comes back empty for a
+  week already played; from July until Week 1 finishes the empty replies pass.
 - `ctg fetch`, due Mondays, November through April: Cleaning the Glass's NBA player tables,
   regular season to date; needs the CTG cookie in prod's `creds/keys.json`
   ([cleaningtheglass.md](cleaningtheglass.md)). The tables stop changing after April;

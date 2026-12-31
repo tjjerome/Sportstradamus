@@ -589,10 +589,12 @@ def test_cli_season_writes_one_parquet_per_week_from_a_single_split_request(monk
 
 def test_cli_season_refetch_keeps_a_stored_week_the_reply_leaves_empty(monkeypatch, tmp_path):
     """Under ``--refetch`` a week the split reply holds no rows for keeps its rows on disk."""
-    replies = iter([2, 0])
+    replies = iter([[], ["7"]])
 
     def respond(method, url, headers=None, params=None, json=None, timeout=None):
-        return FakeResponse(200, body=_split_rows(params, per_week=next(replies)))
+        missing = next(replies)
+        rows = _split_rows(params, per_week=2)
+        return FakeResponse(200, body=[row for row in rows if row["split_week"] not in missing])
 
     spec = _season_spec(
         "player_passing_situation",
@@ -604,7 +606,43 @@ def test_cli_season_refetch_keeps_a_stored_week_the_reply_leaves_empty(monkeypat
     result = _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2024", "--refetch")
     week_07 = tmp_path / "player_data" / "NFL" / "2024" / "week_07" / "passing_situation.parquet"
     assert len(pd.read_parquet(week_07)) == 2
-    assert _read_report(result)["summary"]["empty"] == 22
+    summary = _read_report(result)["summary"]
+    assert (summary["ok"], summary["empty"]) == (21, 1)
+
+
+def test_cli_season_fails_on_a_season_of_empty_replies_but_not_on_its_unplayed_weeks(
+    monkeypatch, tmp_path
+):
+    """Mid-season a rerun asks only for the weeks not yet played, which rightly hold nothing."""
+    _freeze_today(monkeypatch, date(2026, 10, 1))
+    signed_in = [True]
+
+    def respond(method, url, headers=None, params=None, json=None, timeout=None):
+        if not signed_in[0]:
+            return FakeResponse(200, body={"error": "Please sign in"})
+        rows = _split_rows(params, per_week=2)
+        return FakeResponse(200, body=[row for row in rows if row["split_week"] in {"1", "2", "3"}])
+
+    spec = _season_spec(
+        "player_passing_situation",
+        "/api/nfl/passing-situation",
+        {"positions": "QB", "seasons": "{season}", "regWeeks": "{week}"},
+        "player/passing_situation",
+    )
+    for summary in ("3 ok, 0 skip, 19 empty", "0 ok, 3 skip, 19 empty"):
+        result = _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2026")
+        assert f"Summary: {summary}, 0 failed." in result.output
+
+    signed_in[0] = False
+    catalog_path = str(tmp_path / "catalog.json")
+    result = CliRunner().invoke(
+        fp_fetch, ["season", "--season", "2026", "--refetch", "--catalog", catalog_path]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "Error: All 22 season calls fetched came back empty" in result.output
+    week_02 = tmp_path / "player_data" / "NFL" / "2026" / "week_02" / "passing_situation.parquet"
+    assert len(pd.read_parquet(week_02)) == 2
 
 
 def test_cli_season_halves_a_window_the_api_truncated(monkeypatch, tmp_path):
@@ -1104,6 +1142,78 @@ def test_cli_run_zero_row_parquet_does_not_skip(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     df = pd.read_parquet(target)
     assert list(df["teamAbbreviation"]) == ["BAL"]
+
+
+def _run_with_every_reply_empty(monkeypatch, tmp_path, body, *args):
+    """``fp-fetch run`` over two team tools, the API answering each request with ``body``."""
+    from sportstradamus.collectors import transport as client_mod
+
+    _redirect_parquet_dirs(monkeypatch, tmp_path)
+    catalog_path = tmp_path / "catalog.json"
+    save_catalog(
+        [
+            EndpointSpec(
+                name=f"team_{tool}",
+                url=f"https://fantasypointsdata.com/api/nfl/{tool}",
+                output_subdir=f"team/{tool}",
+            )
+            for tool in ("coverage_matrix", "passing_basic")
+        ],
+        catalog_path,
+    )
+    monkeypatch.setenv("FANTASYPOINTS_COOKIE", "ds_session=test")
+    monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
+    monkeypatch.setattr(
+        client_mod.requests, "request", lambda *_args, **_kwargs: FakeResponse(200, body=body)
+    )
+    return CliRunner().invoke(fp_fetch, ["run", "--catalog", str(catalog_path), *args])
+
+
+def test_cli_run_fails_when_every_endpoint_comes_back_empty_for_a_week_already_played(
+    monkeypatch, tmp_path
+):
+    """A lapsed session answers 200 with a page that parses to no rows: once a green run."""
+    _freeze_today(monkeypatch, date(2026, 10, 1))
+    week_dir = tmp_path / "team_data" / "NFL" / "2026" / "week_03"
+    for body in ({"error": "Please sign in"}, []):
+        result = _run_with_every_reply_empty(monkeypatch, tmp_path, body)
+
+        assert result.exit_code == 1, result.output
+        assert "Summary: 0 ok, 0 skip, 2 empty, 0 failed." in result.output
+        assert "Error: All 2 endpoints fetched came back empty" in result.output
+        # The zero-row files stay, so the next run asks again.
+        assert pd.read_parquet(week_dir / "coverage_matrix.parquet").empty
+        assert _read_report(result)["summary"]["empty"] == 2
+
+
+def test_cli_run_passes_on_empty_replies_before_the_week_asked_for_is_played(monkeypatch, tmp_path):
+    """From July the default is week 1 of a season with no game played: nothing to fetch yet."""
+    for today, args in (
+        (date(2026, 8, 13), ()),
+        (date(2026, 9, 10), ()),
+        (date(2026, 10, 1), ("--week", "9")),
+        (date(2027, 1, 20), ("--season", "2026", "--mode", "postseason", "--week", "1")),
+    ):
+        _freeze_today(monkeypatch, today)
+        result = _run_with_every_reply_empty(monkeypatch, tmp_path, [], *args)
+
+        assert result.exit_code == 0, (today, result.output)
+        assert "2 empty" in result.output
+
+
+def test_cli_run_passes_when_an_endpoint_on_disk_holds_rows_and_the_rest_come_back_empty(
+    monkeypatch, tmp_path
+):
+    """A rerun refetches only the tools with no rows; one that never has any is not an outage."""
+    _freeze_today(monkeypatch, date(2026, 10, 1))
+    week_dir = tmp_path / "team_data" / "NFL" / "2026" / "week_03"
+    week_dir.mkdir(parents=True)
+    pd.DataFrame({"teamAbbreviation": ["BLT"]}).to_parquet(week_dir / "passing_basic.parquet")
+
+    result = _run_with_every_reply_empty(monkeypatch, tmp_path, [])
+
+    assert result.exit_code == 0, result.output
+    assert "Summary: 0 ok, 1 skip, 1 empty, 0 failed." in result.output
 
 
 def test_cli_run_auth_error_exits_nonzero(monkeypatch, tmp_path):
@@ -1807,9 +1917,7 @@ def test_cli_run_interactive_refresh_resumes_after_401(monkeypatch, tmp_path):
     monkeypatch.setattr(FP_SOURCE, "renew_auth", None)
 
     call_count = {"n": 0}
-    good_body = {
-        "content": {"table": {"rows": {"count": 1, "values": [{"teamAbbreviation": "CIN"}]}}}
-    }
+    good_body = [{"team": "CIN", "games": 1}]
 
     def fake_request(method, url, headers=None, params=None, json=None, timeout=None):
         call_count["n"] += 1
@@ -1987,7 +2095,7 @@ def test_cli_backfill_uses_week_pause_on_week_transition(monkeypatch, tmp_path):
     monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
 
     def ok(*a, **k):
-        return FakeResponse(200, body={"content": {"table": {"rows": {"values": []}}}})
+        return FakeResponse(200, body=[{"name": "A Player", "team": "BLT", "games": 1}])
 
     monkeypatch.setattr(client_mod.requests, "request", ok)
     runner = CliRunner()
@@ -2041,7 +2149,7 @@ def test_cli_backfill_uses_request_pause_within_a_week(monkeypatch, tmp_path):
     monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
 
     def ok(*a, **k):
-        return FakeResponse(200, body={"content": {"table": {"rows": {"values": []}}}})
+        return FakeResponse(200, body=[{"name": "A Player", "team": "BLT", "games": 1}])
 
     monkeypatch.setattr(client_mod.requests, "request", ok)
     runner = CliRunner()

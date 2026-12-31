@@ -67,6 +67,7 @@ subclass hierarchy**. Its fields:
 | `env_prefix` | env-var prefix for auth overrides (`{PREFIX}_COOKIE`, …) |
 | `period_kind` | `"week"` (FP) or `"date"` (CTG/savant) — selects the command set |
 | `after_write(spec, df, season)` | date sources only: runs once a non-empty table's parquet has landed (never on a skip; an error ends the run). CTG refreshes the NBA roster seed with it |
+| `in_season(season, week, mode)` | whether the source can hold rows yet for the period asked for; unset means always. FP sets it: before a week is played every tool rightly answers empty |
 | `has_backfill`, `backfill_end_week`, `modes`, `default_mode`, `verify_fn`, `renew_auth` | FP-only extras (default off) |
 
 `build_source_cli(source)` returns a real `click.Group` bound at module level
@@ -92,6 +93,12 @@ re-download, and an empty reply under it leaves the stored rows in place (the ru
 report records it as `empty`); zero-row parquets are always retried. `--dry-run` lists what would
 be fetched, touching nothing — the capture-stub-drift guard: dry-run one date
 before any real (paid or rate-limited) run to confirm auth and the catalog.
+
+A run exits non-zero when any endpoint fails, and also when it ends with no rows at
+all: every fetch came back empty and no endpoint already held rows on disk. A lapsed
+session can answer 200 with a page that parses to nothing, and that is how it shows.
+The zero-row parquets stay, so the next run asks again. The second rule is waived for
+a period the source's `in_season` says is not played yet.
 
 **Period kinds.** Week-keyed sources (`fetch fp`) take `--week`/`--season` and a
 `--mode`; each snapshot is one game week. Date-keyed sources (`fetch ctg`,

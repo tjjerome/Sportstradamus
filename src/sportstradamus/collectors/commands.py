@@ -91,6 +91,7 @@ def build_run(source: Source):
             season=season,
             week=week,
             refetch=refetch,
+            expect_rows=source.expects_rows(season=season, week=week, mode=mode),
         )
 
     return run
@@ -212,6 +213,9 @@ def build_backfill(source: Source):
             extra={"seasons": seasons, "weeks": weeks, "mode": mode, "refetch": refetch},
             log=log,
             refetch=refetch,
+            expect_rows=any(
+                source.expects_rows(season=s, week=w, mode=mode) for s in seasons for w in weeks
+            ),
             request_range=(request_pause_min, request_pause_max),
             week_range=(week_pause_min, week_pause_max),
         )

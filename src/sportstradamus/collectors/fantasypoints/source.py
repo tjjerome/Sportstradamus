@@ -58,20 +58,39 @@ def _default_season() -> int:
     return today.year if today.month >= _SEASON_FLIP_MONTH else today.year - 1
 
 
-def _default_week(season: int) -> int:
-    """Return the most recently completed NFL week of ``season``.
+def _weeks_completed(season: int) -> int:
+    """Return how many weeks of ``season`` have finished; zero or less before Week 1 has.
 
     Each week's window opens on the Tuesday two days before its Thursday
-    kickoff, so flooring the elapsed weeks since Week 1's Tuesday names the
-    week whose games have all finished — the one worth snapshotting. Before
-    Week 1 completes (and after Week 18) the result clamps into range; pass
-    ``--week`` to reach a week outside it.
+    kickoff, so flooring the elapsed weeks since Week 1's Tuesday counts the
+    weeks whose games have all finished. The count runs on past Week 18.
     """
     labor_day = date(season, 9, 1)
     while labor_day.weekday() != _MONDAY:
         labor_day += timedelta(days=1)
-    delta_days = (date.today() - (labor_day + timedelta(days=1))).days
-    return max(1, min(NFL_REGULAR_SEASON_WEEKS, delta_days // 7))
+    return (date.today() - (labor_day + timedelta(days=1))).days // 7
+
+
+def _default_week(season: int) -> int:
+    """Return the most recently completed NFL week of ``season``.
+
+    That week is the one worth snapshotting. Before Week 1 completes (and
+    after Week 18) the result clamps into range; pass ``--week`` to reach a
+    week outside it.
+    """
+    return max(1, min(NFL_REGULAR_SEASON_WEEKS, _weeks_completed(season)))
+
+
+def _in_season(*, season: int, week: int, mode: Mode = DEFAULT_MODE) -> bool:
+    """Whether the API can hold rows for this period: a regular-season week already played.
+
+    From July the default period is Week 1 of a season with no game played,
+    and every tool rightly answers with no rows until that week finishes.
+    The calendar here stops at Week 18, so a postseason round is never
+    judged.
+    """
+    played = min(NFL_REGULAR_SEASON_WEEKS, _weeks_completed(season))
+    return mode != "postseason" and week <= played
 
 
 def period_params(*, season: int, week: int, mode: Mode = DEFAULT_MODE) -> dict[str, str]:
@@ -176,4 +195,5 @@ FP_SOURCE = Source(
     default_mode=DEFAULT_MODE,
     has_backfill=True,
     backfill_end_week=NFL_REGULAR_SEASON_WEEKS,
+    in_season=_in_season,
 )

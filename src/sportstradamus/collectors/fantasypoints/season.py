@@ -113,6 +113,7 @@ def fetch_season(season, only, refetch, catalog_path, log_level) -> None:
         command="season",
         extra={"season": season, "refetch": refetch},
         log=log,
+        expect_rows=FP_SOURCE.expects_rows(season=season, week=1),
     )
 
 
