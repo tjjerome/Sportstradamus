@@ -77,7 +77,8 @@
     ctx.fillStyle = token("--text");
     ctx.fillText(tail, WIDTH - PAD, y);
     const sideRight = WIDTH - PAD - ctx.measureText(tail).width;
-    ctx.fillStyle = token(leg.side === "O" ? "--green" : "--red");
+    // The window is a surface panel and its text shrinks with it: the red that clears AA there.
+    ctx.fillStyle = token(leg.side === "O" ? "--green" : "--redtext");
     ctx.fillText(leg.side, sideRight, y);
     const room = sideRight - ctx.measureText(leg.side).width - GAP - PAD;
     let size = ROW_FONT;

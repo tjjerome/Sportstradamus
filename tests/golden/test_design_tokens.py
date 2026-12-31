@@ -291,6 +291,7 @@ def _tokens() -> dict[str, str]:
         "red": t["redColor"],
         "orange": t["orangeColor"],
         "gold": theme.GOLD,
+        "redtext": theme.RED_TEXT,
     }
 
 
@@ -351,11 +352,11 @@ _MARK_CONTRAST = 3.0
 # Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Two it
 # draws do not, and the tokens are FIXED: a face disc's gray initials on the border token, and
 # the border token as a control's edge. Red on the surface clears only the mark floor, so small
-# red text on a panel is set in the lighter "red text" token.
+# red text on a panel is set in the lighter ``RED_TEXT`` token.
 _CONTRAST_PAIRS = (
     *(
         (ink, ground, _TEXT_CONTRAST)
-        for ink in ("text", "gray", "gold", "green", "orange", "link", "red text")
+        for ink in ("text", "gray", "gold", "green", "orange", "link", "redtext")
         for ground in ("bg", "surface")
     ),
     ("red", "bg", _TEXT_CONTRAST),
@@ -392,7 +393,6 @@ def test_token_pairs_in_use_clear_wcag_aa() -> None:
     assert f"background:rgba(201,162,39,{_SELECTED_WASH:.2f}".replace("0.", ".") in theme.APP_CSS
     colors = {name: _rgb(value) for name, value in _tokens().items()}
     colors["link"] = _rgb(_theme()["linkColor"])
-    colors["red text"] = _rgb(theme.RED_TEXT)
     colors["button"] = _rgb("#FFFFFF")  # Streamlit's primary-button text, and .cst-btn's
     for ground in ("bg", "surface"):
         colors[f"gold wash on {ground}"] = [
@@ -411,6 +411,9 @@ def test_small_red_text_on_a_panel_is_the_red_text_token() -> None:
 
     urgent = [body for _, selector, body in _css_rules(theme.APP_CSS) if "tc-urgent" in selector]
     assert urgent == [f"color:{theme.RED_TEXT}"]
+    # The floating slip is a surface panel, and its Under letter shrinks with the window.
+    floated = (_SRC / "dashboard/components/slip_float_component/build/main.js").read_text()
+    assert 'token(leg.side === "O" ? "--green" : "--redtext")' in floated
 
 
 def test_card_edges_are_the_border_token() -> None:

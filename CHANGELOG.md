@@ -87,6 +87,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Removed
 - `--confirm`'s league activation guard, empty since MLB and NHL went live.
 - Small red text on a panel (Tonight's locks-soon kicker, a stat strip's losing delta) takes a new `theme.RED_TEXT` token, `#E7555A`: 4.69:1 on the surface, where `redColor` is 4.31:1 and AA asks 4.5. `redColor` stays for marks, fills and large text.
+- Small red text on a panel (Tonight's locks-soon kicker, a stat strip's losing delta, a floating slip's Under letter) takes a new `theme.RED_TEXT` token, `#E7555A`: 4.69:1 on the surface, where `redColor` is 4.31:1 and AA asks 4.5. `redColor` stays for marks, fills and large text.
 - Tonight cards and the phone Board's offer cards are edged in the border token; they wore `#3a3450`, a purple from the mock-up that DESIGN.md does not hold.
 - The offer dialog's line slider draws the app line, its knob and label, the projection mark and the boost notch in the text token; they were pure white.
 - The star map's four colours of its own are theme tokens: a slip star's caption is the text token (was `#C7CEDA`), a lens star the fit did not price is `GRAY_SECONDARY` (was `#5f6b80`), and the two team tags are the diverging ramp's light warm and cool steps (were `#e2909b` and `#8ea6c9`).
