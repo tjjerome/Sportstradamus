@@ -40,6 +40,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Fixed
 - A blank `Win Prob` scores as missing in the Brier skill scores and the Murphy decomposition; `Model EV` no longer stands in for it.
 - Lab Diagnostics' interval coverage draws a SkewNormal prediction from its own curve (sigma, served skew, gate), where it read a Gamma with sigma as the shape.
+- Adding a leg from the offer dialog's Correlated tab redraws the page, so the slip's count on the phone dock reads the new slip at once.
 
 ## [5.0.0] - 2026-12-28
 

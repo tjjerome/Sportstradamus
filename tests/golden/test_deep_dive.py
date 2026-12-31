@@ -880,15 +880,19 @@ def _correlated():  # an AppTest script body: it runs without this module's impo
     import streamlit as st
 
     from sportstradamus.dashboard.components.deep_dive_tabs import render_corr_tab
-    from sportstradamus.dashboard.components.slip_state import init_slip_state
+    from sportstradamus.dashboard.components.slip_state import init_slip_state, show_notice
 
     init_slip_state()
+    # As app.py draws them: the shelf's notice and the slip's count ahead of the page.
+    show_notice()
+    st.caption(f"{len(st.session_state['slip_legs'])} in the slip")
     render_corr_tab(st.session_state["offer"], st.session_state["offers"])
 
 
 def test_a_partners_add_button_reports_what_it_did(monkeypatch, tmp_path):
-    """The first press adds the partner and says so, a second says it is there already, and
-    the button is off while the slip holds another app's legs, which no press could join."""
+    """The first press adds the partner and says so, and the count drawn ahead of the tab
+    reads the new slip; a second says it is there already; and the button is off while the
+    slip holds another app's legs, which no press could join."""
     for name in ("CURRENT_GAME_CORR_PATH", "CURRENT_PAIR_MODIFIERS_PATH"):
         monkeypatch.setattr(f"sportstradamus.dashboard.data.{name}", tmp_path / "absent")
     offers, focus_leg, _rho = _corr_fixture()
@@ -897,11 +901,13 @@ def test_a_partners_add_button_reports_what_it_did(monkeypatch, tmp_path):
     at = AppTest.from_function(_correlated, default_timeout=15)
     at.session_state["offer"], at.session_state["offers"] = offer, offers
     at.run()
+    assert at.caption[0].value == "0 in the slip"
     for said in ("Added J. Young to slip", "J. Young is already in the slip"):
         at.button(key="corr_same_slip_0").click().run()
         assert not at.exception
         assert [toast.value for toast in at.toast] == [said]
         assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
+        assert at.caption[0].value == "1 in the slip"
 
     at.session_state["slip_legs"] = [focus_leg | {"platform": "Sleeper"}]
     at.session_state["slip_platform"] = "Sleeper"
