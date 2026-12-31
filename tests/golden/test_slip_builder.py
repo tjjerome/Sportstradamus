@@ -971,6 +971,11 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
     assert "</svg><b>—</b>—</span>" in unpriced
     assert 'title="EV 0.950 · Win 52.0% · Kelly 3.0% · Proj —"' in undrawn
     assert "Model EV" not in priced + unpriced
+    # A phone shows no hover title, so the ring is a disclosure: a tap, or Enter on it, opens
+    # the figures the card does not show under it, and a card with none has nothing to open.
+    assert "</span></summary><div>Kelly 3.0% · Proj 22.99</div></details>" in priced
+    assert "<div>Kelly 3.0%</div></details>" in undrawn
+    assert "<details>" in priced and "<details>" not in unpriced
 
 
 def test_a_player_card_wears_the_cached_face_or_the_initials_and_a_line_card_neither(
