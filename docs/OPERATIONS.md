@@ -48,8 +48,9 @@ step joins the job of its cadence as a stage (`helpers/stages.py`), never a new 
 A pull that moves `pyproject.toml` or `poetry.lock` runs `poetry install` before the job
 starts, inside the job's time limit, and logs `PULL_INSTALL job=<job> ok`. If the install
 fails the log line is `PULL_WARN job=<job> reason=poetry_install_failed` and the job runs the
-new code on the old packages. Release 5.1.0 is such a pull: its lock moves 19 packages
-(Streamlit, numba and optuna among them), so the first job after it carries the install.
+new code on the old packages. Release 5.1.0 is such a pull: its lock moves 20 packages
+(Streamlit, numba and optuna among them) and drops cvxpy with its solvers, so the first job
+after it carries the install.
 The import guard (`tests/golden/test_declared_dependencies.py`) keeps every module the
 package imports declared in the main group, so the lock always names what the code needs.
 

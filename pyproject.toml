@@ -99,7 +99,7 @@ ipykernel = "^6.23.1"
 pytest = "^9.0.3"
 pytest-xdist = "^3.6"
 optuna-dashboard = ">=0.20,<0.22"   # 0.10.x predates Optuna 4 but only floors optuna>=2.4.0, so it resolves and then breaks at runtime
-ruff = "0.15.8"         # exact-pin; keep == .pre-commit-config.yaml ruff rev (a caret floats the venv off the hook version → format ping-pong)
+ruff = "0.17.8"         # exact-pin; keep == .pre-commit-config.yaml ruff rev (a caret floats the venv off the hook version → format ping-pong)
 mypy = "^2.3.0"
 pre-commit = "^3.7.0"
 pylint = "^4.0.9"        # duplicate-code detector only; see [tool.pylint.*]
@@ -154,8 +154,9 @@ ignore = [
     "D101", "D102", "D103", "D104", "D107", "D205", "D417",
     # Mathematical names follow the papers: X, N, mu_K.
     "N803", "N806",
-    # Size and branch counts belong to the complexity gate.
-    "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+    # Size and branch counts belong to the complexity gate. PLR0917 (positional parameters)
+    # counts the signatures PLR0913 already excuses: 318 of them, none auto-fixable.
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",
     # What remains after the 5.0.0 review is counts of sides, coin flips and sport rules;
     # policy numbers are named constants (AGENTS.md "No magic numbers").
     "PLR2004",
