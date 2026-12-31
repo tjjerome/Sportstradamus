@@ -46,7 +46,7 @@ lightgbmlss = ">=0.6"
 # here and not left to lightgbmlss's own requirement.
 lightgbm = ">=4.6.0,<4.7.0"
 # meditate's hyperparameter search (training/hyperparams.py, model_strategy/).
-optuna = ">=4.9.0,<5.0.0"
+optuna = ">=4.9.0,<6.0.0"
 # Held at 2.9.1 by lightgbmlss 0.6.1 (its latest release), which declares torch<2.10.
 # That strands four low-severity advisories needing >=2.10; none reach us, as nothing
 # here calls torch.jit.script or torch.lstm_cell. Revisit when lightgbmlss ships again.
