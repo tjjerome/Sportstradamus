@@ -159,7 +159,8 @@ def _add_kelly_columns(exploded):
         if "Game Market" in exploded:
             payout = np.where(exploded["Game Market"].notna(), exploded["Boost"], payout)
         exploded["Model EV"] = exploded["Win Prob"] * payout
-        exploded["Market EV"] = exploded["Market Prob"].fillna(0.5) * payout
+        # Blank where no book priced the leg: it has no consensus edge to compare.
+        exploded["Market EV"] = exploded["Market Prob"] * payout
         exploded["Kelly"] = np.where(
             (payout > 1) & (payout <= MAX_FAVORED_PAYOUT),
             (exploded["Model EV"] - 1) / (payout - 1),
@@ -320,7 +321,7 @@ def filter_bet_universe(exploded, *, min_consensus_edge: float = 0.0):
 
     Model Edge ``= Model EV - 1 > 0`` (the model likes it vs the DFS payout) and
     Consensus Edge ``= Market EV - 1 > min_consensus_edge`` (the book also prices a
-    soft line). Both bounds are strict.
+    soft line). Both bounds are strict, so a leg no book prices is not in it.
     """
     if exploded.empty:
         return exploded

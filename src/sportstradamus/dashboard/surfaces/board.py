@@ -297,7 +297,7 @@ else:
         header_help=columns.HELP,
         percent_cols=["Win %", "Kelly"],
         signed_percent_cols=["Cons Edge", "App gap"],
-        dash_cols=["Proj"],
+        dash_cols=["Proj", "Cons Edge"],
         decimal_cols=["EV"],
         countdown_cols=[columns.STARTS],
         rail_col="Above break-even",

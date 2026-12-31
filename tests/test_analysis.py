@@ -14,6 +14,7 @@ from sportstradamus.analysis import (
     annotate_offer_outcomes,
     compute_book_brier_skill_score,
     compute_brier_skill_score,
+    filter_bet_universe,
     interval_hits,
     murphy_decomposition,
 )
@@ -298,3 +299,26 @@ def test_interval_hits_draw_a_skewnormal_row_from_its_own_skewnormal():
     assert expected[0] == [False, False, False]
     assert expected[1] == [True, True, True]
     assert expected[4] == [False, True, True]
+
+
+def test_a_leg_no_book_prices_has_no_market_ev_and_leaves_the_backtest_pool():
+    offers = pd.DataFrame(
+        {
+            "Platform": "Sleeper",
+            "Boost": 2.5,
+            "Line": 4.5,
+            "Win Prob": 0.6,
+            "Market Prob": [0.45, np.nan],
+            "Fit Prob": 0.55,
+            "EV": 1.375,
+        }
+    )
+    graded = annotate_offer_outcomes(offers)
+    assert graded["Market EV"].iloc[0] == pytest.approx(0.45 * 2.5)
+    # Read as a coin flip it priced at 1.25 and passed for a line the books call soft.
+    assert np.isnan(graded["Market EV"].iloc[1])
+    assert filter_bet_universe(graded).index.tolist() == [0]
+    # The model's and the fit's prices do not read the book's.
+    for column in ("Model EV", "Kelly", "Fit Prob", "EV"):
+        assert graded[column].iloc[1] == graded[column].iloc[0], column
+    pd.testing.assert_series_equal(graded["EV"], offers["EV"])

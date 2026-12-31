@@ -318,6 +318,17 @@ def test_board_projection_is_the_fits_median_between_the_line_and_the_payout(mon
     assert "Model EV" not in [slider.label for slider in at.slider]
 
 
+def test_a_leg_no_book_prices_reads_a_dash_for_its_consensus_edge(monkeypatch, tmp_path):
+    """The books' edge is their own chance at the board's payout; the app's price never stands
+    in for it, and the blank it leaves prints as a dash."""
+    priced = _offer("F. Quoted", 0.5, 0.9, 1.0) | {"Book Prob": 0.56}
+    at = _board(monkeypatch, tmp_path, [*_OFFERS, priced])
+    edge = _grid_rows(at).set_index("Player")["Cons Edge"]
+    assert edge["F. Quoted"] == pytest.approx((0.56 * 6.5 ** (1 / 3) - 1) * 100, abs=0.05)
+    assert edge.drop("F. Quoted").isna().all()
+    assert "'—'" in _grid_defs(at)["Cons Edge"]["valueFormatter"]
+
+
 def _priced(rows: list[dict]) -> pd.DataFrame:
     """The rows priced off their player-market's one curve, as a scoring run stamps them."""
     offers = pd.DataFrame(rows)

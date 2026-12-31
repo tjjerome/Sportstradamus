@@ -28,10 +28,13 @@ _PERCENT_FORMATTER = JsCode(
 )
 # Same as above but a leading "+" on positives — the edge columns read as signed deltas
 # (a +6.0% edge, a -3.5% edge). The plain formatter is for always-positive percents (Win %).
-_SIGNED_PERCENT_FORMATTER = JsCode(
-    "function(params){if(params.value==null||isNaN(params.value))return '';"
-    "return (params.value>0?'+':'')+params.value.toFixed(1)+'%';}"
+# The second prints a blank as a dash, for an edge that has no number rather than none yet.
+_SIGNED_PERCENT_JS = (
+    "function(params){if(params.value==null||isNaN(params.value))return '%s';"
+    "return (params.value>0?'+':'')+params.value.toFixed(1)+'%%';}"
 )
+_SIGNED_PERCENT_FORMATTER = JsCode(_SIGNED_PERCENT_JS % "")
+_SIGNED_PERCENT_DASH_FORMATTER = JsCode(_SIGNED_PERCENT_JS % "—")
 # Fixed 3-decimal display for score columns (e.g. the gate matrix's Brier Skill Score)
 # that otherwise render as long floats. The value stays numeric so the grid still sorts.
 _FIXED3_FORMATTER = JsCode(
@@ -499,7 +502,8 @@ def build_themed_grid_options(
     ``countdown_cols`` holds a start in epoch milliseconds and reads the time left on the
     browser's clock as "2h 05m", "Live" once started. A column in
     several format buckets takes the first of signed percent, percent, decimal, countdown and
-    dash.
+    dash, but a signed percent column that is also a dash column keeps its format and prints
+    its blank as "—".
     Pure — no Streamlit call.
 
     ``arrow_col`` prefixes that column's cells with the row's Over/Under arrow, keyed
@@ -534,6 +538,9 @@ def build_themed_grid_options(
         **dict.fromkeys(decimal_cols, _FIXED3_FORMATTER),
         **dict.fromkeys(percent_cols, _PERCENT_FORMATTER),
         **dict.fromkeys(signed_percent_cols, _SIGNED_PERCENT_FORMATTER),
+        **dict.fromkeys(
+            set(signed_percent_cols).intersection(dash_cols), _SIGNED_PERCENT_DASH_FORMATTER
+        ),
     }
     present = set(df.columns)
     has_bet = "Bet" in present

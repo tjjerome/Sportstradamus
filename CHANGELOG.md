@@ -42,6 +42,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Lab Diagnostics' interval coverage draws a SkewNormal prediction from its own curve (sigma, served skew, gate), where it read a Gamma with sigma as the shape.
 - Adding a leg from the offer dialog's Correlated tab redraws the page, so the slip's count on the phone dock reads the new slip at once.
 - Receipts' Edge captured reads the hit, model and book rates on the same legs, those a sportsbook priced; it set every leg's hit rate against the book rate of the priced ones.
+- A leg no sportsbook prices has no consensus edge: it is out of the strategy backtest's pool, where it passed as a coin flip at any payout over 2, and its Cons Edge cell on the Board reads a dash.
 
 ### Changed
 - The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.
