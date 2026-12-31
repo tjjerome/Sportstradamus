@@ -11,7 +11,6 @@ which archives the offers that are not a player's.
 from __future__ import annotations
 
 import pickle
-import warnings
 from datetime import date, datetime
 from itertools import chain
 
@@ -170,22 +169,20 @@ def match_offers(offers, league, market, platform, stat_data, date):
     if market not in stat_data.gamelog.columns:
         return pd.DataFrame()
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        playerStats = stat_data.get_stats(market, offers, date)
-        if playerStats.empty:
-            return playerStats
+    playerStats = stat_data.get_stats(market, offers, date)
+    if playerStats.empty:
+        return playerStats
 
-        if not filepath.is_file():
-            return pd.DataFrame()
-        with open(filepath, "rb") as infile:
-            expected_cols = pickle.load(infile)["expected_columns"]  # noqa: S301 - a model file this box wrote
-        playerStats = playerStats.reindex(columns=expected_cols)
+    if not filepath.is_file():
+        return pd.DataFrame()
+    with open(filepath, "rb") as infile:
+        expected_cols = pickle.load(infile)["expected_columns"]  # noqa: S301 - a model file this box wrote
+    playerStats = playerStats.reindex(columns=expected_cols)
 
-        # Training's matrix ends the same way: a 0-target game makes yards per target infinite.
-        return (
-            playerStats[~playerStats.index.duplicated(keep="first")]
-            .fillna(0)
-            .infer_objects(copy=False)
-            .replace([np.inf, -np.inf], 0)
-        )
+    # Training's matrix ends the same way: a 0-target game makes yards per target infinite.
+    return (
+        playerStats[~playerStats.index.duplicated(keep="first")]
+        .fillna(0)
+        .infer_objects(copy=False)
+        .replace([np.inf, -np.inf], 0)
+    )

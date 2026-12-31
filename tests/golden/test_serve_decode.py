@@ -26,6 +26,7 @@ import dataclasses
 import importlib
 import logging
 import pickle
+import warnings
 from types import SimpleNamespace
 
 import numpy as np
@@ -404,3 +405,20 @@ def test_a_shipped_cell_with_a_pickle_serves_its_model(monkeypatch, tmp_path, sc
     assert _score("PRA", stats) == [_MODEL_ROW]
     assert scorers == [("model", "PRA")]
     assert stats.built == ["PRA"]
+
+
+def test_a_warning_from_the_feature_build_reaches_the_run(monkeypatch, tmp_path, scorers):
+    """``match_offers`` ignored every warning raised under it, so none ever reached a log."""
+    monkeypatch.setitem(stat_meta["WNBA"]["PRA"], "shipped", "devel")
+    _write_pickle(tmp_path, "PRA")
+    stats = _Stats()
+    build = stats.get_stats
+
+    def get_stats(market, offers, day):
+        warnings.warn("Mean of empty slice", RuntimeWarning, stacklevel=2)
+        return build(market, offers, day)
+
+    stats.get_stats = get_stats
+
+    with pytest.warns(RuntimeWarning, match="Mean of empty slice"):
+        assert _score("PRA", stats) == [_MODEL_ROW]

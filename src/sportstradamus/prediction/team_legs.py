@@ -39,6 +39,10 @@ def main_line(offers: pd.DataFrame, even_pick: float) -> pd.Series:
     # A slate with no lines arrives without the game columns.
     game = offers.reindex(columns=["Game ID", "Game Market", "Game Window", "Game Fair Prob"])
     lines = offers["Market Level"].ne("player")
+    # A side the app does not post carries a payout of 0: its rung is infinitely far from
+    # even money, the last a ladder would call main.
+    with np.errstate(divide="ignore"):
+        payout_distance = np.abs(np.log(offers["Boost"] / even_pick))
     rungs = pd.DataFrame(
         {
             "League": offers["League"],
@@ -52,7 +56,7 @@ def main_line(offers: pd.DataFrame, even_pick: float) -> pd.Series:
             "Distance": np.where(
                 lines,
                 (game["Game Fair Prob"] - 0.5).abs(),
-                np.abs(np.log(offers["Boost"] / even_pick)),
+                payout_distance,
             ),
         }
     )
