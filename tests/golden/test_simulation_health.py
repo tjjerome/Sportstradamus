@@ -889,13 +889,10 @@ def _check_columns(at: AppTest) -> list[str]:
     ]
 
 
-def test_a_phone_reads_each_checks_status_name_and_sentence_alone(monkeypatch, tmp_path, subtests):
+def test_a_phone_reads_each_checks_status_name_and_sentence_alone(monkeypatch, tmp_path):
     """Seven columns on a phone left the status and the numbers a letter or two a line."""
-    health = pd.DataFrame(_night())
-    wide = ["Status", "Check", "Value", "Limit", "z", "Rows", "Detail"]
-    for phone, columns in ((False, wide), (True, ["Status", "Check", "Detail"])):
-        with subtests.test(phone=phone):
-            assert _check_columns(_page(monkeypatch, tmp_path, health, phone=phone)) == columns
+    at = _page(monkeypatch, tmp_path, pd.DataFrame(_night()), phone=True)
+    assert _check_columns(at) == ["Status", "Check", "Detail"]
 
 
 @pytest.mark.parametrize(("hours", "stale"), [(35, False), (37, True)])

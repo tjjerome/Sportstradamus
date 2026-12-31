@@ -280,7 +280,6 @@ _STRATEGIES = {
     "value": "EV focused",
     "strongest": "Strongest available",
 }
-_ENTRY_MIX = {"flex": "Flex", "sleeper": "Sleeper", "estimated": "Estimated payouts"}
 
 
 def render_entry_results(results: pd.DataFrame) -> None:
@@ -333,9 +332,10 @@ def render_entry_results(results: pd.DataFrame) -> None:
         width="stretch",
     )
     # The entry mix is the table's least-read part; beside the rest it ran off the right edge.
+    mix = {"flex": "Flex", "sleeper": "Sleeper", "estimated": "Estimated payouts"}
     with st.expander("Flex, Sleeper and estimated payouts"):
         st.dataframe(
-            table[list(_ENTRY_MIX)].rename(columns=_ENTRY_MIX).style.format("{:.1f}", na_rep="—"),
+            table[list(mix)].rename(columns=mix).style.format("{:.1f}", na_rep="—"),
             width="stretch",
         )
     with st.expander("Cumulative"):
