@@ -61,7 +61,7 @@ duckdb = "^1.1.0"
 nflreadpy = "^0.1.2"
 # nflreadpy hands back polars frames; the loaders convert them at the call site.
 polars = "^1.33.1"
-pyarrow = "^23.0.1"
+pyarrow = ">=23.0.1,<27.0.0"
 # 1.66.1 is the first release that allows Pillow 13 and its security fixes.
 streamlit = ">=1.66.1"
 plotly = ">=5.18"
