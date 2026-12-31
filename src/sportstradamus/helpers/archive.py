@@ -182,6 +182,11 @@ CREATE TABLE IF NOT EXISTS ladder (
 """
 
 
+def _utc_now() -> datetime.datetime:
+    """The current UTC time without a zone, the form every archive timestamp column holds."""
+    return datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+
+
 def _safe_date(d: str | datetime.date | None) -> datetime.date | None:
     """Return a :class:`date` for ISO-format strings, ``None`` for junk input."""
     if d is None or d == "":
@@ -326,7 +331,7 @@ class Archive:
             wal = Path(str(db_path) + ".wal")
             if not wal.exists():
                 raise
-            ts = datetime.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+            ts = _utc_now().strftime("%Y%m%dT%H%M%SZ")
             quarantined = wal.with_name(wal.name + f".corrupt-{ts}")
             wal.rename(quarantined)
             warnings.warn(
@@ -1196,7 +1201,7 @@ class Archive:
                 entity,
                 book,
                 None if ev is None else float(ev),
-                observed_at or datetime.datetime.utcnow(),
+                observed_at or _utc_now(),
                 None if under_prob is None else float(under_prob),
                 None if line is None else float(line),
             )
@@ -1213,7 +1218,7 @@ class Archive:
     ) -> None:
         """Buffer a line observation; flushed by :meth:`write`."""
         self._pending_lines.append(
-            (league, market, date, entity, float(line), observed_at or datetime.datetime.utcnow())
+            (league, market, date, entity, float(line), observed_at or _utc_now())
         )
 
     def _stage_ladder(
@@ -1237,7 +1242,7 @@ class Archive:
                 book,
                 float(line),
                 float(p_over),
-                observed_at or datetime.datetime.utcnow(),
+                observed_at or _utc_now(),
             )
         )
 
@@ -1283,7 +1288,7 @@ class Archive:
     ) -> None:
         """Archive sportsbook rungs under their own fixture and settlement, apart from props."""
         start = pd.to_datetime(commence, utc=True).tz_convert(None)
-        stamp = observed_at or datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+        stamp = observed_at or _utc_now()
         if stamp >= start:
             return
         key = f"@game/{window}/{market}/{outcome}/{tie}"
