@@ -196,9 +196,9 @@ def _empty_live_metrics_frame() -> pd.DataFrame:
 def _not_models_side(group: pd.DataFrame) -> pd.Series:
     """Which player rows name a side the model read under a half.
 
-    A row names a side its app sold: the one side for sale, or the side the fit valued
-    higher than the model's. A game line's row names one outcome of several, and its chance
-    under a half is an ordinary priced side.
+    History keeps the model's side wherever the app sold it, so such a row names the one
+    side for sale. A game line's row names one outcome of several, and its chance under a
+    half is an ordinary priced side.
     """
     return group["Market Level"].eq("player") & group["Win Prob"].lt(0.5)
 
@@ -206,13 +206,12 @@ def _not_models_side(group: pd.DataFrame) -> pd.Series:
 def _bettable(group: pd.DataFrame) -> pd.DataFrame:
     """The model's own bets: each row at the side it favoured, where the platform sold it.
 
-    A row naming another side is turned to the model's where that side was for sale too
-    (``realized.on_model_sides``). Where it was not, the row is no bet the model made and
-    belongs in neither precision nor the profit sims. Nor does a row a board wrote before rows
-    named the sold side, its ``Boost`` 0 for a side never offered. A legacy NaN ``Boost``
-    reads as the flat 1.0.
+    A row naming the one side for sale, which the model read under a half, is no bet the
+    model made and belongs in neither precision nor the profit sims. Nor does a row a board
+    wrote before rows named the sold side, its ``Boost`` 0 for a side never offered. A legacy
+    NaN ``Boost`` reads as the flat 1.0.
     """
-    bets = realized.on_model_sides(group.assign(Boost=group["Boost"].fillna(1.0)))
+    bets = group.assign(Boost=group["Boost"].fillna(1.0))
     return bets[(bets["Boost"] > 0) & ~_not_models_side(bets)]
 
 

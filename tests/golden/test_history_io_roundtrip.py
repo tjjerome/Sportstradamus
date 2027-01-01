@@ -37,6 +37,7 @@ _FILLED = [
     "Sim Share",
     "Fit Mean",
     "Fit Median",
+    "Board Bet",
 ]
 
 

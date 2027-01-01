@@ -527,10 +527,11 @@ negative Gate-1 BSS leaves the cell `not-shipped`.
 | **Incumbent in main** | No separate rule: nothing compares a challenger with the incumbent on live data, and live ROI is never a threshold | — |
 
 Live precision and both profit sims count the model's own bets: each player row at the
-side the model read at a half or more, where the platform sold it (`nightly._bettable`). A
-row the fit valued higher on its other side, and named there, is counted at the model's
-(`realized.on_model_sides`); a lone side the model reads under a half is on the row because
-it is the one sold, and is no bet of the model's. A game line's row names one outcome of
+side the model read at a half or more, where the platform sold it (`nightly._bettable`).
+Where the board named an offer at its other side, which the fit valued higher, history still
+holds the model's (`realized.on_model_sides` at the write; the board's is in `Board Bet`); a
+lone side the model reads under a half is on the row because it is the one sold, and is no
+bet of the model's. A game line's row names one outcome of
 several and counts as posted. `predicted_over_rate` counts a row naming another side as the
 model's call for its own. Also, `Market Prob` is the bet side's
 book probability on either side, so no Under inversion is applied.

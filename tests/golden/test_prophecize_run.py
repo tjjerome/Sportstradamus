@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from click.testing import CliRunner
+from scipy.special import logit
 
 from sportstradamus.blend import ev_stamp
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves
@@ -608,6 +609,37 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
 
     (row,) = writers.write_history.call_args.args[0][EV_STAMP_COLS].to_dict("records")
     assert row == stamp
+
+
+def test_history_keeps_the_models_side_of_a_row_the_board_named_at_the_other(monkeypatch, tmp_path):
+    """The board names the Under, which the fit values higher at its payout; the model read the
+    Over at .55. History keeps the model's own bet, priced at that side, and the side the board
+    named."""
+    named = {
+        "Bet": "Under",
+        "Boost": 1.2,
+        "Boost_Over": 1.5006,
+        "Boost_Under": 2.196,
+        "Win Prob": 0.45,
+        "Market Prob": 0.4,
+        "Offer Fit Prob": 0.47,
+        "Fit Prob": 0.46,
+        "Fit Prob Low": 0.43,
+        "EV": 0.46 * 2.196,
+        "Pick": True,
+    }
+    slate = _nhl_assists_slate().assign(**named)
+
+    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
+
+    (row,) = writers.write_history.call_args.args[0].to_dict("records")
+    assert (row["Bet"], row["Board Bet"], row["Pick"]) == ("Over", "Under", True)
+    assert row["Boost"] == pytest.approx(0.82)
+    kept = ["Win Prob", "Market Prob", "Offer Fit Prob", "Fit Prob", "EV", "Model EV"]
+    assert [row[column] for column in kept] == pytest.approx(
+        [0.55, 0.6, 0.53, 0.54, 0.54 * 1.5006, 0.55 * 1.5006]
+    )
+    assert logit(row["Fit Prob Low"]) - logit(0.54) == pytest.approx(logit(0.43) - logit(0.46))
 
 
 def test_the_boards_entries_go_out_highest_ev_first(monkeypatch, tmp_path):

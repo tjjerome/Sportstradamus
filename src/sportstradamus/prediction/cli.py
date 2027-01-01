@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import clv, data, simulation
+from sportstradamus import clv, data, realized, simulation
 from sportstradamus.blend.ev_stamp import price_curves
 from sportstradamus.blend.game_app_replay import captured_slate_starts
 from sportstradamus.blend.game_lines import forecasts
@@ -634,6 +634,10 @@ def record_history(
                 all_df["Game Market"].notna()
             )
         new_df = all_df.reindex(columns=HISTORY_COLS)
+        new_df["Board Bet"] = new_df["Bet"]
+        # History is the model's record: a row the board named at the side the fit valued
+        # higher is stored at the side the model took, as every reader of it scores.
+        new_df = realized.on_model_sides(new_df)
     else:
         new_df = pd.DataFrame()
 

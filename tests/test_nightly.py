@@ -282,6 +282,10 @@ def test_grading_turns_stored_unsold_rows_to_the_side_the_app_sold(tmp_path, mon
             "Sim Prob": 0.7,
             "Model EV": 0.0,
             "Kelly": 0.0,
+            # The fit prices no side the app does not sell.
+            "Fit Prob": np.nan,
+            "Fit Prob Low": np.nan,
+            "EV": np.nan,
             "Payout Over": 2.0,
             "Payout Under": 0.0,
             "Actual": np.nan,
@@ -428,20 +432,6 @@ def test_a_sold_side_the_model_read_under_a_half_is_no_bet_of_its_own():
         assert with_long_shots[measure] == pytest.approx(cell[measure], nan_ok=True)
     # Each long shot is a game the model called Under.
     assert with_long_shots["predicted_over_rate"] == pytest.approx(0.5)
-
-
-def test_a_row_the_fit_turned_counts_as_the_models_bet_on_the_side_it_favoured():
-    picks = [_settled_bet("Under", "Under")] * 20 + [_settled_bet("Under", "Over")] * 20
-    # The model read these Unders at 0.6 too; the fit valued the Over higher, and the Under
-    # came in.
-    against = {"Win Prob": 0.4, "Market Prob": 0.55, "Boost": 0.9, "Payout Over": 1.647}
-    turned = [_settled_bet("Over", "Under", **against)] * 40
-
-    cell = _cell_metrics(picks + turned)
-
-    assert math.isnan(cell["precision_over_live"])
-    assert cell["precision_under_live"] == pytest.approx(60 / 80)
-    assert cell["predicted_over_rate"] == 0.0
 
 
 def test_compute_live_metrics_populates_precision_columns():

@@ -28,6 +28,11 @@ def _offer(**fields) -> dict:
         "Payout Under": 1.83,
         "Win Prob": 0.6,
         "Recommended": True,
+        "Board Bet": np.nan,
+        "Pick": np.nan,
+        "Fit Prob": np.nan,
+        "Fit Prob Low": np.nan,
+        "EV": np.nan,
     } | fields
 
 
@@ -79,6 +84,28 @@ def test_play_rules_pick_their_sides():
     assert sorted(picked["under"]["Player"]) == ["A", "B"]
     assert picked["under"]["Side"].eq("Under").all()
     assert len(picked["all"]) == len(sides) == 6
+
+
+def test_a_side_the_board_named_against_the_model_carries_its_pick_and_the_fits_price():
+    # History keeps the model's Over, which the fit priced at .45; the board named the Under
+    # for its payout.
+    payouts = {"Payout Over": 1.5006, "Payout Under": 2.196}
+    fit = {"Fit Prob": 0.45, "Fit Prob Low": 0.42, "EV": 0.45 * 1.5006}
+    offers = pd.DataFrame(
+        [_offer(Boost=0.82, Pick=True, **{"Board Bet": "Under"}, **payouts, **fit)]
+    )
+
+    models, boards = plays.posted_sides(offers).to_dict("records")
+
+    assert (models["Side"], models["Recommended"], models["Pick"]) == ("Over", True, False)
+    assert np.isnan([models[column] for column in fit]).all()
+    assert (boards["Side"], boards["Recommended"], boards["Pick"]) == ("Under", False, True)
+    assert boards["Fit Prob"] == pytest.approx(0.55)
+    assert boards["EV"] == pytest.approx(0.55 * 2.196)
+    # The bound sits as far under the Under's price, in log odds, as it sat under the Over's.
+    gap = math.log(0.42 / 0.58) - math.log(0.45 / 0.55)
+    low = boards["Fit Prob Low"]
+    assert math.log(low / (1 - low)) - math.log(0.55 / 0.45) == pytest.approx(gap)
 
 
 def test_ev_pick_takes_the_sides_the_board_stamped_as_picks():

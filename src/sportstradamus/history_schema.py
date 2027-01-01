@@ -159,6 +159,11 @@ DECISION_COLS = [
     # True on the rows the board called picks: per platform, league, game date and pick kind,
     # the players with the highest EV, each at their highest-EV offer (live_fit.picks).
     "Pick",
+    # The side the board named the row at, which Pick and the board's EV were for: Bet, or the
+    # other side of an offer sold both ways where the fit valued that one higher (ev_stamp).
+    # Bet stays the model's side there. NaN on a row stored before the column: the board
+    # named Bet.
+    "Board Bet",
 ]
 
 HISTORY_COLS = (

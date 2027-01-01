@@ -18,6 +18,7 @@ from itertools import pairwise
 
 import numpy as np
 import pandas as pd
+from scipy.special import expit, logit
 
 from sportstradamus.analysis import annotate_offer_outcomes
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, UNDERDOG_BOOST_BASELINE, platform_payout
@@ -117,8 +118,11 @@ _BET_SIDE_VALUES = [
     "Book Mean",
     "Sim Prob",
     "Standalone Prob",
+    "Offer Fit Prob",
     "Hit",
 ]
+# The EV fit's price of the side a row names (``live_fit.SCORE_COLS``).
+_FIT_PRICE = ["Fit Prob", "Fit Prob Low", "EV"]
 
 
 def _other_payout(history: pd.DataFrame) -> pd.Series:
@@ -126,11 +130,26 @@ def _other_payout(history: pd.DataFrame) -> pd.Series:
     return history["Payout Under"].where(history["Bet"].eq("Over"), history["Payout Over"])
 
 
+def fit_price_of_other_side(offers: pd.DataFrame, payout: pd.Series) -> pd.DataFrame:
+    """The EV fit's price of each offer's other side, at that side's full decimal ``payout``.
+
+    The fit prices an offer in Over space, so the other side's chance is the complement. Its
+    lower bound sits as far under it in log odds: the fit's error is the offer's, whichever
+    side is named.
+
+    Returns:
+        ``Fit Prob``, ``Fit Prob Low`` and ``EV`` on ``offers``' index.
+    """
+    prob = offers["Fit Prob"].astype(float)
+    low = expit(logit(offers["Fit Prob Low"].astype(float)) - 2 * logit(prob))
+    return pd.DataFrame({"Fit Prob": 1 - prob, "Fit Prob Low": low, "EV": (1 - prob) * payout})
+
+
 def _at_other_side(history: pd.DataFrame, turn: pd.Series) -> pd.DataFrame:
     """``history`` with the rows in ``turn`` named at their other side, which the app sold.
 
     ``Bet`` and ``Boost`` become that side's, each chance its complement, each closing-line
-    move its negative, and the model's EV and Kelly are priced again.
+    move its negative, and the fit's price, the model's EV and Kelly are priced again.
     """
     history = history.copy()
     rows, payout = history.loc[turn], _other_payout(history).where(turn)
@@ -142,6 +161,7 @@ def _at_other_side(history: pd.DataFrame, turn: pd.Series) -> pd.DataFrame:
     history.loc[turn, values] = 1 - rows[values]
     moves = history.columns.intersection(["Market CLV", "Model CLV"])
     history.loc[turn, moves] = -rows[moves]
+    history.loc[turn, _FIT_PRICE] = fit_price_of_other_side(rows, payout[turn])
     model_ev = history["Win Prob"] * payout
     history.loc[turn, "Model EV"] = model_ev[turn]
     history.loc[turn, "Kelly"] = leg_kelly(model_ev, payout)[turn.to_numpy()]
@@ -167,9 +187,10 @@ def on_sold_sides(history: pd.DataFrame) -> pd.DataFrame:
 def on_model_sides(offers: pd.DataFrame) -> pd.DataFrame:
     """Player rows at the side the model favoured, wherever the app sold that side too.
 
-    A two-sided row names the other side where the fit valued it higher (``ev_stamp``); the
-    model's own bet there is the side it read over a half, at that side's payout. A row whose
-    app sold no other side is left as it is.
+    The board names a two-sided row at the other side where the fit valued it higher
+    (``ev_stamp``); the model's own bet there is the side it read over a half, at that side's
+    payout, and history keeps that one (``prediction.cli.record_history``), so every reader
+    of it scores the model's bets. A row whose app sold no other side is left as it is.
     """
     against = (
         offers["Market Level"].eq("player")

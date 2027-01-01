@@ -26,6 +26,7 @@ from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers.distributions import leg_kelly
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.model.model_prob import normalize_market
+from sportstradamus.realized import fit_price_of_other_side
 from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each record: ``book_stamp.stamp``'s columns,
@@ -76,25 +77,21 @@ def _name_higher_ev(offers: pd.DataFrame) -> pd.DataFrame:
         The turned rows' new values of those columns, on their index.
     """
     other_payout = offers["Payout Under"].where(offers["Bet"].eq("Over"), offers["Payout Over"])
-    prob, ev = offers["Fit Prob"].astype(float), offers["EV"].astype(float)
-    other_ev = (1 - prob) * other_payout
+    other, ev = fit_price_of_other_side(offers, other_payout), offers["EV"].astype(float)
     # Where nothing moves the price off the app's the two sides are worth the same, one over
     # the offer's overround: rounding alone turns no row.
-    turn = offers["Market Level"].eq("player") & other_ev.gt(ev) & ~np.isclose(other_ev, ev)
+    higher = other["EV"].gt(ev) & ~np.isclose(other["EV"], ev)
+    turn = offers["Market Level"].eq("player") & higher
     if not turn.any():
         return pd.DataFrame()
     rows, payout = offers.loc[turn], other_payout[turn]
     # A record built without a value holds None, which a frame of records types as object.
-    chances = 1 - rows[[*_SIDE_CHANCES, "Offer Fit Prob", "Fit Prob"]].astype(float)
+    chances = 1 - rows[[*_SIDE_CHANCES, "Offer Fit Prob"]].astype(float)
     model_ev = chances["Win Prob"] * payout
-    # The bound stays as far under the price in log odds: the fit's error is the offer's.
-    low = expit(logit(rows["Fit Prob Low"].astype(float)) - 2 * logit(prob[turn]))
-    sides = chances.assign(
+    sides = chances.join(other[turn]).assign(
         Bet=np.where(rows["Bet"].eq("Over"), "Under", "Over"),
         Boost=payout,
-        EV=chances["Fit Prob"] * payout,
         **{
-            "Fit Prob Low": low,
             "Model EV": model_ev,
             "Market EV": chances["Market Prob"] * payout,
             "Kelly": leg_kelly(model_ev, payout),

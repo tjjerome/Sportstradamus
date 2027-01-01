@@ -201,8 +201,14 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   or the other where its chance times its payout is the greater, on the price the board
   serves (`ev_stamp._name_higher_ev`, in `price_curves` once the curve has priced the offer;
   the numbers are two bullets down). An offer nothing moved off the app's price is worth the
-  same on both sides and stays on the model's. Gate 2 still scores the model on the side it
-  favoured (`realized.on_model_sides`). Before the fit was corrected the rule was a count of
+  same on both sides and stays on the model's. History keeps the model's side of the offer
+  (`realized.on_model_sides`, at `record_history`), priced at that side, with the side the
+  board named in `Board Bet`: Gate 2, Receipts, the live gap, the realized replay and the
+  `model_edge` play read the model's own bets as they did, and `plays.posted_sides` puts the
+  pick and the fit's price on the board's side for `ev_pick`, `ev_rank` and `ev_edge`.
+  Stored at the board's side instead, 31 % of the two-sided legs the 5 %-edge rule takes
+  (3,955 of 12,722 held-out) would have left every recommended cohort. Before the fit was
+  corrected the rule was a count of
   three, the model's side unless the books and the simulation both priced the offer and both
   read that side under a half (owner, 2027-01-01: "One pillar shouldn't set the side
   indiscriminately"), and these are the rules read on that earlier fit. On 258,398 held-out
@@ -297,8 +303,8 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   model is against on 656 of Underdog's 4,243 two-sided rows and 552 of Sleeper's 2,258;
   legs valued at 1 or more go from 17 to 20 on Underdog and stay at 1 on Sleeper, and 10 of
   the 114 picks are such sides. No row's price moves, the entry search builds 1,479 entries
-  where it built 1,477 (706 valued at 1 or more against 679), and turned back to the model's
-  side the run's rows are the ones the count of three gave Gate 2.
+  where it built 1,477 (706 valued at 1 or more against 679), and history stores the same
+  rows under either rule, the board's side read back from them exactly.
 - One model weight per league, app and class, not one a market. Read on the same held-out
   offers (owner, 2027-01-01: each market's weight "should be fit for the model's
   performance"), 19 ways of letting a market or a player or line property move the weight
