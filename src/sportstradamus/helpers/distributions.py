@@ -597,9 +597,10 @@ def _negbin_odds(line, ev, cv, r, gate, dist):
     base_cdf = nbinom.cdf(line, r, p)
     base_pmf = nbinom.pmf(line, r, p)
     if gate is not None and dist == "ZINB":
-        # ZI-CDF: gate + (1 - gate) * base_CDF
+        # The gate is an atom at 0: below every line above 0, and at a line of 0 the whole of
+        # it pushes, as get_push_prob counts it.
         base_cdf = gate + (1 - gate) * base_cdf
-        base_pmf = (1 - gate) * base_pmf
+        base_pmf = (1 - gate) * base_pmf + np.where(np.isclose(line, 0.0), gate, 0.0)
     return base_cdf - base_pmf / 2
 
 
