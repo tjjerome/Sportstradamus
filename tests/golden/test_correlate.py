@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 import importlib.resources as pkg_resources
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +23,7 @@ from sportstradamus import data
 from sportstradamus.dashboard.data import load_corr_market_summary
 from sportstradamus.training.cli import meditate
 from sportstradamus.training.correlate import (
+    _TRACKED_STATS,
     ROLLING_WINDOW_GAMES,
     correlate,
     residualize_gamelog,
@@ -174,6 +175,52 @@ def test_correlate_skips_when_cache_valid(_preserve_nba_correlate_outputs) -> No
     assert first_summary_mtime == second_summary_mtime, "skip path must not rewrite the parquet"
 
 
+class _GameStats(_StubStats):
+    """One NHL game a day between two teams of a goalie and a centre each."""
+
+    def __init__(self, days: list[str]) -> None:
+        super().__init__()
+        stats = sorted({stat for cols in _TRACKED_STATS["NHL"].values() for stat in cols})
+        players = [("BOS", "G"), ("BOS", "C"), ("NYR", "G"), ("NYR", "C")]
+        rows = [
+            {
+                "GAME_ID": f"game-{day}",
+                "GAME_DATE": day,
+                "PLAYER_NAME": f"{team} {position}",
+                "TEAM_ABBREVIATION": team,
+                "HOME": team == "BOS",
+                "POS": position,
+            }
+            | dict.fromkeys(stats, 1.0)
+            for day in days
+            for team, position in players
+        ]
+        self.gamelog = pd.DataFrame(rows)
+        names = pd.Index([f"{team} {position}" for team, position in players], name="PLAYER_NAME")
+        self.playerProfile = pd.DataFrame({"MIN short": 1.0, "USG_PCT short": 1.0}, index=names)
+
+
+def test_a_warm_start_counts_each_game_once(_preserve_nba_correlate_outputs) -> None:
+    """A warm start rebuilt the latest cached date's games on top of the cached copies, and
+    every later run kept both: the NFL's table counted one week in ten twice."""
+    today = date.today()
+    days = [(today - timedelta(days=back)).isoformat() for back in (3, 2, 1)]
+    cache = Path(str(pkg_resources.files(data) / "training_data" / "NHL_corr.parquet"))
+
+    correlate("NHL", _GameStats(days[:2]), force=True)
+    assert len(pd.read_parquet(cache)) == 4
+
+    correlate("NHL", _GameStats(days))
+    warm = pd.read_parquet(cache)
+    assert len(warm) == 6
+    assert not warm.duplicated(["TEAM", "GAME"]).any()
+
+    # A cache written before the fix names no game and may hold repeats: it is built again.
+    pd.concat([warm, warm]).drop(columns="GAME").to_parquet(cache)
+    correlate("NHL", _GameStats([*days, today.isoformat()]))
+    assert len(pd.read_parquet(cache)) == 8
+
+
 def test_rebuild_correlations_does_not_touch_models(monkeypatch) -> None:
     """``--rebuild-correlations`` runs the correlation step only — no model files written."""
     before = _models_snapshot()
@@ -274,7 +321,8 @@ def _summary_from_cached_games(data_dir: Path, matrix: pd.DataFrame) -> pd.DataF
     """
     cache = data_dir / "training_data" / "NBA_corr.parquet"
     cache.parent.mkdir(parents=True)
-    matrix.assign(DATE=pd.Timestamp.today().normalize()).to_parquet(cache)
+    games = matrix.index.astype(str)
+    matrix.assign(GAME=games, DATE=pd.Timestamp.today().normalize()).to_parquet(cache)
     correlate("NBA", _StubStats())
     return pd.read_parquet(data_dir / "leagues" / "nba" / "corr_market_summary.parquet")
 
