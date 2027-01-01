@@ -62,6 +62,7 @@ Streamlit run hit, so its pin slices the ``summary_rows`` → ``summary_df`` blo
 from __future__ import annotations
 
 import errno
+import functools
 import html
 import importlib
 import json
@@ -526,12 +527,20 @@ def _correlations_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
     ``io``'s own ``PARLAY_HIST_PATH`` binding directly rather than the name
     ``dashboard.data`` imports — both bindings need patching, or the real
     ~1.7M-row production ``parlay_hist.parquet`` loads instead of the fixture.
+
+    The prediction history is pointed at a file that is not there: the page's sidebar takes
+    its date range and leagues from it, and a checkout that holds the real one filters every
+    fixture parlay out.
     """
     fixture = tmp_path / "parlay_hist.parquet"
     pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_PATH", fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
     monkeypatch.setattr("sportstradamus.dashboard.data.PARLAY_HIST_PATH", fixture)
+    no_history = tmp_path / "history.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.HISTORY_PATH", no_history)
+    monkeypatch.setattr("sportstradamus.dashboard.data.HISTORY_PATH", no_history)
+    st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
@@ -581,7 +590,9 @@ def test_lab_correlations_says_when_the_night_failed_to_resolve(monkeypatch, tmp
 def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path):
     """The value-add scatter marked a hit green and a miss red on one shape: colour alone."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
-    scatter = json.loads(at.get("plotly_chart")[0].proto.spec)
+    specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
+    # Over real pair tables the Pair matrix draws its heatmap before the scatter.
+    scatter = next(s for s in specs if s["data"][0].get("name") == "Hit")
     shapes = {trace["name"]: trace["marker"]["symbol"] for trace in scatter["data"][:2]}
     assert set(shapes) == {"Hit", "Miss"}
     assert shapes["Hit"] != shapes["Miss"]
@@ -732,7 +743,9 @@ def test_lab_diagnostics_reliability_chart_shows_every_bin(monkeypatch, tmp_path
     ]
     at = _diagnostics_lab(monkeypatch, tmp_path, [*_DIAG_ROWS, *misses])
     specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
-    chart = next(s for s in specs if s["data"][0].get("name") == "Perfect calibration")
+    # Over real runtime files the Pillars section draws a reliability chart of its own first;
+    # only the market one carries the sample counts.
+    chart = next(s for s in specs if "Sample count" in [trace.get("name") for trace in s["data"]])
     assert chart["layout"]["yaxis"]["range"] == [0, 1]
 
 
@@ -854,6 +867,17 @@ def _training_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
         graduation_module,
         "read_gate1",
         lambda path, league=None: real_read_gate1(fixture, league),
+    )
+    # The tail and live-gap reads default to the real runtime files, which a checkout that
+    # holds them would join onto the fixture's cells.
+    monkeypatch.setattr(
+        graduation_module,
+        "lifecycle_table",
+        functools.partial(
+            graduation_module.lifecycle_table,
+            tail_path=tmp_path / "tail_scorecard.parquet",
+            live_gap_path=tmp_path / "live_gap_per_cell.parquet",
+        ),
     )
     lab_training_module = importlib.import_module("sportstradamus.dashboard.surfaces.lab_training")
     monkeypatch.setattr(lab_training_module, "MODEL_STATS_PATH", fixture)
