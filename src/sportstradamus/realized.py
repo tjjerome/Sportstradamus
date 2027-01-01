@@ -237,7 +237,9 @@ def by_split(offers: pd.DataFrame) -> pd.DataFrame:
 
     ``split`` names a grouping and ``key`` the offer's value in it: side (key ``"all"``),
     league, platform, alt_line, payout_band, cell (``League/Market``), model_version (NaN
-    reads ``"legacy"``) or quote (``Quote``). No windows or cohorts: callers slice first.
+    reads ``"legacy"``) or quote (``Quote``). ``side`` is the offer's ``Bet``, or on a game line
+    the option it names (``Game Outcome``: ``"Under"``, ``"Away"``). No windows or cohorts:
+    callers slice first.
 
     Returns:
         One row per group: ``split``, ``key``, ``side``, ``n``, ``hit_rate``, ``pred_rate``
@@ -258,16 +260,22 @@ def by_split(offers: pd.DataFrame) -> pd.DataFrame:
         "model_version": offers["Model Version"].fillna("legacy"),
         "quote": offers["Quote"],
     }
-    long = offers.assign(**split_keys).melt(
-        id_vars=["Bet", "Hit", "Win Prob", "Market Prob", "Payout", "Unit"],
+    side = offers["Bet"]
+    if "Game Outcome" in offers:
+        # A game line's Bet reads "Over" for "this option hits"; the option it names is its side.
+        # Cast first: with no game line in the frame the column is all NaN, a float one.
+        option = offers["Game Outcome"].astype("string").str.replace("_", " ").str.capitalize()
+        side = side.where(option.isna(), option.astype(object))
+    long = offers.assign(Side=side, **split_keys).melt(
+        id_vars=["Side", "Hit", "Win Prob", "Market Prob", "Payout", "Unit"],
         value_vars=list(split_keys),
         var_name="split",
         value_name="key",
     )
     return (
-        _realized_stats(long.groupby(["split", "key", "Bet"]))
+        _realized_stats(long.groupby(["split", "key", "Side"]))
         .reset_index()
-        .rename(columns={"Bet": "side"})
+        .rename(columns={"Side": "side"})
     )
 
 

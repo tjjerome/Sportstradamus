@@ -449,6 +449,35 @@ def test_grid_sorts_keys_ascending_then_over_before_under():
     ]
 
 
+def test_a_game_line_counts_under_its_own_side():
+    """A game line's ``Bet`` reads "Over" for "this option hits", so a total's under and an
+    away side counted as Overs; the option it names is its ``Game Outcome``."""
+    shared = {
+        "League": "NBA",
+        "Date": "2026-09-28",
+        "Bet": "Over",
+        "Platform": "Underdog",
+        "Game Result": "win",
+        "Game ID": "0022600399",
+        "Market Level": "matchup",
+        "Win Prob": 0.6,
+        "Boost": 1.9,
+    }
+    games = [
+        {"Player": "DEN", "Market": "full total under push", "Line": 220.5, "Actual": 210.0}
+        | {"Game Market": "total", "Game Outcome": "under", "Game Option ID": "under"},
+        {"Player": "DEN", "Market": "full moneyline away loss", "Line": 0.0, "Actual": -8.0}
+        | {"Game Market": "moneyline", "Game Outcome": "away", "Game Option ID": "away"},
+    ]
+    rows = pd.DataFrame([shared | game for game in games]).reindex(columns=HISTORY_COLS)
+    stats = by_split(settled_offers(concat_rows([HISTORY, rows], ignore_index=True)))
+
+    cells = stats[stats["split"] == "cell"].set_index("key")["side"]
+    assert cells["NBA/full total under push"] == "Under"
+    assert cells["NBA/full moneyline away loss"] == "Away"
+    assert list(by_side_grid(stats, stats, "side")["Side"]) == ["Over", "Under", "Away"]
+
+
 def test_grid_scales_rates_to_percentage_points():
     row = by_side_grid(_recommended_stats(), _recommended_stats(), "side").iloc[0]
     # The five Over legs: I and K hit; reads 0.62, 0.62, 0.61, 0.72, 0.72 over books
