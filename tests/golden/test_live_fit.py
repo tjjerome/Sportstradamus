@@ -430,12 +430,69 @@ def test_a_lean_in_the_outcomes_moves_no_price_its_sources_do_not():
 
 def test_fit_gives_withheld_cells_their_own_model_weight():
     rng = np.random.default_rng(1)
-    offers = _settled(rng, 60_000, book_class="C", fallback_share=0.4, w_model=0.6, w_fb=-0.5)
+    offers = _settled(rng, 60_000, book_class="C", fallback_share=0.4, w_model=0.6, w_fb=0.15)
 
     row = _stratum(live_fit.fit(offers, prior_legs=1), book_class="C")
 
     assert row["w_model"] == pytest.approx(0.6, abs=0.1)
-    assert row["w_fb"] == pytest.approx(-0.5, abs=0.1)
+    assert row["w_fb"] == pytest.approx(0.15, abs=0.1)
+
+
+def test_a_pillar_whose_reads_point_the_wrong_way_gets_no_weight():
+    rng = np.random.default_rng(7)
+    # The Over hits less often the further the books put it over the app's price.
+    offers = _settled(rng, 60_000, w_book=-0.5, w_model=0.3)
+    table = live_fit.fit(offers, prior_legs=1)
+    books_alone = offers.iloc[[0]].assign(
+        Bet="Over",
+        **{"Win Prob": 0.5, "Book Prob": 0.62, "Payout Over": 1.83, "Payout Under": 1.83},
+    )
+
+    row = _stratum(table)
+
+    # A pillar moves a price toward its own read or not at all: the fit never bets against one.
+    assert row["w_book"] == 0
+    assert row["se_w_book"] == 0
+    assert row["w_model"] == pytest.approx(0.3, abs=0.08)
+    np.testing.assert_allclose(live_fit.score(books_alone, table)["Fit Prob"], 0.5)
+
+
+def test_a_kinds_slope_is_held_to_its_apps_other_strata_not_to_zero():
+    rng = np.random.default_rng(11)
+    uneven = {"even": False, "w_model": 0.3}
+    agree = pd.concat(
+        [
+            _settled(rng, 40_000, league="NHL", a1=0.25, **uneven),
+            _settled(rng, 40_000, league="NBA", a1=0.25, **uneven),
+            _settled(rng, 1_500, league="NFL", a1=0.25, **uneven),
+        ],
+        ignore_index=True,
+    )
+    differ = pd.concat(
+        [
+            _settled(rng, 40_000, league="NHL", a1=0.30, **uneven),
+            _settled(rng, 40_000, league="NBA", a1=0.0, **uneven),
+        ],
+        ignore_index=True,
+    )
+
+    thin = _stratum(live_fit.fit(agree), league="NFL", kind="underdog_modified")
+    alone = _stratum(
+        live_fit.fit(agree[agree["League"].eq("NFL")]), kind="underdog_modified", league="NFL"
+    )
+    apart = live_fit.fit(differ)
+
+    # The app prices every league the same way, so a league of few legs reads the slope the
+    # app's other strata show; fitted alone it is pulled toward the app's price.
+    assert thin["a1"] == pytest.approx(0.25, abs=0.05)
+    assert alone["a1"] < 0.15
+    # Strata that differ beyond their errors each keep their own.
+    assert _stratum(apart, league="NHL", kind="underdog_modified")["a1"] == pytest.approx(
+        0.30, abs=0.06
+    )
+    assert _stratum(apart, league="NBA", kind="underdog_modified")["a1"] == pytest.approx(
+        0.0, abs=0.06
+    )
 
 
 def _lone(
