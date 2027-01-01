@@ -17,7 +17,6 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import (
-    MAX_FAVORED_PAYOUT,
     UNDERDOG_BOOST_BASELINE,
     DecodedParams,
     LazyArchive,
@@ -25,7 +24,7 @@ from sportstradamus.helpers import (
     get_odds,
     predictive_std,
 )
-from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT, dfs_boost_probs
+from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT, dfs_boost_probs, leg_kelly
 from sportstradamus.helpers.plain_log import logger
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
@@ -318,11 +317,7 @@ def finalize_records(
     offer_df["Market EV"] = offer_df["Market Prob"] * offer_df["Boost"]
     # A payout at or below 1x can't carry edge; the old formula divided two negatives
     # into a false-positive Kelly for exactly those legs.
-    offer_df["Kelly"] = np.where(
-        (offer_df["Boost"] > 1) & (offer_df["Boost"] <= MAX_FAVORED_PAYOUT),
-        (offer_df["Model EV"] - 1) / (offer_df["Boost"] - 1),
-        0.0,
-    )
+    offer_df["Kelly"] = leg_kelly(offer_df["Model EV"], offer_df["Boost"])
     even_pick = EVEN_PICK_PAYOUT[platform]
     offer_df["Distance"] = offer_df["Boost"] / even_pick
     offer_df.loc[offer_df["Distance"] < 1, "Distance"] = (

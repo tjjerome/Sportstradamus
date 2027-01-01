@@ -20,10 +20,11 @@ from sklearn.metrics import brier_score_loss
 from tqdm import tqdm
 
 from sportstradamus.game_lines import GAME_FIELDS
-from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
+from sportstradamus.helpers import platform_payout
 from sportstradamus.helpers.distributions import (
     dp_mu_from_mean,
     dp_ppf,
+    leg_kelly,
     skewnormal_loc_from_mean,
 )
 from sportstradamus.stats.game_scores import SettledGames
@@ -161,11 +162,7 @@ def _add_kelly_columns(exploded):
         exploded["Model EV"] = exploded["Win Prob"] * payout
         # Blank where no book priced the leg: it has no consensus edge to compare.
         exploded["Market EV"] = exploded["Market Prob"] * payout
-        exploded["Kelly"] = np.where(
-            (payout > 1) & (payout <= MAX_FAVORED_PAYOUT),
-            (exploded["Model EV"] - 1) / (payout - 1),
-            0.0,
-        )
+        exploded["Kelly"] = leg_kelly(exploded["Model EV"], payout)
     return exploded
 
 

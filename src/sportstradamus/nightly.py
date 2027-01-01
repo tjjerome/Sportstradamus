@@ -193,26 +193,27 @@ def _empty_live_metrics_frame() -> pd.DataFrame:
     return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
-def _sold_not_taken(group: pd.DataFrame) -> pd.Series:
+def _not_models_side(group: pd.DataFrame) -> pd.Series:
     """Which player rows name a side the model read under a half.
 
-    A row names a side its app sold, so there the model favoured the other one, which was
-    not for sale. A game line's row names one outcome of several, and its chance under a
-    half is an ordinary priced side.
+    A row names a side its app sold: the one side for sale, or the side the books and the
+    simulation both read against the model's. A game line's row names one outcome of several,
+    and its chance under a half is an ordinary priced side.
     """
     return group["Market Level"].eq("player") & group["Win Prob"].lt(0.5)
 
 
 def _bettable(group: pd.DataFrame) -> pd.DataFrame:
-    """Rows whose side the model picked and the platform posted.
+    """The model's own bets: each row at the side it favoured, where the platform sold it.
 
-    A sold side the model did not take (:func:`_sold_not_taken`) is no bet the model made
-    and belongs in neither precision nor the profit sims. Nor does a row a board wrote before
-    rows named the sold side, its ``Boost`` 0 for a side never offered. A legacy NaN
-    ``Boost`` reads as the flat 1.0.
+    A row naming another side is turned to the model's where that side was for sale too
+    (``realized.on_model_sides``). Where it was not, the row is no bet the model made and
+    belongs in neither precision nor the profit sims. Nor does a row a board wrote before rows
+    named the sold side, its ``Boost`` 0 for a side never offered. A legacy NaN ``Boost``
+    reads as the flat 1.0.
     """
-    bets = group.assign(Boost=group["Boost"].fillna(1.0))
-    return bets[(bets["Boost"] > 0) & ~_sold_not_taken(bets)]
+    bets = realized.on_model_sides(group.assign(Boost=group["Boost"].fillna(1.0)))
+    return bets[(bets["Boost"] > 0) & ~_not_models_side(bets)]
 
 
 def _side_precision(group: pd.DataFrame, side: str) -> float:
@@ -315,8 +316,8 @@ def _build_cell_row(
         **row,
         "book_bss": float(compute_book_brier_skill_score(group)),
         "empirical_over_rate": float((group["Result"] == "Over").mean()),
-        # The side the model favoured: the row's, or the other where the row's was sold not taken.
-        "predicted_over_rate": float((group["Bet"].eq("Over") ^ _sold_not_taken(group)).mean()),
+        # The side the model favoured: the row's, or the other where the row names that one.
+        "predicted_over_rate": float((group["Bet"].eq("Over") ^ _not_models_side(group)).mean()),
         "precision_over_live": _side_precision(group, "Over"),
         "precision_under_live": _side_precision(group, "Under"),
         "top_decile_mae": _top_decile_mae(group),

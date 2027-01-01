@@ -196,6 +196,38 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   turned the stored rows whose other payout history kept (from 2026-10-05), for the fit to
   train on, and dropped the rest, at the first `reflect` under the code (the copy before it:
   `history.pre_sold_sides.parquet`).
+- Where the app sells both sides the model names the row's, unless the books and the
+  simulation both priced the offer and both read the model's side under a half: then the row
+  takes theirs (`ev_stamp._outvoted`; owner, 2027-01-01: "One pillar shouldn't set the side
+  indiscriminately"). On 258,398 held-out two-sided offers over 69 game dates, prices as
+  served and only the named side changed, that turned 2,837 rows (1.1 %): they returned +3.5
+  points more a unit [−4.5, +12.0] and the picks +0.36 [−0.18, +0.94]. Every wider rule read
+  returned less on the picks: the fit's likelier side (14 % of rows, −1.74 [−3.82, +0.11]),
+  its higher-EV side (22 %, −1.32 [−3.41, +0.80]), the pillars' pool by their earned shares
+  (7 %, −0.69 [−1.62, +0.25]), and every other source against the model, the app's price
+  among them (3.4 %, +0.17 [−0.87, +1.21], −4.1 on the rows turned). A vote weighed by the
+  fit's weights is no vote: one pillar holds over half the earned weight on 99.6 % of
+  two-sided offers, so it sets the side alone. On a board with every league simulated the
+  rule turns more rows than over that history, 155 of Underdog's 4,310 two-sided rows and 167
+  of Sleeper's 2,261 (2026-12-31): none reached an EV of 1 and no other row's price moved.
+  Gate 2 still scores the model on the side it favoured (`realized.on_model_sides`).
+- One model weight per league, app and class, not one a market. Read on the same held-out
+  offers (owner, 2027-01-01: each market's weight "should be fit for the model's
+  performance"), 19 ways of letting a market or a player or line property move the weight
+  priced no better than the shared weight (Brier 0.21722; 3,960 picks at −5.03 %): a weight
+  of its own a market under the same prior, Brier −0.01 [−0.11, +0.09] ×10⁻⁴ and the picks
+  −0.76 points [−2.46, +0.85]; every term a market, picks −2.31 [−4.53, −0.30]; separate fits,
+  Brier +1.66 [+1.06, +2.24]; a market term shared across apps with its pooling estimated at
+  each fit, Brier +0.06 [−0.01, +0.16], picks −0.18 [−0.84, +0.51]. That estimate puts the
+  spread of the weight between markets at nil in the NBA and NHL (median 0) and 0.05 in the
+  NFL. A market's own model does differ in-sample (12 of 39 markets sit two standard errors
+  off the shared weight where chance gives 2; NBA Blocks+Steals 0.42 ± 0.16, NHL every market
+  above), and the market term helped those (Blocks+Steals −2.5, NHL Power Play Points −3.9
+  ×10⁻⁴) while costing each large market 0.1 to 0.6. Open: it gains by month in the NHL and
+  NFL, so read it again as dates accrue. A weak model already counts for less twice before
+  this weight: its cell's ship gate (a withheld cell serves the books, under `w_fb`), and its
+  cell's own blend with the books (`Model Weight`), which leaves its served chance nearer
+  theirs.
 - The fit has no level of its own (owner, 11-29: no bias term). A side's fitted chance moves
   off the app's fair price only as far as the books and the model move it, so a lean on the
   board is a lean in its sources (the read is below).

@@ -172,6 +172,17 @@ UNDERDOG_EVEN_PICK_MULTIPLIER: float = 1.0
 MAX_FAVORED_PAYOUT: float = 2.5
 
 
+def leg_kelly(model_ev, payout):
+    """A leg's full Kelly fraction from its model EV at a decimal payout.
+
+    Zero outside ``(1, MAX_FAVORED_PAYOUT]``: a payout at or below 1x carries no edge, and
+    none is trusted past the cap. Aligned array-likes.
+    """
+    return np.where(
+        (payout > 1) & (payout <= MAX_FAVORED_PAYOUT), (model_ev - 1) / (payout - 1), 0.0
+    )
+
+
 def platform_payout(boost, platform):
     """Full decimal payout of a persisted DFS leg (``history.parquet`` conventions).
 

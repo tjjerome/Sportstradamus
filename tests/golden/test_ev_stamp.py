@@ -194,6 +194,43 @@ def test_every_record_carries_the_simulations_price_nan_in_a_league_it_does_not_
     assert "Sim Prob" in HISTORY_COLS
 
 
+def test_a_two_sided_row_takes_the_side_the_books_and_the_simulation_both_read(monkeypatch):
+    ladder = _Ladder(
+        {
+            ("NHL", "shots", DAY): _rungs(
+                [(name, "dk", 2.5, 0.40, 10) for name in ("Ann", "Bob", "Cy")]
+            )
+        }
+    )
+    simulated = {"Ann": 0.30, "Bob": 0.60, "Cy": 0.30}
+    monkeypatch.setattr(
+        simulation,
+        "stamp",
+        lambda offers, *_: pd.DataFrame(
+            {"Sim Prob": offers["Player"].map(simulated), "Sim Mean": np.nan}, index=offers.index
+        ),
+    )
+    # The model reads each Over at 0.55. Ann: the books and the simulation both read it under
+    # a half. Bob: the books alone do. Cy: both do, and the app sells no Under.
+    records = [
+        _record("Ann", "Over", boost_over=1.7, boost_under=2.0, win_prob=0.55),
+        _record("Bob", "Over", boost_over=1.7, boost_under=2.0, win_prob=0.55),
+        _record("Cy", "Over", boost_over=1.7, boost_under=0, win_prob=0.55),
+    ]
+
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
+
+    ann, bob, cy = records
+    assert (ann["Bet"], ann["Boost"]) == ("Under", 2.0)
+    assert [ann[column] for column in ("Win Prob", "Book Prob", "Sim Prob")] == pytest.approx(
+        [0.45, 0.60, 0.70]
+    )
+    assert (ann["Model EV"], ann["Kelly"]) == pytest.approx((0.90, -0.10))
+    for record in (bob, cy):
+        assert (record["Bet"], record["Boost"], record["Win Prob"]) == ("Over", 1.7, 0.55)
+        assert record["Book Prob"] == pytest.approx(0.40)
+
+
 @pytest.mark.parametrize("players", [[], ["Ann"]], ids=["alone", "beside_a_players_line"])
 def test_a_team_line_is_stamped_with_no_curve_and_costs_a_players_curve_nothing(players, caplog):
     # A level no model scores: its records carry none of the columns a curve is drawn from.

@@ -13,7 +13,7 @@ and to history (docs/handoffs/profit-engine.md 5.1, 5.3).
 """
 
 from collections.abc import Mapping
-from itertools import chain
+from itertools import chain, compress
 
 import numpy as np
 import pandas as pd
@@ -22,6 +22,7 @@ from scipy.special import expit, logit
 from sportstradamus import simulation
 from sportstradamus.blend import fit_curve, game_lines, live_fit
 from sportstradamus.consensus import book_stamp
+from sportstradamus.helpers.distributions import leg_kelly
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.model.model_prob import normalize_market
 from sportstradamus.stats.base import Stats
@@ -41,6 +42,10 @@ EV_STAMP_COLS: list[str] = [
 ]
 
 
+# Each source's chance of the side a record's ``Bet`` names.
+_SIDE_CHANCES = ["Win Prob", "Standalone Prob", "Market Prob", "Book Prob", "Book Mean", "Sim Prob"]
+
+
 def _offers(records: list[dict], platform: str) -> pd.DataFrame:
     """One platform's records as the fit reads them, with ``Stat``, the archive's market name.
 
@@ -57,6 +62,51 @@ def _offers(records: list[dict], platform: str) -> pd.DataFrame:
     return offers.assign(Platform=platform, Stat=stat)
 
 
+def _outvoted(offers: pd.DataFrame) -> pd.Series:
+    """Which two-sided player offers name the model's side against both other pillars.
+
+    ``finalize_records`` names the model's side where an app sells both, and the model is one
+    pillar of three. Where the books and the simulation both priced the offer and both read
+    that side under a half, the row takes theirs; with either silent, or the two apart, the
+    model's side stands (docs/handoffs/profit-engine.md 5.1).
+    """
+    sold_both = offers[["Payout Over", "Payout Under"]].gt(0).all(axis=1)
+    models_side = offers["Market Level"].eq("player") & offers["Win Prob"].ge(0.5)
+    against = offers["Book Prob"].lt(0.5) & offers["Sim Prob"].lt(0.5)
+    return sold_both & models_side & against
+
+
+def _name_outvoted(records: list[dict], offers: pd.DataFrame) -> pd.DataFrame:
+    """Name each outvoted offer (``_outvoted``) at its other side and price it there.
+
+    Both ``records``, in place, and the frame returned carry the turn: the side's chances
+    from every source, its payout, and the EVs and Kelly at that payout.
+    """
+    turn = _outvoted(offers)
+    if not turn.any():
+        return offers
+    rows = offers.loc[turn]
+    to_over = rows["Bet"].eq("Under")
+    payout = rows["Payout Over"].where(to_over, rows["Payout Under"])
+    # A record built without a value holds None, which a frame of records types as object.
+    chances = 1 - rows[_SIDE_CHANCES].astype(float)
+    model_ev = chances["Win Prob"] * payout
+    sides = chances.assign(
+        Bet=np.where(to_over, "Over", "Under"),
+        Boost=payout,
+        **{
+            "Model EV": model_ev,
+            "Market EV": chances["Market Prob"] * payout,
+            "Kelly": leg_kelly(model_ev, payout),
+        },
+    )
+    for record, side in zip(compress(records, turn), sides.to_dict("records"), strict=True):
+        record.update(side)
+    turned = offers.copy()
+    turned.loc[turn, sides.columns] = sides
+    return turned
+
+
 def stamp_records(
     records: list[dict],
     platform: str,
@@ -66,7 +116,9 @@ def stamp_records(
 ) -> None:
     """Add ``EV_STAMP_COLS`` to each of one platform's scored records, in place.
 
-    The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
+    A two-sided player offer the books and the simulation both read against the model's side
+    (``_outvoted``) is first named at the other side, its chances, payout, EVs and Kelly with
+    it. The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
     record's own line, for the side its ``Bet`` names. ``Sim Prob`` and ``Sim Mean`` are
     ``simulation.stamp``'s: the simulation's chance of that side at the same line and its mean
     of the market, NaN in a league it does not simulate. ``Fit Prob``, ``Fit Prob Low`` and
@@ -103,6 +155,7 @@ def stamp_records(
     simulated = offers.join(book_stamp.stamp(named, archive, scored_at)).join(
         simulation.stamp(named, scored_at, stats, archive)
     )
+    simulated = _name_outvoted(records, simulated)
     table = read_parquet_safe(LIVE_FIT_PATH)
     priced = simulated.join(live_fit.score(simulated, table))
     players = priced.loc[priced["Market Level"].eq("player")]

@@ -30,6 +30,8 @@ def _offer(line, bet, model_p, books_p):
         "Market CLV": float("nan"),
         "Model CLV": float("nan"),
         "Market Level": "player",
+        "Payout Over": 1.83,
+        "Payout Under": 1.83,
     }
 
 

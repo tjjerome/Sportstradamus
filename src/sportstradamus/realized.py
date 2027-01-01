@@ -21,6 +21,7 @@ import pandas as pd
 
 from sportstradamus.analysis import annotate_offer_outcomes
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, UNDERDOG_BOOST_BASELINE, platform_payout
+from sportstradamus.helpers.distributions import leg_kelly
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # 30 matches the graduation window; 90 gives the payout bands enough legs to read.
@@ -106,8 +107,9 @@ def lower_bound_clears(fit_prob_low: pd.Series, payout: pd.Series) -> pd.Series:
     return (fit_prob_low * payout >= 1) & in_recommended_band(payout)
 
 
-# A stored row's chances of the side its ``Bet`` names.
-_BET_SIDE_PROBS = [
+# What a stored row says of the side its ``Bet`` names: each source's chance of it, and on a
+# graded row whether it won.
+_BET_SIDE_VALUES = [
     "Win Prob",
     "Market Prob",
     "Close Market Prob",
@@ -115,40 +117,66 @@ _BET_SIDE_PROBS = [
     "Book Mean",
     "Sim Prob",
     "Standalone Prob",
+    "Hit",
 ]
+
+
+def _other_payout(history: pd.DataFrame) -> pd.Series:
+    """The full decimal payout of the side each row does not name; 0 or NaN where none is stored."""
+    return history["Payout Under"].where(history["Bet"].eq("Over"), history["Payout Over"])
+
+
+def _at_other_side(history: pd.DataFrame, turn: pd.Series) -> pd.DataFrame:
+    """``history`` with the rows in ``turn`` named at their other side, which the app sold.
+
+    ``Bet`` and ``Boost`` become that side's, each chance its complement, each closing-line
+    move its negative, and the model's EV and Kelly are priced again.
+    """
+    history = history.copy()
+    rows, payout = history.loc[turn], _other_payout(history).where(turn)
+    history.loc[turn, "Bet"] = np.where(rows["Bet"].eq("Over"), "Under", "Over")
+    history.loc[turn, "Boost"] = payout[turn] / np.where(
+        rows["Platform"].eq("Underdog"), UNDERDOG_BOOST_BASELINE, 1.0
+    )
+    values = history.columns.intersection(_BET_SIDE_VALUES)
+    history.loc[turn, values] = 1 - rows[values]
+    moves = history.columns.intersection(["Market CLV", "Model CLV"])
+    history.loc[turn, moves] = -rows[moves]
+    model_ev = history["Win Prob"] * payout
+    history.loc[turn, "Model EV"] = model_ev[turn]
+    history.loc[turn, "Kelly"] = leg_kelly(model_ev, payout)[turn.to_numpy()]
+    return history
 
 
 def on_sold_sides(history: pd.DataFrame) -> pd.DataFrame:
     """Stored player rows naming a side their app never sold, turned to the side it did.
 
     Scoring once named the model's side whether or not the app posted it (``Boost == 0``).
-    Such a row is turned where history holds the other side's payout (rows scored from
-    2026-10-05): ``Bet`` and ``Boost`` become that side's, each chance its complement, and the
-    model's EV and Kelly are priced again. A row with no stored payout says nothing of what
-    could be bet and is dropped. ``history`` itself comes back when it holds no such row.
+    Such a row is turned (``_at_other_side``) where history holds the other side's payout
+    (rows scored from 2026-10-05). A row with no stored payout says nothing of what could be
+    bet and is dropped. ``history`` itself comes back when it holds no such row.
     """
     unsold = history["Market Level"].eq("player") & history["Boost"].eq(0)
     if not unsold.any():
         return history
-    payout = history["Payout Under"].where(history["Bet"].eq("Over"), history["Payout Over"])
-    turn = unsold & payout.gt(0)
-    history = history.loc[~unsold | turn].copy()
-    turn, payout = turn.loc[history.index], payout.loc[history.index].where(turn)
-    rows = history.loc[turn]
-    history.loc[turn, "Bet"] = np.where(rows["Bet"].eq("Over"), "Under", "Over")
-    history.loc[turn, "Boost"] = payout[turn] / np.where(
-        rows["Platform"].eq("Underdog"), UNDERDOG_BOOST_BASELINE, 1.0
+    turn = unsold & _other_payout(history).gt(0)
+    kept = ~unsold | turn
+    return _at_other_side(history.loc[kept], turn.loc[kept])
+
+
+def on_model_sides(offers: pd.DataFrame) -> pd.DataFrame:
+    """Player rows at the side the model favoured, wherever the app sold that side too.
+
+    A two-sided row names the other side where the books and the simulation outvoted the
+    model (``ev_stamp``); the model's own bet there is the side it read over a half, at that
+    side's payout. A row whose app sold no other side is left as it is.
+    """
+    outvoted = (
+        offers["Market Level"].eq("player")
+        & offers["Win Prob"].lt(0.5)
+        & _other_payout(offers).gt(0)
     )
-    probs = history.columns.intersection(_BET_SIDE_PROBS)
-    history.loc[turn, probs] = 1 - rows[probs]
-    moves = history.columns.intersection(["Market CLV", "Model CLV"])
-    history.loc[turn, moves] = -rows[moves]
-    model_ev = history["Win Prob"] * payout
-    history.loc[turn, "Model EV"] = model_ev[turn]
-    history.loc[turn, "Kelly"] = ((model_ev - 1) / (payout - 1)).where(
-        in_recommended_band(payout), 0.0
-    )[turn]
-    return history
+    return _at_other_side(offers, outvoted)
 
 
 def last_scored_lines(history: pd.DataFrame) -> pd.Series:

@@ -8,9 +8,9 @@ date's pass and one market's records. Passes go one a game date, feature prep fi
 
 ``process_offers`` routes a player's markets to ``score_league`` and every other level to
 ``score_team_offers``; the level rides each record into the snapshot and the history.
-``offer_records.finalize_records`` zeroes Kelly outside ``(1, MAX_FAVORED_PAYOUT]`` and trims
-a player's rungs to the even pick; ``analysis.annotate_offer_outcomes`` must size the same
-Kelly from the persisted row, or reflect sizes bets the board never would.
+``offer_records.finalize_records`` zeroes Kelly outside ``(1, MAX_FAVORED_PAYOUT]``;
+``analysis.annotate_offer_outcomes`` must size the same Kelly from the persisted row, or
+reflect sizes bets the board never would.
 """
 
 from __future__ import annotations
@@ -26,7 +26,13 @@ import pytest
 
 from sportstradamus import history_schema
 from sportstradamus.analysis import annotate_offer_outcomes
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, io, stat_map, stat_meta
+from sportstradamus.helpers import (
+    MAX_FAVORED_PAYOUT,
+    UNDERDOG_BOOST_BASELINE,
+    io,
+    stat_map,
+    stat_meta,
+)
 from sportstradamus.model import offer_records, serve
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
@@ -466,7 +472,7 @@ _BOARD = {
     ],
     "Sleeper": [
         ("in range", 1.5, 0.75),
-        ("over cap", offer_records.MAX_FAVORED_PAYOUT + 0.5, 0.50),
+        ("over cap", MAX_FAVORED_PAYOUT + 0.5, 0.50),
     ],
 }
 

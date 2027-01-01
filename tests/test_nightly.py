@@ -44,6 +44,8 @@ def _build_offer(line: float, bet: str, model_p: float, books_p: float) -> dict:
         "Model CLV": float("nan"),
         "Alt Line": False,
         "Market Level": "player",
+        "Payout Over": UNDERDOG_BOOST_BASELINE,
+        "Payout Under": UNDERDOG_BOOST_BASELINE,
     }
 
 
@@ -417,7 +419,8 @@ def test_side_precision_excludes_unposted_rows():
 def test_a_sold_side_the_model_read_under_a_half_is_no_bet_of_its_own():
     # The model favoured the unposted Under; the row names the Over its app sold, a long shot.
     picks = [_settled_bet("Over", "Over")] * 20 + [_settled_bet("Over", "Under")] * 20
-    long_shots = [_settled_bet("Over", "Under", **{"Win Prob": 0.1, "Boost": 6.0})] * 40
+    long_shot = {"Win Prob": 0.1, "Boost": 6.0, "Payout Over": 10.98, "Payout Under": 0.0}
+    long_shots = [_settled_bet("Over", "Under", **long_shot)] * 40
 
     cell, with_long_shots = _cell_metrics(picks), _cell_metrics(picks + long_shots)
 
@@ -425,6 +428,20 @@ def test_a_sold_side_the_model_read_under_a_half_is_no_bet_of_its_own():
         assert with_long_shots[measure] == pytest.approx(cell[measure], nan_ok=True)
     # Each long shot is a game the model called Under.
     assert with_long_shots["predicted_over_rate"] == pytest.approx(0.5)
+
+
+def test_a_row_the_other_pillars_turned_counts_as_the_models_bet_on_the_side_it_favoured():
+    picks = [_settled_bet("Under", "Under")] * 20 + [_settled_bet("Under", "Over")] * 20
+    # The model read these Unders at 0.6 too; the books and the simulation named the Over, and
+    # the Under came in.
+    outvoted = {"Win Prob": 0.4, "Market Prob": 0.55, "Boost": 0.9, "Payout Over": 1.647}
+    turned = [_settled_bet("Over", "Under", **outvoted)] * 40
+
+    cell = _cell_metrics(picks + turned)
+
+    assert math.isnan(cell["precision_over_live"])
+    assert cell["precision_under_live"] == pytest.approx(60 / 80)
+    assert cell["predicted_over_rate"] == 0.0
 
 
 def test_compute_live_metrics_populates_precision_columns():
