@@ -13,9 +13,9 @@ from collections.abc import Mapping, Sequence
 import pandas as pd
 
 from sportstradamus.dashboard.columns import number_text
-from sportstradamus.dashboard.slip_engine import SlipScore, payout_check
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
+from sportstradamus.strategies.slip_engine import SlipScore, payout_check
 
 
 def ev_text(ev: float | None, model_ev: float | None) -> str:

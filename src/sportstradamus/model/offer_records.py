@@ -26,7 +26,7 @@ from sportstradamus.helpers import (
     predictive_std,
 )
 from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT, dfs_boost_probs
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
 # access. See LazyArchive docstring in helpers/archive.py.

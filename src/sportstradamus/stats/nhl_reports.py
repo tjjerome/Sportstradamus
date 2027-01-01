@@ -15,7 +15,7 @@ from time import sleep
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.stats.base import scraper
 
 _REPORT_URL = "https://api.nhle.com/stats/rest/en/skater/{report}"

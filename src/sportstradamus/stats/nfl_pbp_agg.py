@@ -8,6 +8,7 @@ proxy, which crosses two FantasyPoints files and so lives with the derived
 metrics rather than the FP loader.
 """
 
+import http.client
 import os
 from importlib import resources as pkg_resources
 
@@ -16,8 +17,12 @@ import nflreadpy as nflr
 import pandas as pd
 
 from sportstradamus import data
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.spiderLogger import logger
+
+# What an nfl_data_py read through pandas raises when the network fails: urllib's errors are
+# OSErrors, and a transfer cut off mid-body is http.client's IncompleteRead, which is not.
+DOWNLOAD_ERRORS = (OSError, http.client.HTTPException)
 
 # Minimum dropbacks/run plays required before a QB's mean qb_epa per play is
 # considered stable (rookies/spot starters with only a few plays produce wildly
@@ -102,7 +107,9 @@ def _safe_import_pbp(year: int) -> pd.DataFrame | None:
         return nfl.import_pbp_data(
             [year], include_participation=year < nflr.get_current_season(roster=True)
         )
-    except Exception as exc:
+    # nfl_data_py's handler for a failed read names an undefined ``Error``, so every download
+    # failure leaves it as a NameError.
+    except NameError as exc:
         logger.warning("import_pbp_data(%s) failed: %s", year, exc)
         return None
 
@@ -111,7 +118,7 @@ def _safe_import_ngs(stat_type: str, year: int) -> pd.DataFrame | None:
     """Return the NGS frame for ``(stat_type, year)``, or None on failure."""
     try:
         return nfl.import_ngs_data(stat_type, [year])
-    except Exception as exc:
+    except DOWNLOAD_ERRORS as exc:
         logger.warning("import_ngs_data(%s, %s) failed: %s", stat_type, year, exc)
         return None
 
@@ -263,7 +270,7 @@ def _build_gsis_lookup(positions: tuple[str, ...]) -> pd.DataFrame | None:
     """Return a ``(key, gsis_id)`` table for accent-stripped names at ``positions``."""
     try:
         ids = nfl.import_ids()
-    except Exception as exc:
+    except DOWNLOAD_ERRORS as exc:
         logger.warning("import_ids() failed: %s", exc)
         return None
 

@@ -12,6 +12,7 @@ run exits non-zero once its snapshots are written, so the job's health check fir
 from __future__ import annotations
 
 import re
+import tracemalloc
 from datetime import date
 from functools import partial
 from types import SimpleNamespace
@@ -24,8 +25,10 @@ from click.testing import CliRunner
 
 from sportstradamus.blend import ev_stamp
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves
+from sportstradamus.collectors import capture
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers.stages import DEADLINE_ENV
+from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
 from sportstradamus.prediction import scoring
@@ -37,6 +40,11 @@ _LEAGUES = ["NBA", "NFL", "WNBA", "MLB", "NHL"]
 # One date per league, so the liveness gate is seen reading each league's own.
 _SEASON_STARTS = {league: date(2026, month, 1) for month, league in enumerate(_LEAGUES, start=1)}
 # A stage's line as it ends; the line it starts with is left out.
+# The history stage may hold the stored frame beside its concatenation with the run's rows,
+# then that beside the frame it writes: two whole copies of a year of history, about a
+# gigabyte each on the production box, which has no room for a third.
+_HISTORY_WHOLE_COPIES = 2.5
+
 _STAGE_END = re.compile(r"STAGE\t(ok|fail|skip)\t([^\t]*)\t")
 # Every stage of a run with one league, in order; the alert names a stage by these.
 _EVERY_STAGE = [
@@ -121,6 +129,18 @@ def test_a_league_is_loaded_and_handed_back_only_when_live(monkeypatch):
 _WRITER_PREFIXES = ("write_", "_write_", "upsert_", "trim_", "prune_", "snapshot_", "capture_")
 
 
+# The fake archive's ``(consensus, reference)`` lines by (league, archive market, date, player):
+# none unless a test files one, and a player with none reads 0.0 as the archive answers.
+_ARCHIVED_LINES: dict[tuple, tuple[float, float]] = {}
+
+
+def _slate_lines(league, market, date, players):
+    return {
+        player: _ARCHIVED_LINES.get((league, market, date, player), (0.0, 0.0))
+        for player in players
+    }
+
+
 # No offers, under the columns ``main`` reads before it checks a platform's frame for rows.
 _EMPTY_SLATE = pd.DataFrame(
     columns=["League", "Market", "Market Level", "Boost", "Boost_Over", "Boost_Under"]
@@ -195,8 +215,7 @@ def _run_board(
         SimpleNamespace(
             default_totals={},
             write=writers.archive_write,
-            get_line=lambda *key: None,
-            get_reference_line=lambda *key: None,
+            get_slate_lines=_slate_lines,
             get_team_market=lambda *key: np.nan,
         ),
     )
@@ -383,6 +402,36 @@ def test_a_late_run_drops_its_optional_stages_and_still_publishes(monkeypatch, t
     writers.write_current_offers.assert_called_once()
 
 
+def test_a_capture_that_failed_is_counted_in_a_note_and_costs_the_run_nothing(
+    monkeypatch, tmp_path
+):
+    """A failed capture never raises, so it was an ERROR in the log and nothing in the ping."""
+    # The count lives for the process: drop what an earlier test's failed capture left in it.
+    capture.note_failures()
+    result, _ = _run_board(monkeypatch, tmp_path)
+
+    assert "NOTE\t" not in result.output
+
+    def refused():
+        raise ConnectionError("lineups feed refused")
+
+    writers = Mock()
+    writers.capture_lineups.side_effect = lambda stats, scored_at: capture.capture_league(
+        "NBA", "lineup", refused, tmp_path, scored_at
+    )
+    writers.capture_injuries.side_effect = lambda scored_at: capture.capture_league(
+        "MLB", "injury", refused, tmp_path, scored_at
+    )
+    result, _ = _run_board(monkeypatch, tmp_path, writers=writers)
+
+    assert result.exit_code == 0, result.output
+    assert _stages(result) == _ended({})
+    assert "NOTE\t2 captures not written: NBA lineup, MLB injury\n" in result.output
+    # The count is one run's: the next run's note starts from nothing.
+    result, _ = _run_board(monkeypatch, tmp_path)
+    assert "NOTE\t" not in result.output
+
+
 def _nhl_assists_slate() -> pd.DataFrame:
     """One NHL leg as ``find_correlation`` hands it back, its market under Underdog's label."""
     leg = dict.fromkeys(
@@ -412,14 +461,20 @@ def test_board_stat_is_the_leagues_own_key_and_market_the_boards_name(monkeypatc
     """The board renames a market through its platform's map and ``Stat`` names it the
     way the league does, the gamelog column and archive key its readers look up: an NHL
     ``AST`` row is the ``assists`` stat. ``Market`` stays the board's name, which the
-    correlation slice, pair modifiers and line-movement rows all join on."""
+    correlation slice, pair modifiers and line-movement rows all join on. The board's two
+    archive lines are read under that key, and a row with no key reads none."""
+    filed = ("NHL", "assists", "2026-10-12", "Connor McDavid")
+    monkeypatch.setitem(_ARCHIVED_LINES, filed, (0.5, 1.5))
+
     result, writers = _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate())
 
     assert result.exit_code == 0
     board = writers.write_current_offers.call_args.args[0].set_index("Platform")
     assert board.loc["Underdog", ["Market", "Stat"]].tolist() == ["AST", "assists"]
+    assert board.loc["Underdog", ["Consensus Line", "Reference Line"]].tolist() == [0.5, 1.5]
     # Sleeper's map holds no "Assists" label: a market with no board name has no key.
     assert board.loc["Sleeper", ["Market", "Stat"]].isna().all()
+    assert board.loc["Sleeper", ["Consensus Line", "Reference Line"]].isna().all()
 
 
 def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch, tmp_path):
@@ -632,6 +687,48 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
         saved = writer.call_args.args[0].set_index("Game Option ID").loc["late"]
         assert saved["Game Published At"] == before_start
         assert saved["Win Prob"] == 0.55
+
+
+def test_the_history_stage_holds_two_whole_copies_of_the_stored_year_at_most(monkeypatch):
+    today = _utc_now().date().isoformat()
+    whole = {}
+
+    def stored_year() -> pd.DataFrame:
+        rng = np.random.default_rng(0)
+        rows = 20_000
+        players = np.array([f"Player {i}" for i in range(500)], dtype=object)
+        stored = pd.DataFrame(rng.random((rows, len(HISTORY_COLS))), columns=HISTORY_COLS).assign(
+            Player=np.repeat(players, rows // len(players)),
+            League="NHL",
+            Date=today,
+            Market="assists",
+            Line=np.tile(np.arange(rows // len(players)) + 0.5, len(players)),
+            Platform="Underdog",
+            Team="EDM",
+            Commence=None,
+            **{
+                "Game Market": None,
+                "Close Market Prob": np.where(rng.random(rows) < 0.7, 0.5, np.nan),
+                "First Scored At": pd.Timestamp("2026-10-11"),
+            },
+        )
+        whole["bytes"] = stored.memory_usage(index=False).sum()
+        return stored
+
+    monkeypatch.setattr(prediction_cli, "read_history", stored_year)
+    monkeypatch.setattr(prediction_cli, "write_history", Mock())
+    leg = _nhl_assists_slate().assign(Date=today, Platform="Underdog")
+    now = _utc_now()
+
+    tracemalloc.start()
+    try:
+        prediction_cli.record_history([leg], pd.DataFrame(), now, now)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert len(prediction_cli.write_history.call_args.args[0]) == 20_001
+    assert peak <= _HISTORY_WHOLE_COPIES * whole["bytes"]
 
 
 def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, tmp_path):

@@ -7,12 +7,14 @@ import datetime
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.strategies import (
     entry_boards,
@@ -465,3 +467,30 @@ def test_ledger_rejects_stale_inputs(monkeypatch, tmp_path):
     entry_boards.capture_board(pd.DataFrame([_offer_row("Player", "NYK/LAL")]), [], stale, stale)
     with pytest.raises(RuntimeError, match="too old"):
         ledger.run_commit(stale.tz_localize("UTC").tz_convert(OWNER_ZONE).date(), "morning")
+
+
+def test_ledger_commit_command_answers_an_old_board_in_one_line(monkeypatch, tmp_path):
+    """The stage raises on an old board; the command the operator retries with says what to run."""
+    _redirect_store(monkeypatch, tmp_path)
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    # Any board is old at once, so the capture lands in today's folder at any hour.
+    monkeypatch.setattr(ledger, "LEDGER_POOL_MAX_AGE", datetime.timedelta(0))
+    stamp = pd.Timestamp.now("UTC").tz_localize(None)
+    entry_boards.capture_board(pd.DataFrame([_offer_row("Player", "NYK/LAL")]), [], stamp, stamp)
+
+    result = CliRunner().invoke(ledger.ledger_commit, ["--run-slot", "morning"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output.count("\n") == 1
+    assert "run prophecize" in result.output
+    with pytest.raises(RuntimeError, match="too old"):
+        ledger.commit_slot("morning")
+
+
+def test_the_code_stamp_does_not_depend_on_where_the_job_started(monkeypatch, tmp_path):
+    """Every stamped artifact (ledger runs, entry boards, sweep rows, weekly fits) names the
+    code that wrote it; started from outside the checkout, a job stamped "unknown"."""
+    in_repo = git_sha()
+    monkeypatch.chdir(tmp_path)
+    assert git_sha() == in_repo != "unknown"

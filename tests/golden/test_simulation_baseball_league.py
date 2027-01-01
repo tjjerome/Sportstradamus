@@ -6,8 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 from sportstradamus.helpers import remove_accents
+from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.simulation import anchor, gates, play_store, validate, weekly
 from sportstradamus.simulation.baseball import league, lineups, live, priors, usage, walk
 from sportstradamus.simulation.baseball import plays as pl
@@ -253,6 +255,29 @@ def test_the_seasons_games_are_the_gamelogs_and_the_weeks_the_league_lists(store
     live.games(store.stat_data)
     assert len(asked) == 1
     live._scheduled.cache_clear()
+
+
+def test_the_leagues_week_gives_up_on_a_hung_host(store, monkeypatch):
+    codes = {"teams": [{"id": 1, "abbreviation": "EAS"}]}
+    waited, answered = [], []
+
+    def hung(url: str, **asked):
+        if "timeout" not in asked:
+            pytest.fail(f"{url} was asked with no timeout: a hung host holds the run for good")
+        waited.append(asked["timeout"])
+        if "/teams" in url and answered:
+            return SimpleNamespace(status_code=200, json=lambda: codes)
+        raise requests.ReadTimeout(url)
+
+    monkeypatch.setattr(requests, "get", hung)
+    # The teams' codes hang first, then the week's schedule once those have come.
+    for _ in range(2):
+        live._scheduled.cache_clear()
+        with pytest.raises(requests.ReadTimeout):
+            live.games(store.stat_data)
+        answered.append("teams")
+
+    assert waited == [REQUEST_TIMEOUT_S] * 3
 
 
 @pytest.fixture

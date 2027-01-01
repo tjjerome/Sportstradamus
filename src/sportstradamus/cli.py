@@ -8,9 +8,17 @@ home modules — this module only names and arranges them.
 
 from __future__ import annotations
 
+import faulthandler
 import importlib
 
 import click
+
+# A native extension can abort the interpreter outright (LightGBM's cv corrupted the heap and
+# took both NFL carries confirm nominees with it), leaving no traceback in a log that captures
+# stderr, which reads as a swallowed exception. The fault stack is the only evidence there is,
+# and every job starts here. Descriptor 2 is the process's own stderr, not whatever stream a
+# test runner or notebook has put in its place: that one may have no descriptor to write to.
+faulthandler.enable(file=2)
 
 
 class LazyGroup(click.Group):
@@ -98,9 +106,17 @@ cli.add_command(
             "merge-archives": "sportstradamus.scripts.merge_archives:main",
             "fold-overrides": "sportstradamus.scripts.fold_modifier_overrides:fold_modifier_overrides",
             "backfill-live-metrics": "sportstradamus.scripts.backfill_live_metrics:main",
-            "backfill-history-eras": "sportstradamus.scripts.backfill_history_eras:backfill_history_eras",
             "backfill-gamelog": "sportstradamus.scripts.backfill_gamelog:main",
             "backfill-play-by-play": "sportstradamus.scripts.backfill_play_by_play:main",
+        },
+    )
+)
+
+cli.add_command(
+    LazyGroup(
+        name="report",
+        help="Diagnostic reads of held-out rows, the live record and the feature log.",
+        lazy_subcommands={
             "tail-scorecard": "sportstradamus.scripts.tail_scorecard:main",
             "realized-replay": "sportstradamus.scripts.realized_replay:main",
             "play-replay": "sportstradamus.scripts.play_replay:main",

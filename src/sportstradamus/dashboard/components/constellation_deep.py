@@ -53,10 +53,6 @@ from sportstradamus.dashboard.components.constellation_traces import (
     star_symbols,
 )
 
-# The legs the fit did not price: a flat cool gray, distinct from both a team color
-# and GRAY (the unknown-team fallback and the label color), so it reads as "not
-# priced" rather than as one more desaturated candidate.
-DEEP_COLOR = "#5f6b80"
 # Over the engraving's FILLER_SIZE (6) so a lens star never reads as decoration,
 # under the main map's floor (SIZE_MIN 14) so it never outranks a real star.
 DEEP_SIZE_MIN, DEEP_SIZE_MAX = 7, 13

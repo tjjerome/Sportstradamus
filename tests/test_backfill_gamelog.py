@@ -123,6 +123,35 @@ def test_mlb_fills_and_writes_a_season_at_a_time(monkeypatch, args, seasons):
     assert result.output == "rows still lacking a pitch column: 1\n"
 
 
+def test_dry_run_counts_the_lacking_rows_and_fetches_and_writes_nothing(monkeypatch):
+    calls = []
+    _nhl(monkeypatch, calls).gamelog["gameId"] = [2024020001, 2025020001]
+    mlb = _FakeStats(
+        calls,
+        pd.DataFrame({"gameId": [1, 1, 2], "gameDate": ["2025-05-01", "2025-05-01", "2024-05-01"]}),
+    )
+    monkeypatch.setattr(backfill_gamelog, "StatsMLB", lambda: mlb)
+    for name in ("fill_report_columns", "fill_pitch_columns"):
+        monkeypatch.setattr(backfill_gamelog, name, lambda *a, **k: calls.append("fill"))
+
+    for args, rows, games in [
+        (("--league", "NHL"), 1, 1),
+        (("--league", "NHL", "--season", "2024"), 0, 0),
+        (("--league", "NHL", "--reports"), 2, 2),
+        (("--league", "MLB"), 3, 2),
+        (("--league", "MLB", "--season", "2025"), 2, 1),
+    ]:
+        calls.clear()
+
+        result = CliRunner().invoke(backfill_gamelog.main, [*args, "--dry-run"])
+
+        assert result.exit_code == 0, result.output
+        assert calls == ["load"]
+        assert result.output == (
+            f"dry run: {rows} rows in {games} games lack a column; nothing fetched or written\n"
+        )
+
+
 def test_reports_is_refused_for_mlb():
     result = CliRunner().invoke(backfill_gamelog.main, ["--league", "MLB", "--reports"])
 

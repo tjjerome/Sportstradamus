@@ -17,7 +17,7 @@ import requests
 from tqdm.contrib.logging import logging_redirect_tqdm
 
 from sportstradamus.helpers.config import read_keys
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 REQUEST_TIMEOUT_S = 60  # bound network hangs; generous because proxy-routed fetches legitimately take tens of seconds
 # The per-run captures read inside prophecize before it scores the board, so a hung host must

@@ -215,14 +215,14 @@ _PTS_KEY = ("WNBA", "PTS", "2026-05-08", "P")
 _NOON = dt(2026, 5, 8, 12, 0, 0)
 
 
-def _post_line(archive, book, line, observed_at=_NOON):
-    """One ``odds`` row on ``_PTS_KEY``: ``book``'s posted ``line`` (NULL when ``None``)."""
+def _post_line(archive, book, line, observed_at=_NOON, entity="P"):
+    """One ``odds`` row on ``_PTS_KEY``'s slate: ``book``'s posted ``line`` (NULL when ``None``)."""
     _insert_odds(
         archive,
         league="WNBA",
         market="PTS",
         d=date(2026, 5, 8),
-        entity="P",
+        entity=entity,
         book=book,
         ev=20.0,
         observed_at=observed_at,
@@ -230,13 +230,13 @@ def _post_line(archive, book, line, observed_at=_NOON):
     )
 
 
-def _log_line(archive, line, observed_at=_NOON):
+def _log_line(archive, line, observed_at=_NOON, entity="P"):
     _insert_line(
         archive,
         league="WNBA",
         market="PTS",
         d=date(2026, 5, 8),
-        entity="P",
+        entity=entity,
         line=line,
         observed_at=observed_at,
     )
@@ -283,6 +283,30 @@ def test_reference_line_reads_the_log_for_a_sportsbook_row_archived_without_its_
 
     assert archive.get_line(*_PTS_KEY) == 0.0
     assert archive.get_reference_line(*_PTS_KEY) == 0.5
+
+
+def test_slate_lines_are_each_players_consensus_and_reference_line(archive):
+    """One read of a slate answers what ``get_line`` and ``get_reference_line`` answer a
+    player at a time: the books' latest lines, a pick'em-only entry's line of record, and
+    nothing for a player the archive never saw."""
+    _post_line(archive, "fanduel", 22.5)
+    _post_line(archive, "draftkings", 23.5)
+    _post_line(archive, "fanduel", 24.5, observed_at=_NOON + timedelta(hours=2))
+    _post_line(archive, "Underdog", 30.5)
+    _log_line(archive, 23.0)
+    _post_line(archive, "Underdog", 30.5, entity="Q")
+    _log_line(archive, 30.5, entity="Q")
+
+    slate = archive.get_slate_lines("WNBA", "PTS", "2026-05-08", ["P", "Q", "R"])
+
+    assert slate == {"P": (24.0, 24.0), "Q": (0.0, 30.5), "R": (0.0, 0.0)}
+    for player, lines in slate.items():
+        key = ("WNBA", "PTS", "2026-05-08", player)
+        assert lines == (archive.get_line(*key), archive.get_reference_line(*key))
+    unreadable = ("WNBA", "PTS", "TBD", "P")
+    assert archive.get_slate_lines(*unreadable[:3], ["P"]) == {
+        "P": (archive.get_line(*unreadable), archive.get_reference_line(*unreadable))
+    }
 
 
 def _seed_game_lines(archive):
@@ -468,6 +492,52 @@ def test_archive_auto_migrates_pre_observed_at_schema(tmp_path, monkeypatch):
         with __import__("contextlib").suppress(Exception):
             a._connection.close()
         Archive._instance._initialized = False
+
+
+def test_the_schema_upgrade_runs_once_per_version_and_not_on_every_connect(tmp_path, monkeypatch):
+    """An unstamped or older archive is upgraded and stamped; a current one is left as it is."""
+    import duckdb
+
+    db_path = tmp_path / "archive.duckdb"
+    monkeypatch.setenv("SPORTSTRADAMUS_ARCHIVE_DB", str(db_path))
+
+    def reopened_after(*statements):
+        """What a fresh process finds: the odds columns and the stamp once ``Archive`` connects."""
+        if Archive._instance is not None:
+            with contextlib.suppress(Exception):
+                Archive._instance._connection.close()
+            Archive._instance._initialized = False
+        if statements:
+            con = duckdb.connect(str(db_path))
+            for statement in statements:
+                con.execute(statement)
+            con.close()
+        a = Archive()
+        try:
+            stamp = a._connection.execute("SELECT version FROM schema_version").fetchall()
+            return a._table_columns("odds"), stamp
+        finally:
+            a._connection.close()
+            Archive._instance._initialized = False
+
+    # ``sample_ts`` is a column the upgrade pass drops, so it tells whether the pass ran.
+    leftover = "ALTER TABLE odds ADD COLUMN sample_ts TIMESTAMP"
+
+    columns, current = reopened_after()
+    assert "sample_ts" not in columns
+    assert len(current) == 1
+
+    columns, stamp = reopened_after(leftover)
+    assert "sample_ts" in columns, "a current archive is not upgraded again"
+    assert stamp == current
+
+    columns, stamp = reopened_after("UPDATE schema_version SET version = version - 1")
+    assert "sample_ts" not in columns, "an older archive is upgraded"
+    assert stamp == current
+
+    columns, stamp = reopened_after(leftover, "DROP TABLE schema_version")
+    assert "sample_ts" not in columns, "an unstamped archive is upgraded"
+    assert stamp == current
 
 
 # --------------------------------------------------------------------------

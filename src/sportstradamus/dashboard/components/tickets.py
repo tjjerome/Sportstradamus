@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import json
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
@@ -53,17 +54,16 @@ def _leg_outcomes(row: pd.Series) -> list[tuple[str, str]]:
     ]
 
 
-def _value(row: pd.Series, status: str) -> tuple[str, float | None]:
+def _value(row: pd.Series, status: str) -> tuple[str, Decimal | None]:
     """``(label, dollar_amount)``: realized "Return" once graded, potential "To win" while
     still pending. ``None`` when no payout was recorded: nightly grades a slip locked before
     payout tiers were stored as ``partial`` without knowing what it paid.
     """
-    stake = float(row.get("stake", 0.0) or 0.0)
     if status == "pending":
         multiplier = float(row.get("payout_multiplier", 0.0) or 0.0)
-        return "To win", stake * multiplier
+        return "To win", row["stake"] * Decimal(str(multiplier))
     realized = row.get("payout_realized")
-    return "Return", stake * float(realized) if pd.notna(realized) else None
+    return "Return", row["stake"] * Decimal(str(realized)) if pd.notna(realized) else None
 
 
 def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
@@ -94,7 +94,7 @@ def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
                 "legs": _leg_outcomes(row),
                 "ev": float(row["ev"]) if pd.notna(row.get("ev")) else None,
                 "model_ev": float(row["model_ev"]) if pd.notna(row["model_ev"]) else None,
-                "stake": float(row.get("stake", 0.0) or 0.0),
+                "stake": row["stake"],
                 "value_label": value_label,
                 "value": value,
             }
@@ -120,6 +120,12 @@ _TICKETS_PER_ROW = 2
 # has no per-side/per-color border of its own — a top strip is the plain-HTML equivalent
 # that still nests inside the container ahead of the native st.* calls below it).
 _RAIL_HEIGHT_PX = 4
+# Whole dollars below this read a 40-cent stake as $0, so a small slip looked free.
+_CENTS_BELOW = 10
+
+
+def _dollars(amount: Decimal) -> str:
+    return f"${amount:,.2f}" if abs(amount) < _CENTS_BELOW else f"${amount:,.0f}"
 
 
 def render_tickets(tickets: list[dict]) -> None:
@@ -129,8 +135,8 @@ def render_tickets(tickets: list[dict]) -> None:
         for card_col, ticket in zip(cols, tickets[i : i + _TICKETS_PER_ROW], strict=False):
             with card_col, st.container(border=True):
                 st.markdown(
-                    f'<div style="height:{_RAIL_HEIGHT_PX}px;margin:-1px -1px 10px -1px;'
-                    f"border-radius:3px 3px 0 0;"
+                    f'<div style="height:{_RAIL_HEIGHT_PX}px;margin:-1px -1px 12px -1px;'
+                    f"border-radius:4px 4px 0 0;"
                     f'background:{html.escape(str(ticket["color"]), quote=True)}"></div>',
                     unsafe_allow_html=True,
                 )
@@ -142,10 +148,10 @@ def render_tickets(tickets: list[dict]) -> None:
                     st.caption(f"{label}  :{_OUTCOME_COLOR_KEYWORD[outcome]}[{tag}]")
                 metrics = [
                     *ev_metrics(ticket["ev"], ticket["model_ev"]),
-                    ("Stake", f"${ticket['stake']:,.0f}"),
+                    ("Stake", _dollars(ticket["stake"])),
                     (
                         ticket["value_label"],
-                        "—" if ticket["value"] is None else f"${ticket['value']:,.0f}",
+                        "—" if ticket["value"] is None else _dollars(ticket["value"]),
                     ),
                 ]
                 stat_strip([Stat(label, value) for label, value in metrics])

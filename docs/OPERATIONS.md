@@ -48,9 +48,11 @@ step joins the job of its cadence as a stage (`helpers/stages.py`), never a new 
 A pull that moves `pyproject.toml` or `poetry.lock` runs `poetry install` before the job
 starts, inside the job's time limit, and logs `PULL_INSTALL job=<job> ok`. If the install
 fails the log line is `PULL_WARN job=<job> reason=poetry_install_failed` and the job runs the
-new code on the old packages. The import guard
-(`tests/golden/test_declared_dependencies.py`) keeps every module the package imports
-declared in the main group, so the lock always names what the code needs.
+new code on the old packages. Release 5.1.0 is such a pull: its lock moves 20 packages
+(Streamlit, numba and optuna among them) and drops cvxpy with its solvers, so the first job
+after it carries the install.
+The import guard (`tests/golden/test_declared_dependencies.py`) keeps every module the
+package imports declared in the main group, so the lock always names what the code needs.
 
 ## Recommended Cron
 
@@ -112,8 +114,13 @@ status=<verdict> duration=… limit=…`, then the run's stages as
 failed: score Sleeper (KeyError: 'Platform')
 skipped: entries Sleeper (needs score Sleeper)
 unfinished: history
+notes: 2 captures not written: NBA lineup, Underdog poll
 slowest: score Underdog 630s, update NFL 212s, entries Underdog 190s
 ```
+
+`notes:` carries what a run reports without failing (`helpers/stages.py` `note`): the
+captures `prophecize` could not write, and `meditate`'s ship-gate warnings. It shows the
+first three notes and counts the rest; the log holds them all.
 
 The verdict is `ok`, `fail` (a non-zero exit), `overran` (a clean run that ended past its
 limit) or `killed` (`unfinished` names the stage it was in). Every verdict but `ok` pings
@@ -138,7 +145,8 @@ makes requests.
   (back to 2023-05-03, newest game-date first across leagues) with what the day's
   game-market share and the morning's props share left unspent (couplings, below).
 - `fp fetch`, due Thursdays: Fantasy Points endpoint snapshots; needs a fresh session cookie
-  ([fantasypoints.md](fantasypoints.md)).
+  ([fantasypoints.md](fantasypoints.md)). It fails when every tool comes back empty for a
+  week already played; from July until Week 1 finishes the empty replies pass.
 - `ctg fetch`, due Mondays, November through April: Cleaning the Glass's NBA player tables,
   regular season to date; needs the CTG cookie in prod's `creds/keys.json`
   ([cleaningtheglass.md](cleaningtheglass.md)). The tables stop changing after April;
@@ -538,7 +546,8 @@ Quick checks when collection or serving looks wrong:
   power-play shots and share): the hourly update fills only the last two weeks.
   `sportstradamus admin backfill-gamelog --league NHL --reports [--season N]` fills history from
   the NHL stats service (100 rows a request: ~13 min a season). It rewrites the gamelog, so on
-  prod run it in a gap with no `prophecize`.
+  prod run it in a gap with no `prophecize`. `--dry-run`, for either league, counts the rows
+  and games a run would fill, fetching and writing nothing.
 - **MLB pitch columns blank on old rows** (`PITCH_COLUMNS`, `stats/mlb_pitch.py`): the update
   writes them only for the games it logs. `sportstradamus admin backfill-gamelog --league MLB
   [--season N]` re-reads Savant's game feed for every lacking game, a second apart (~3.3 s a game:
@@ -577,7 +586,8 @@ Quick checks when collection or serving looks wrong:
 - **A ledger stage fails** when the latest board is over two hours old or the paper
   selection fails. Check the publish and entry replay board stages. After a fresh
   publish, retry with `sportstradamus bet ledger-commit --run-slot morning` (use
-  `afternoon` from 17:00 Central). Replaying a committed board adds nothing.
+  `afternoon` from 17:00 Central). Replaying a committed board adds nothing; on a board
+  still over two hours old the command says to run `prophecize` and exits 1.
 - **Whole league unfit to serve** (retrain in flight, schema break): prefix the
   cron line with `SPORTSTRADAMUS_HOLD_LEAGUES=NFL` (comma-separated for several).
   `league_is_live` then reports the league idle, so `prophecize` skips it while

@@ -105,6 +105,8 @@ old `/v2/ds/all/tools` — so every entry comes from a captured request:
 
    The endpoint lands in
    `src/sportstradamus/data/config/fantasypoints_endpoints.json`.
+   Only a GET is accepted: the fetcher sends nothing else, so `import-curl`
+   refuses a curl that carries `-X POST` or a body.
 
 `Authorization`, `Cookie` and `User-Agent` are stripped automatically (they
 come from `creds/keys.json`), along with the browser telemetry a "Copy as
@@ -127,10 +129,6 @@ literal would be a lie rather than a bug — `--replace` normalises it
 either way. Keep every *other* captured filter: `mode=offense|defense`,
 `positions=`, and any situational slice (`down=3`, `ydsToScoreMax=10`,
 `scoreDiffMin=7`) are what define the entry.
-
-`--season-long` at `import-curl` time (or `"weekly": false` in the catalog
-entry) only records the cadence that `fetch fp list` shows: `run`, `backfill`
-and `season` fetch a season-long entry each week like any other.
 
 #### Patching an existing entry (`--replace`)
 

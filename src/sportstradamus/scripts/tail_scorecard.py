@@ -41,6 +41,7 @@ from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, key_rng, platform_payout
 from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, atomic_write_parquet, read_history
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.offer_records import (
     MAX_CONFIDENCE,
     SCORED_RECORD_COLS,
@@ -56,7 +57,6 @@ from sportstradamus.scripts.tail_pricing import (
     price_dumps,
     served_market_ev,
 )
-from sportstradamus.spiderLogger import logger
 from sportstradamus.training.graduation import DESCRIPTIVE_MIN_SELECTED
 
 TEST_SETS_DIR = Path(str(pkg_resources.files(data) / "test_sets"))

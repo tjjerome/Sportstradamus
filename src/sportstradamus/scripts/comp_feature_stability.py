@@ -330,7 +330,8 @@ def format_tally(results: pd.DataFrame) -> str:
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option(
-    "--output",
+    "--out",
+    "output",
     default=DEFAULT_OUTPUT_PATH,
     show_default=True,
     help="Output CSV path for the per-(feature, position) decision table.",

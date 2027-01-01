@@ -1,4 +1,4 @@
-Usage: sportstradamus admin play-replay [OPTIONS]
+Usage: sportstradamus report play-replay [OPTIONS]
 
   Score each play's legs, and the engine's own entries, in money over a window
   of game dates.
@@ -8,11 +8,11 @@ Options:
                        box's data/runtime/history.parquet).
   --entries DIRECTORY  Directory of the parlay history's day files (default:
                        this box's data/runtime/parlay_hist).
-  --since [%Y-%m-%d]   First game date scored. A prop counts once from
+  --start [%Y-%m-%d]   First game date scored. A prop counts once from
                        COUNT_ONCE_FROM, and history holds both sides' payouts
                        and the opponent that names a leg's game from 2026-10-05.
                        [default: 2026-10-09]
-  --until [%Y-%m-%d]   Last game date scored (default: every settled leg).
+  --end [%Y-%m-%d]     Last game date scored (default: every settled leg).
   --out DIRECTORY      Directory play_record.parquet and entry_record.parquet
                        land in.  [default: /tmp/play_replay]
   --walk-forward       Price each game date's EV from fits on earlier dates

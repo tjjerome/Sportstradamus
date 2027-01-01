@@ -47,6 +47,7 @@ from sportstradamus.helpers.io import (
     atomic_write_parquet,
     read_parquet_safe,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.simulation import game_lines, scripts, snapshot, store
 from sportstradamus.simulation.baseball import live as baseball
 from sportstradamus.simulation.basketball import live as basketball
@@ -55,7 +56,6 @@ from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.hockey import live as hockey
 from sportstradamus.simulation.inputs import GAME_DAY_ZONE, Game, line_quotes, named_games
 from sportstradamus.simulation.run import Simulated, chances_and_legs, read_game
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each offer.

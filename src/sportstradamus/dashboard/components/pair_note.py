@@ -10,8 +10,8 @@ from collections.abc import Mapping, Sequence
 
 import streamlit as st
 
-from sportstradamus.dashboard.slip_engine import REFUSED_MODIFIER, SlipScore
 from sportstradamus.leg_schema import leg_label
+from sportstradamus.strategies.slip_engine import REFUSED_MODIFIER, SlipScore
 
 
 def render_pair_note(score: SlipScore, legs: Sequence[Mapping], platform: str) -> None:

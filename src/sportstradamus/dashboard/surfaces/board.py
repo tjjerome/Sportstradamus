@@ -32,11 +32,11 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.lenses import price_board, unlocked
-from sportstradamus.dashboard.slip_engine import slip_correlation
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import market_display_name
 from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.prediction.team_legs import is_line
+from sportstradamus.strategies.slip_engine import slip_correlation
 
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
@@ -85,6 +85,29 @@ SORTS = {
     "Starts": (columns.STARTS, True),
 }
 
+# The sort, the search and each filter as the Board last left them, by widget key, opening on
+# these. Streamlit drops a widget's value when another page opens, whatever its key, so the
+# page hands each widget its kept one before drawing it, as lab_filters does for the Lab's.
+# The two range sliders are not kept: their ends are the rows' own, which every other filter
+# moves.
+_KEPT = "board_filters"
+_OPENS_ON = {
+    "board_sort": "EV",
+    "board_search": "",
+    "board_today": True,
+    "board_alts": False,
+    "board_corr": False,
+    "board_level": "All",
+    "board_side": "All",
+    "board_leagues": [],
+    "board_markets": [],
+}
+kept = st.session_state.setdefault(_KEPT, {})
+for widget, opening in _OPENS_ON.items():
+    st.session_state[widget] = kept[widget] = st.session_state.get(
+        widget, kept.get(widget, opening)
+    )
+
 platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
 with platform_col:
     platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
@@ -92,7 +115,6 @@ other_platform = holds_other_app(platform)
 sort_key = sort_col.segmented_control(
     "Sort by",
     list(SORTS),
-    default="EV",
     required=True,
     key="board_sort",
     label_visibility="collapsed",
@@ -109,16 +131,13 @@ if other_platform:
 filter_host = st.expander("Filters")
 with filter_host:
     today_col, alt_col, corr_col = st.columns(3)
-    today_only = today_col.toggle("Today only", value=True, key="board_today")
-    show_alts = alt_col.toggle("Show alt lines", value=False, key="board_alts")
-    corr_only = corr_col.toggle(
-        "Correlated with slip only", value=False, key="board_corr", disabled=not legs
-    )
+    today_only = today_col.toggle("Today only", key="board_today")
+    show_alts = alt_col.toggle("Show alt lines", key="board_alts")
+    corr_only = corr_col.toggle("Correlated with slip only", key="board_corr", disabled=not legs)
     level_col, side_col = st.columns(2)
     level = level_col.segmented_control(
         "Lines",
         ["All", "Players", "Teams"],
-        default="All",
         required=True,
         key="board_level",
         wrap=True,
@@ -126,7 +145,6 @@ with filter_host:
     side = side_col.segmented_control(
         "Side",
         ["All", "Over", "Under"],
-        default="All",
         required=True,
         key="board_side",
         wrap=True,
@@ -135,7 +153,12 @@ with filter_host:
     with league_col:
         leagues = sorted(offers["League"].dropna().unique())
         selected_leagues = st.multiselect(
-            "League", leagues, placeholder="All leagues", wrap=True, label_visibility="collapsed"
+            "League",
+            leagues,
+            placeholder="All leagues",
+            wrap=True,
+            key="board_leagues",
+            label_visibility="collapsed",
         )
     with market_col:
         # Streamlit keys a chip by its text, and several markets share a name (each app's fantasy
@@ -158,6 +181,7 @@ with filter_host:
             list(market_chips),
             placeholder="All markets",
             wrap=True,
+            key="board_markets",
             label_visibility="collapsed",
         )
         selected_markets = set().union(*(market_chips[chip] for chip in chips))
@@ -246,6 +270,8 @@ grid_df["Offer Row"] = filtered.index
 # rows, so minutes from now would make each rerun a new grid with the click on it forgotten.
 grid_df[columns.STARTS] = columns.start_epoch_ms(filtered)
 grid_df["Slip Corr"] = paired
+# A line's label in the Player column already names its market.
+grid_df.loc[filtered["Market Level"].ne("player"), "Market Display"] = ""
 games = filtered["Game Market"].notna()
 if games.any():
     grid_df.loc[games & grid_df["Boost"].eq(0), "Boost"] = None
@@ -283,6 +309,8 @@ numeric_cols = [
     )
     if c in grid_df.columns
 ]
+# One sport or one league chosen puts the same League in every row.
+one_league = st.session_state["sport"] != "All" or len(selected_leagues) == 1
 if level == "Teams" and (snapshot["Market Level"] == "player").all():
     selected_rows = []
     coming_scar("Game lines", LINES_LANE)
@@ -297,7 +325,7 @@ else:
         header_help=columns.HELP,
         percent_cols=["Win %", "Kelly"],
         signed_percent_cols=["Cons Edge", "App gap"],
-        dash_cols=["Proj"],
+        dash_cols=["Proj", "Cons Edge"],
         decimal_cols=["EV"],
         countdown_cols=[columns.STARTS],
         rail_col="Above break-even",
@@ -316,6 +344,7 @@ else:
             "Above break-even",
             "Platform",
             "Slip Corr",
+            *(["League"] if one_league else []),
         ],
         label_cols={"Player": "Subject"},
     )

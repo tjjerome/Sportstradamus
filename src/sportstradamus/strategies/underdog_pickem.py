@@ -20,8 +20,8 @@ import pandas as pd
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers.io import read_ledger_pool
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.leg_schema import leg_label
-from sportstradamus.spiderLogger import logger
 from sportstradamus.strategies._pickem_emit import emit_yaml, rank_and_dedupe
 
 _RECOMMENDATIONS_DIR = Path("data") / "recommendations"

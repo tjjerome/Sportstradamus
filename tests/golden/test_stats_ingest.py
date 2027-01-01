@@ -96,7 +96,7 @@ def test_full_clean_is_due_once_the_season_held_is_over_or_when_forced(monkeypat
 
 
 def test_force_env_pins_manual_season_start(gates) -> None:
-    # reset_stat_structs replays historical seasons by overriding
+    # A forced rebuild replays historical seasons by overriding
     # season_start; the bypass must not let the feed clobber that.
     gates.setattr(odds_budget, "season_opener", lambda league: _FEED_OPENER)
     gates.setenv("SPORTSTRADAMUS_FORCE_UPDATE", "1")

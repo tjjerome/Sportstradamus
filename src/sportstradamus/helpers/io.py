@@ -22,9 +22,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from sportstradamus import data
+from sportstradamus.helpers.frames import concat_rows
 
 # Layout: data/config/ (live configs), data/runtime/ (job state),
 # data/training/ (training outputs), data/leagues/{league}/ (per-league files),
@@ -98,13 +100,13 @@ MODEL_STATS_PATH = _TRAINING_DIR / "model_stats.parquet"
 # by code (parquet is the authoritative source on disagreement).
 MODEL_STATS_CSV_PATH = _TRAINING_DIR / "model_stats.csv"
 LIVE_METRICS_PATH = _RUNTIME_DIR / "live_metrics_per_market.parquet"
-# Selected-tail scorecard, one row per cell, written by `admin tail-scorecard --parquet`;
+# Selected-tail scorecard, one row per cell, written by `report tail-scorecard --parquet`;
 # a monitor read beside Gate 1 and Gate 2, never a gate (docs/handoffs/train-live-gap.md).
 TAIL_SCORECARD_PATH = _TRAINING_DIR / "tail_scorecard.parquet"
 # Live half of that read: the recommended cohort's (read - hit) per cell over the
 # graduation window, written nightly by reflect.
 LIVE_GAP_PATH = _RUNTIME_DIR / "live_gap_per_cell.parquet"
-# Offline realized-money replay, one row per scope, written by `admin realized-replay --parquet`;
+# Offline realized-money replay, one row per scope, written by `report realized-replay --parquet`;
 # a report beside the tail scorecard, never a gate (docs/ship_gate.md).
 REALIZED_REPLAY_PATH = _TRAINING_DIR / "realized_replay.parquet"
 # Precomputed strategy x horizon profit-sim grid (Receipts reads it instead of
@@ -402,6 +404,9 @@ def read_history(path: Path | str | None = None) -> pd.DataFrame:
     frame back, as prophecize and the nightly job do, heals the file.
     """
     history = read_parquet_safe(HISTORY_PATH if path is None else path)
+    # pyarrow's allocator keeps the decode buffers it has freed, about a gigabyte on a year of
+    # history, and the jobs that read this file run close to the production box's memory.
+    pa.default_memory_pool().release_unused()
     for column, fill in _HISTORY_FILL.items():
         if column not in history:
             history[column] = fill
@@ -471,7 +476,7 @@ def upsert_parlay_hist(new_df: pd.DataFrame, dedup_subset: list[str]) -> None:
         day_new = new_df.loc[new_df["Date"] == day]
         day_old = read_parquet_safe(_parlay_day_path(day))
         if not day_old.empty:
-            day_new = pd.concat([day_new, day_old], ignore_index=True)
+            day_new = concat_rows([day_new, day_old], ignore_index=True)
         _write_parlay_day(day_new.drop_duplicates(subset=dedup_subset, ignore_index=True), day)
 
 
@@ -529,7 +534,7 @@ def read_parlay_hist(
     frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame()
-    df = pd.concat(frames, ignore_index=True)
+    df = concat_rows(frames, ignore_index=True)
     for col in _PARLAY_LIST_COLS:
         if col in df.columns:
             df[col] = df[col].apply(_list_to_tuple)
@@ -559,9 +564,23 @@ def read_story_log(days: list[str] | None = None) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+# A slip's dollars, exact to the cent a stake is cut to; twelve digits hold any bankroll.
+_SLIP_MONEY = pd.ArrowDtype(pa.decimal128(12, 2))
+_SLIP_MONEY_COLS = ["bankroll", "stake"]
+
+
+def _slip_money(slips: pd.DataFrame) -> pd.DataFrame:
+    """``slips`` with its dollar columns as decimals; a file from before they were holds floats."""
+    return slips.astype(dict.fromkeys(slips.columns.intersection(_SLIP_MONEY_COLS), _SLIP_MONEY))
+
+
+def _write_slips(slips: pd.DataFrame, path: Traversable) -> None:
+    atomic_write_parquet(_slip_money(slips), path)
+
+
 def read_user_slips() -> pd.DataFrame:
     """Return saved user slips, or an empty DataFrame when none are on disk."""
-    return read_parquet_safe(USER_SLIPS_PATH)
+    return _slip_money(read_parquet_safe(USER_SLIPS_PATH))
 
 
 def upsert_user_slip(row: dict) -> None:
@@ -570,18 +589,17 @@ def upsert_user_slip(row: dict) -> None:
     "Lock it in" on a fresh slip appends; editing a locked slip and re-locking
     replaces its row in place (a re-lock resets the grading columns to pending).
     """
-    existing = read_user_slips()
-    if not existing.empty and "slip_id" in existing.columns:
-        existing = existing.loc[existing["slip_id"] != row["slip_id"]]
-        combined = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
-    else:
-        combined = pd.DataFrame([row])
-    atomic_write_parquet(combined, USER_SLIPS_PATH)
+    kept = [
+        slip for slip in read_user_slips().to_dict("records") if slip["slip_id"] != row["slip_id"]
+    ]
+    # From records, so a column takes its type from the slips that hold a value in it. A concat
+    # reaches the same types only while pandas ignores an all-missing column, which pandas 3 ends.
+    _write_slips(pd.DataFrame([*kept, row]), USER_SLIPS_PATH)
 
 
 def write_user_slips(df: pd.DataFrame) -> None:
     """Atomically rewrite the whole user-slips table (nightly grading writeback)."""
-    atomic_write_parquet(df, USER_SLIPS_PATH)
+    _write_slips(df, USER_SLIPS_PATH)
 
 
 def delete_user_slip(slip_id: str) -> None:
@@ -589,12 +607,12 @@ def delete_user_slip(slip_id: str) -> None:
     existing = read_user_slips()
     if existing.empty or "slip_id" not in existing.columns:
         return
-    atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
+    _write_slips(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
 
 
 def read_settled_slips() -> pd.DataFrame:
     """Return archived settled slips, or an empty DataFrame before the first one settles."""
-    return read_parquet_safe(USER_SLIPS_SETTLED_PATH)
+    return _slip_money(read_parquet_safe(USER_SLIPS_SETTLED_PATH))
 
 
 def archive_settled_slips(settled: pd.DataFrame) -> None:
@@ -605,7 +623,7 @@ def archive_settled_slips(settled: pd.DataFrame) -> None:
     existing = read_settled_slips()
     if not existing.empty:
         existing = existing.loc[~existing["slip_id"].isin(settled["slip_id"])]
-    atomic_write_parquet(pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
+    _write_slips(concat_rows([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
 
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"

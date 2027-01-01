@@ -112,7 +112,10 @@ def games(stat_data: StatsMLB) -> list[Game]:
 
 @cache
 def _scheduled(day: str) -> list[Game]:
-    """The games statsapi lists for the week from ``day``, read once a process."""
+    """The games statsapi lists for the week from ``day``, read once a process.
+
+    Both reads give up at the timeout ``stats.mlb`` binds to statsapi's ``get``.
+    """
     teams = statsapi.get("teams", {"sportId": MLB_SPORT_ID})
     listed = statsapi.schedule(start_date=day, end_date=f"{pd.Timestamp(day) + _AHEAD:%Y-%m-%d}")
     return [

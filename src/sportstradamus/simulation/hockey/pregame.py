@@ -97,7 +97,11 @@ def ice_time(inputs: HockeyInputs, active: np.ndarray, night: np.ndarray) -> np.
 
 
 def _in_net(inputs: HockeyInputs, uniform: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Each side's starter by the goalies' chances to start, and the likeliest of the rest."""
+    """Each side's starter by the goalies' chances to start, and the likeliest of the rest.
+
+    A side that lists one goalie, as a new team does before anybody has been in net for it,
+    has him for both.
+    """
     starter, relief = (np.empty(uniform.shape, dtype=np.int64) for _ in range(2))
     for side in range(2):
         goalies = np.flatnonzero((inputs.team == side) & (inputs.group < 0))
@@ -105,5 +109,7 @@ def _in_net(inputs: HockeyInputs, uniform: np.ndarray) -> tuple[np.ndarray, np.n
         order = goalies[np.argsort(-chance, kind="stable")]
         reached = np.cumsum(chance) / chance.sum()
         starter[:, side] = goalies[(uniform[:, [side]] >= reached[:-1]).sum(axis=1)]
-        relief[:, side] = np.where(starter[:, side] == order[0], order[1], order[0])
+        # The second likeliest, or the only one.
+        behind = order[:2][-1]
+        relief[:, side] = np.where(starter[:, side] == order[0], behind, order[0])
     return starter, relief

@@ -20,6 +20,7 @@ from sportstradamus.dashboard.columns import market_titles
 from sportstradamus.dashboard.components.grid import render_themed_grid
 from sportstradamus.dashboard.components.hero import empty_mark, legend_mark, reading, section
 from sportstradamus.dashboard.data import format_ts, load_sim_fits, load_sim_health, sport_filtered
+from sportstradamus.dashboard.viewport import is_mobile
 
 # reflect checks every league nightly, so a league's newest check this old means one was missed.
 _STALE_HOURS = 36
@@ -72,6 +73,9 @@ _COLUMN_PX = {
     "Rows": 84,
     "Detail": 390,
 }
+# On a phone the seven leave a word no room, so the table keeps these three, at these widths: a
+# drift check's sentence states its value against its limit.
+_PHONE_COLUMN_PX = {"Status": 110, "Check": 110, "Detail": 170}
 # How far a date axis reaches back from its newest point, and past it. Over a shorter span plotly
 # ticks by the hour, and every tick reads as the same day; with no room past it, a point on an
 # axis widened that way is drawn half off the edge.
@@ -198,12 +202,13 @@ def _checks_grid(tonight: pd.DataFrame) -> None:
             "Detail": rows["detail"],
         }
     )
+    widths = _PHONE_COLUMN_PX if is_mobile() else _COLUMN_PX
     render_themed_grid(
-        table,
+        table[list(widths)],
         numeric_cols=["Value", "Limit", "z", "Rows"],
         dash_cols=["Value", "Limit", "z"],
         header_help=_HELP,
-        col_widths=_COLUMN_PX,
+        col_widths=widths,
         rail_col="Status",
         rail_colors=_RAILS,
         height=_TABLE_PX,

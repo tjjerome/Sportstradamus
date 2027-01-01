@@ -48,6 +48,7 @@ from sportstradamus.helpers.io import (
     atomic_write_parquet,
     read_history,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PICKEM
 from sportstradamus.model.offer_records import MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
 from sportstradamus.scripts.tail_pricing import (
@@ -62,7 +63,6 @@ from sportstradamus.scripts.tail_scorecard import (
     replay_edge_rule,
     with_live_sides,
 )
-from sportstradamus.spiderLogger import logger
 from sportstradamus.training.labels import over_label
 
 # A sportsbook row priced within this of even is a market-centre line (the L2 frozen definition).
@@ -406,8 +406,21 @@ def _echo_report(table: pd.DataFrame) -> None:
         )
 
 
+def write_replay(table: pd.DataFrame, path: Path, leagues: set[str]) -> None:
+    """Write the scope rows; a --league run replaces its own leagues' rows and keeps the rest."""
+    if leagues and path.exists():
+        existing = pd.read_parquet(path)
+        table = pd.concat([existing[~existing["league"].isin(leagues)], table], ignore_index=True)
+    atomic_write_parquet(table, path)
+
+
 @click.command()
-@click.option("--league", "leagues", multiple=True, help="Replay only these leagues (repeatable).")
+@click.option(
+    "--league",
+    "leagues",
+    multiple=True,
+    help="Replay only these leagues (repeatable); the parquet keeps the other leagues' rows.",
+)
 @click.option(
     "--test-sets-dir",
     type=click.Path(path_type=Path),
@@ -436,7 +449,8 @@ def _echo_report(table: pd.DataFrame) -> None:
     help="Test rows dated before this are the cell, league and l2 scopes' offline sample.",
 )
 @click.option(
-    "--live-since",
+    "--live-start",
+    "live_since",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=realized.COUNT_ONCE_FROM.strftime("%Y-%m-%d"),
     show_default=True,
@@ -444,7 +458,8 @@ def _echo_report(table: pd.DataFrame) -> None:
     "(count-once holds from COUNT_ONCE_FROM).",
 )
 @click.option(
-    "--live-until",
+    "--live-end",
+    "live_until",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=None,
     help="Live legs, and the posted scope's offline legs, dated before this day count "
@@ -477,7 +492,8 @@ def main(
     """Replay the 5%-edge rule on held-out rows at posted rungs and market lines; read it against live."""
     before, since = pd.Timestamp(offline_before), pd.Timestamp(live_since)
     until = pd.Timestamp(live_until) if live_until else None
-    paths = dump_paths(test_sets_dir, {lg.upper() for lg in leagues})
+    asked = {lg.upper() for lg in leagues}
+    paths = dump_paths(test_sets_dir, asked)
     history = read_history()
     live = live_recommended(history, since, until)
     offline, skipped = load_offline(paths, before)
@@ -497,6 +513,6 @@ def main(
         computed_at=pd.Timestamp(datetime.now(UTC)).tz_localize(None),
     )[list(REPLAY_COLUMNS)].astype({"agrees": "boolean", "l2_flag": "boolean"})
     atomic_write_csv(table, out)
-    atomic_write_parquet(table, parquet)
+    write_replay(table, parquet, asked)
     _echo_report(table)
     click.echo(f"wrote {len(table)} rows to {out} and {parquet}")

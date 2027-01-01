@@ -106,6 +106,15 @@ LEAGUE_CLASSES = {
     "NHL": StatsNHL,
 }
 
+# The stages whose counts resolve_meta.json holds, by the word its closing line and the
+# dashboard use for each: a failed one is named there, since it has no count to show.
+RESOLVE_STAGES = {
+    "grade history": "history",
+    "grade parlays": "parlays",
+    "grade slips": "slips",
+    "settle ledger": "ledger",
+}
+
 # Rolling windows for live-metrics aggregation (Stage 0 deliverable 0.2).
 # 7-day catches recency drift; 30-day is the graduation gate window.
 LIVE_METRICS_WINDOWS = (7, 30)
@@ -587,6 +596,7 @@ def run(league, skip_update, history_only, log_level):
         "grade slips", resolve_user_slips, stats, history_only
     ) or (None, None)
     n_resolved_ledger = stages.run("settle ledger", resolve_ledger, stats, history_only)
+    # Needs nothing: a night whose grading failed still says so where the dashboard reads it.
     stages.run(
         "resolve meta",
         write_resolve_meta,
@@ -596,7 +606,7 @@ def run(league, skip_update, history_only, log_level):
         n_resolved_slips,
         n_cleared_slips,
         n_resolved_ledger,
-        needs=graded,
+        failed=[label for stage, label in RESOLVE_STAGES.items() if stage in stages.failed],
     )
     stages.run("live metrics", _precompute_live_metrics, history, needs=graded)
     stages.run("realized by side", precompute_realized_by_side, history, needs=graded)
@@ -894,8 +904,21 @@ def resolve_ledger(stats, history_only):
 
 
 def write_resolve_meta(
-    history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_cleared_slips, n_resolved_ledger
+    history,
+    n_resolved_hist,
+    n_resolved_parl,
+    n_resolved_slips,
+    n_cleared_slips,
+    n_resolved_ledger,
+    *,
+    failed: list[str],
 ):
+    """Record the night's counts and print them; ``failed`` names what did not resolve.
+
+    A failed stage hands back no count and, for the history, no table: its figures are null
+    in the file and read "failed" in the closing line, so neither passes for a quiet night's 0.
+    """
+    graded = "history" not in failed
     meta = {
         "last_run": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "history_resolved": n_resolved_hist,
@@ -903,16 +926,21 @@ def write_resolve_meta(
         "slips_resolved": n_resolved_slips,
         "slips_cleared": n_cleared_slips,
         "ledger_resolved": n_resolved_ledger,
-        "history_total": len(history),
-        "history_pending": int(history["Actual"].isna().sum()),
+        "history_total": len(history) if graded else None,
+        "history_pending": int(history["Actual"].isna().sum()) if graded else None,
+        "failed": failed,
     }
     # Atomic: the dashboard reads this file while the job runs and fails on half a file.
     atomic_write_json(meta, pkg_resources.files(data) / "runtime" / "resolve_meta.json")
 
-    click.echo(
-        f"Done. History: {n_resolved_hist} resolved. "
-        f"Parlays: {n_resolved_parl} resolved. "
-        f"Slips: {n_resolved_slips} graded, {n_cleared_slips} cleared. "
-        f"Ledger: {n_resolved_ledger} settled. "
-        f"Last run: {meta['last_run']}"
+    counts = {
+        "history": f"{n_resolved_hist} resolved",
+        "parlays": f"{n_resolved_parl} resolved",
+        "slips": f"{n_resolved_slips} graded, {n_cleared_slips} cleared",
+        "ledger": f"{n_resolved_ledger} settled",
+    }
+    closing = " ".join(
+        f"{label.capitalize()}: {'failed' if label in failed else count}."
+        for label, count in counts.items()
     )
+    click.echo(f"Done. {closing} Last run: {meta['last_run']}")

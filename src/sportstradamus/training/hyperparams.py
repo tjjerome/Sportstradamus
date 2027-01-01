@@ -209,17 +209,22 @@ def run_hyper_opt(
     if silence:
         optuna.logging.set_verbosity(optuna.logging.WARNING)
 
+    # optuna 5 made the multivariate sampler and constant_liar the defaults; naming the old
+    # ones keeps the search the independent TPE every stored model was tuned by.
     if calibration_penalty is not None:
         # ``.get`` with inf: a trial that died before tagging pit_ks reads as infeasible,
-        # not a crash. constraints_func is optuna-@experimental but 4-years-stable; its
-        # wiring is pinned by tests/golden/test_calibration_levers.py.
+        # not a crash. optuna 5 deprecates constraints_func for Trial.set_constraint and
+        # removes it in 7; the pin stops short of that. Its wiring is pinned by
+        # tests/golden/test_calibration_levers.py.
         sampler = TPESampler(
+            multivariate=False,
+            constant_liar=False,
             constraints_func=lambda t: (
                 t.user_attrs.get("pit_ks", float("inf")) - penalty_threshold,
-            )
+            ),
         )
     else:
-        sampler = TPESampler()
+        sampler = TPESampler(multivariate=False, constant_liar=False)
 
     study = optuna.create_study(
         sampler=sampler,
@@ -252,9 +257,7 @@ def run_hyper_opt(
 
     logger.info("  Best trial:")
     opt_param = study.best_trial
-    opt_param.params["opt_rounds"] = int(
-        study.trials_dataframe()["user_attrs_opt_round"][study.trials_dataframe()["value"].idxmin()]
-    )
+    opt_param.params["opt_rounds"] = opt_param.user_attrs["opt_round"]
 
     logger.info("    Value: %s", opt_param.value)
     logger.info("    Params:")

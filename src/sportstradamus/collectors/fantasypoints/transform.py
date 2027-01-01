@@ -27,6 +27,7 @@ import pandas as pd
 from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.fantasypoints.column_map import apply_column_map
 from sportstradamus.collectors.tabular import PLAYER_DATA_BASE, TEAM_DATA_BASE
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 
 # Catalog entries are named ``{context}_{slug_underscore}``, in the order the prefixes are
 # tried. ``opponent`` rows are defensive aggregates — still team-level data — so they land
@@ -61,13 +62,6 @@ _MODE_SUFFIX = {
     "season_to_date": "_s2d",
     "postseason": "",
 }
-
-# NFL regular season is 18 weeks; postseason rounds (wildcard,
-# divisional, conference, super bowl) are surfaced as continuation
-# weeks 19..22 on disk so the per-week folder structure stays flat.
-# Defined here, the module ``source`` and ``season`` both import, so the
-# package holds it once.
-NFL_REGULAR_SEASON_WEEKS = 18
 
 
 def parse_table_response(
@@ -241,18 +235,6 @@ def route_spec(spec: EndpointSpec) -> tuple[str, str]:
         tool_slug = spec.name.removeprefix(f"{first_segment}_")
         return first_segment, tool_slug
     return "", spec.name
-
-
-def write_parquet(df: pd.DataFrame, path: Path) -> None:
-    """Write ``df`` to ``path`` as a parquet file, creating parent dirs as needed.
-
-    Args:
-        df: DataFrame to serialise.
-        path: Destination path (absolute). Parent directories are created
-            automatically if they don't exist.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)
 
 
 def extract_rows(payload: object) -> list[dict]:

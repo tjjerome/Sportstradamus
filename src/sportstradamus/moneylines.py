@@ -80,9 +80,9 @@ from sportstradamus.helpers.io import (
     write_upcoming_events,
 )
 from sportstradamus.helpers.locks import ARCHIVE_LOCK_FILE, LockTimeoutError, file_lock
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.helpers.stages import Stages
-from sportstradamus.spiderLogger import logger
 
 # Closing-line capture window. Run `vigil` every 10 minutes
 # during American-sports hours; only events commencing inside this window
@@ -869,7 +869,7 @@ def get_game_markets(
 def historical_observed_at(historical, game_date, hour=None):
     """Snapshot stamp for backfilled rows, or ``None`` for live runs.
 
-    Live writes default to ``utcnow()``. Backfilled rows stamp game-day
+    Live writes default to the current UTC time. Backfilled rows stamp game-day
     01:00 so they beat the migrated midnight (``00:00``) rows on recency
     while staying before the training read (start minus ``TRAINING_LOOKBACK``)
     of every game that starts after 02:00 UTC. ``hour`` overrides that for

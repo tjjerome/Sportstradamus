@@ -16,6 +16,7 @@ Three more lines feed ``meditate``'s live view (``training/monitor.py``), which 
 - ``PROGRESS<TAB>label<TAB>done<TAB>total<TAB>limit_s``: where the running stage is, the three
   numbers optional (blank when absent).
 - ``NOTE<TAB>text``: a line the run's closing summary shows, such as a ship-gate warning.
+  ``scripts/stage_summary.sh`` also carries the first few into the ping as its ``notes:`` line.
 """
 
 from __future__ import annotations

@@ -1,7 +1,7 @@
 """Source-neutral endpoint catalog for the collector framework.
 
 A catalog is a JSON list of endpoint specs. Each entry describes one
-upstream XHR endpoint and how its response should be written. ``params``
+upstream endpoint, fetched with a GET, and how its response should be written. ``params``
 values may contain ``{season}`` / ``{week}`` / ``{date}`` placeholders that a
 source substitutes at fetch time via :meth:`EndpointSpec.render_params`.
 
@@ -30,12 +30,9 @@ class EndpointSpec:
     name: str
     url: str
     output_subdir: str
-    method: str = "GET"
     params: dict[str, str] | None = None
-    json_body: dict | list | None = None
     extra_headers: dict[str, str] | None = None
     response_format: ResponseFormat = "json"
-    weekly: bool = True
     notes: str = ""
 
     def render_params(self, **context: object) -> dict[str, str]:
@@ -48,7 +45,7 @@ class EndpointSpec:
 
 # Field defaults that should not be persisted when they are empty —
 # keeps the on-disk catalog compact and reviewable.
-_OMIT_IF_EMPTY = ("params", "json_body", "extra_headers", "notes")
+_OMIT_IF_EMPTY = ("params", "extra_headers", "notes")
 
 
 def load_catalog(path: Path) -> list[EndpointSpec]:

@@ -44,8 +44,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nfl_fp_team_weekly_aggregate, nfl_fp_weekly
 from sportstradamus.stats.nfl_fp_aggregation import (
     PLAYER_GROUP_COL,

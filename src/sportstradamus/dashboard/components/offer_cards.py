@@ -5,10 +5,11 @@ reads by symbol (DESIGN §3, show, don't label): the player's face, name, market
 side arrow on the line (a line's own label instead, tagged "alt" off its ladder's main rung),
 then one strip — the omen ring filled to the fitted Win % beside the EV, the team's dot, the
 time to the start, a moved posted line, and the gold ∿ of a slip pairing. Kelly, the fit's
-projection and the app gap ride the ring's hover title. Two icon buttons carry the grid's two
-actions: Detail (the deep-dive dialog, via the shared ``detail_stack``) and Add to slip (the
-same ``add_to_simple_slip`` path the grid selection uses). Pages ``_PAGE_SIZE`` at a time — a
-slate can run hundreds of offers and phone DOM is the constraint.
+projection and the app gap ride the ring's hover title and open under it on a tap. Two icon
+buttons carry the grid's two actions: Detail (the deep-dive dialog, via the shared
+``detail_stack``) and Add to slip (the same ``add_to_simple_slip`` path the grid selection
+uses). Pages ``_PAGE_SIZE`` at a time — a slate can run hundreds of offers and phone DOM is
+the constraint.
 """
 
 from __future__ import annotations
@@ -60,22 +61,40 @@ def render_offer_cards(offers: pd.DataFrame, *, can_add: bool = True) -> None:
         st.rerun()
 
 
-def _price_html(row: pd.Series) -> str:
-    """The omen ring and EV, with Win % beside it and every other price in the hover title."""
-    ev, win = row["EV"], row["Fit Prob"]
-    tip = [f"EV {columns.number_text(ev, '.3f')}", f"Win {columns.number_text(win, '.1%')}"]
-    if pd.notna(ev):
-        tip.append(f"Kelly {row['Kelly']:.1%}")
+def _more_prices(row: pd.Series) -> tuple[list[str], list[str]]:
+    """The prices the card leaves to its hover title, and those of them that hold a value."""
+    held = []
+    if pd.notna(row["EV"]):
+        held.append(f"Kelly {row['Kelly']:.1%}")
     if pd.notna(row.get("Game Market")):
         gap = row.get("App gap")
         if pd.notna(gap):
-            tip.append(f"App gap {gap:+.1%}")
-    else:
-        tip.append(f"Proj {columns.number_text(row['Fit Median'], '.2f')}")
-    return (
-        f'<span class="oc-price" title="{" · ".join(tip)}">{omen_ring(ev, win, _RING_PX)}'
+            held.append(f"App gap {gap:+.1%}")
+        return held, held
+    proj = columns.number_text(row["Fit Median"], ".2f")
+    if pd.isna(row["Fit Median"]):
+        return [*held, f"Proj {proj}"], held
+    held.append(f"Proj {proj}")
+    return held, held
+
+
+def _price_html(row: pd.Series) -> str:
+    """The omen ring and EV, with Win % beside it and every other price in the hover title.
+
+    A phone shows no hover title, so the ring is a disclosure: a tap, or Enter on it, opens
+    the prices that hold a value under it. The browser's own marker is the cue.
+    """
+    ev, win = row["EV"], row["Fit Prob"]
+    titled, held = _more_prices(row)
+    tip = [f"EV {columns.number_text(ev, '.3f')}", f"Win {columns.number_text(win, '.1%')}"]
+    price = (
+        f'<span class="oc-price" style="vertical-align:middle" '
+        f'title="{" · ".join(tip + titled)}">{omen_ring(ev, win, _RING_PX)}'
         f"<b>{columns.number_text(ev, '.3f')}</b>{columns.number_text(win, '.0%')}</span>"
     )
+    if not held:
+        return price
+    return f"<details><summary>{price}</summary><div>{' · '.join(held)}</div></details>"
 
 
 def _head_html(row: pd.Series, shots: dict[str, str]) -> str:
@@ -120,8 +139,11 @@ def _render_card(idx, row: pd.Series, shots: dict[str, str], can_add: bool) -> N
     paired = row["Slip Corr"] >= MIN_EDGE_RHO
     key = f"offer_card_corr_{idx}" if paired else f"offer_tile_{idx}"
     # The read on the left, the two actions side by side at the card's right edge: a horizontal
-    # container never stacks on a phone the way st.columns does.
-    with st.container(border=True, key=key, horizontal=True, vertical_alignment="center"):
+    # container never stacks on a phone the way st.columns does. Held to one row, a long strip
+    # wraps inside the read; left to wrap, it pushed the actions onto a row of their own.
+    with st.container(
+        border=True, key=key, horizontal=True, wrap=False, vertical_alignment="center"
+    ):
         st.markdown(
             _head_html(row, shots) + _strip_html(row, paired),
             unsafe_allow_html=True,
@@ -132,12 +154,19 @@ def _render_card(idx, row: pd.Series, shots: dict[str, str], can_add: bool) -> N
 
 
 def _card_actions(idx, row: pd.Series, can_add: bool) -> None:
+    # A screen reader hears the label, so each is its word; the theme hides the word of these
+    # keys and leaves the icon.
     if st.button(
-        ":material/open_in_full:", key=f"offer_card_detail_{idx}", help="Detail", type="tertiary"
+        "Detail",
+        icon=":material/open_in_full:",
+        key=f"offer_card_detail_{idx}",
+        help="Detail",
+        type="tertiary",
     ):
         st.session_state.detail_stack = [idx]
     if st.button(
-        ":material/add:",
+        "Add to slip",
+        icon=":material/add:",
         key=f"offer_card_add_{idx}",
         help="Add to slip",
         type="tertiary",

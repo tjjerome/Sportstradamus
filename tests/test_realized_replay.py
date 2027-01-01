@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sportstradamus.scripts import realized_replay as rr
 
@@ -75,8 +76,8 @@ def test_cohort_gap_is_read_minus_hit_with_date_blocks():
     assert row["hit_lb"] <= row["hit"]
 
 
-def test_live_recommended_keeps_the_even_pick_band_in_the_window():
-    history = pd.DataFrame(
+def _history() -> pd.DataFrame:
+    return pd.DataFrame(
         {
             "Date": ["2026-10-10"] * 3 + ["2026-10-20"],
             "Player": ["x", "y", "z", "w"],
@@ -94,7 +95,10 @@ def test_live_recommended_keeps_the_even_pick_band_in_the_window():
             "Result": ["Over", "Over", "Under", "Over"],
         }
     )
-    live = rr.live_recommended(history, pd.Timestamp("2026-10-09"), pd.Timestamp("2026-10-15"))
+
+
+def test_live_recommended_keeps_the_even_pick_band_in_the_window():
+    live = rr.live_recommended(_history(), pd.Timestamp("2026-10-09"), pd.Timestamp("2026-10-15"))
     assert list(live["Player"]) == ["x"]
     assert list(live["cell"]) == ["fantasy points prizepicks"]
 
@@ -232,3 +236,32 @@ def test_posted_table_reads_live_legs_on_the_priced_rows_only():
     assert table["live_n"].tolist() == [2, 2]
     assert table["live_same_version"].tolist() == [0.5, 0.5]
     assert table["live_hit"].tolist() == [0.5, 0.5]
+
+
+@pytest.mark.slow
+def test_a_one_league_run_replaces_only_that_leagues_rows(monkeypatch, tmp_path):
+    """Once a --league run left the parquet holding that league alone."""
+    for league in ("NBA", "NHL"):
+        _test_set().to_csv(tmp_path / f"{league}_points.csv", index=False)
+    (tmp_path / "archive.duckdb").touch()
+    monkeypatch.setattr(rr, "read_history", _history)
+    # What posted_legs returns when the archive priced no dump row.
+    priced_rows = pd.DataFrame(columns=["League", "cell", "Player", "Date", "version"])
+    unpriced = (pd.DataFrame(), priced_rows)
+    monkeypatch.setattr(rr, "posted_legs", lambda *args: unpriced)
+    parquet = tmp_path / "realized_replay.parquet"
+    args = ["--test-sets-dir", str(tmp_path), "--archive", str(tmp_path / "archive.duckdb")]
+    args += ["--offline-before", "2026-10-01", "--out", str(tmp_path / "out.csv")]
+    args += ["--parquet", str(parquet)]
+
+    for league in ("nba", "nhl"):
+        result = CliRunner().invoke(rr.main, [*args, "--league", league], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        if league == "nba":
+            first = pd.read_parquet(parquet)
+
+    after = pd.read_parquet(parquet)
+    assert set(first["league"]) == {"NBA"}
+    pd.testing.assert_frame_equal(after[after["league"] == "NBA"], first)
+    assert after["league"].value_counts().to_dict() == {"NBA": len(first), "NHL": len(first)}
+    assert set(pd.read_csv(tmp_path / "out.csv")["league"]) == {"NHL"}

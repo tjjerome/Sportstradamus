@@ -17,6 +17,8 @@ from sportstradamus.helpers import stages as stages_module
 from sportstradamus.helpers.stages import DEADLINE_ENV, Stages
 from sportstradamus.scripts import backfill_historical_odds as bho
 
+# The fixture below stubs the writer; the test of what it writes puts this one back.
+_WRITE_RESOLVE_META = nightly.write_resolve_meta
 # A night where every stage succeeds, by stage name in order: the owner's alert names these.
 NIGHTLY_STAGES = [
     "load NFL",
@@ -166,7 +168,6 @@ def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(ref
     assert reflect.grade.call_args.args == ({"NFL": reflect.league},)
     assert _stage_names(result.output, "skip") == [
         "closing lines",
-        "resolve meta",
         "live metrics",
         "realized by side",
         "live gap",
@@ -179,9 +180,56 @@ def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(ref
         "pair mix",
         "pillar scores",
     ]
-    assert {"grade parlays", "book weights", "sim prewarm", "sim health"} <= set(
+    # The meta is written whatever failed: it is where the dashboard learns of it.
+    assert {"grade parlays", "resolve meta", "book weights", "sim prewarm", "sim health"} <= set(
         _stage_names(result.output, "ok")
     )
+
+
+def test_a_failed_grade_or_settle_stage_reads_failed_in_the_closing_line_and_the_meta(
+    reflect, monkeypatch, tmp_path
+):
+    """Once "Parlays: None resolved." and a null count, which a quiet night's zero also read as."""
+
+    def write_meta_under_tmp_path(*args, **kwargs):
+        # Only for this call: the stages after it read their config through the same lookup.
+        with monkeypatch.context() as writing:
+            writing.setattr(nightly.pkg_resources, "files", lambda _pkg: tmp_path)
+            _WRITE_RESOLVE_META(*args, **kwargs)
+
+    (tmp_path / "runtime").mkdir()
+    monkeypatch.setattr(nightly, "write_resolve_meta", write_meta_under_tmp_path)
+    graded = pd.DataFrame({"League": ["NFL", "NFL"], "Actual": [1.0, float("nan")]})
+    reflect.grade.return_value = (graded, 4)
+    monkeypatch.setattr(nightly, "resolve_user_slips", MagicMock(return_value=(2, 1)))
+    nights = [
+        ({}, [], "History: 4 resolved. Parlays: 0 resolved. Slips: 2 graded, 1 cleared."),
+        (
+            {
+                "_resolve_parlays": OSError("parlay partition unreadable"),
+                "resolve_ledger": KeyError,
+            },
+            ["parlays", "ledger"],
+            "History: 4 resolved. Parlays: failed. Slips: 2 graded, 1 cleared. Ledger: failed.",
+        ),
+        (
+            {"_grade_history": ValueError("history.parquet is empty or missing")},
+            ["history"],
+            "History: failed. Parlays: 0 resolved.",
+        ),
+    ]
+    for errors, failed, closing in nights:
+        with monkeypatch.context() as night:
+            for step, error in errors.items():
+                night.setattr(nightly, step, MagicMock(side_effect=error))
+            result = CliRunner().invoke(nightly.run)
+
+        assert result.exit_code == bool(failed), result.output
+        assert f"Done. {closing}" in result.output
+        assert "None" not in result.output.split("Done. ")[1]
+        meta = json.loads((tmp_path / "runtime" / "resolve_meta.json").read_text())
+        assert meta["failed"] == failed
+        assert meta["history_pending"] == (None if "history" in failed else 1)
 
 
 def test_latest_weekday_is_on_or_before_today():

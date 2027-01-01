@@ -1,9 +1,7 @@
-"""Fractional-Kelly stake sizing, for one bet or a portfolio of them.
+"""Fractional-Kelly stake sizing for one bet.
 
-- :func:`fractional_kelly_stake` -- one bet, fractional Kelly with shrinkage. The dashboard's
-  slip engine sizes a slip with it, and ``bet kelly`` re-sizes a ``bet pickem`` recommendations
-  YAML.
-- :func:`joint_kelly_portfolio` -- several bets at once via cvxpy SCS.
+:func:`fractional_kelly_stake` is fractional Kelly with shrinkage. The dashboard's slip engine
+sizes a slip with it, and ``bet kelly`` re-sizes a ``bet pickem`` recommendations YAML.
 
 ``effective_p = p_book + (win_prob - p_book) * shrinkage``, where ``p_book`` is the book's
 implied ``1 / payout`` (see :func:`anchored_win_prob`) -- shrinkage at ``1.0`` is a no-op and
@@ -13,11 +11,9 @@ shrinkage, so the caller decides how far its ``win_prob`` is trusted.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 
 import click
-import cvxpy
 import tabulate
 import yaml
 
@@ -39,16 +35,6 @@ NO_EVIDENCE_SHRINKAGE: float = 0.01
 
 # Smallest representable stake; sub-cent rounds flow into bankroll, not bets.
 _STAKE_QUANTUM: Decimal = Decimal("0.01")
-
-
-@dataclass(frozen=True)
-class KellyCandidate:
-    """One bet considered by :func:`joint_kelly_portfolio`."""
-
-    bet_id: str
-    win_prob: float
-    payout_multiplier: Decimal
-    model_shrinkage: float = 1.0
 
 
 def kelly_edge(win_prob: float, payout_multiplier: float, model_shrinkage: float = 1.0) -> float:
@@ -74,9 +60,6 @@ def anchored_win_prob(win_prob: float, payout_multiplier: float, model_shrinkage
     """``win_prob`` blended toward the book's implied line by ``model_shrinkage``.
 
     ``s = 1`` trusts the model outright, ``s = 0`` returns the book's ``1 / payout``.
-    Both the scalar edge and the portfolio solver price off this one definition —
-    they drifted apart once already, leaving the solver on a 0.5 anchor that scored
-    no-evidence legs as +EV at every payout above 2x.
     """
     p_book = 1.0 / payout_multiplier
     return p_book + (win_prob - p_book) * _clip01(model_shrinkage)
@@ -122,81 +105,6 @@ def fractional_kelly_stake(
     target_fraction = min(raw_kelly * float(fraction), float(max_fraction_of_bankroll))
     stake = bankroll * Decimal(repr(target_fraction))
     return _quantize_stake(stake)
-
-
-def joint_kelly_portfolio(
-    bankroll: Decimal,
-    candidates: list[KellyCandidate],
-    fraction: float = DEFAULT_KELLY_FRACTION,
-) -> dict[str, Decimal]:
-    """Stake independent bets by maximising expected log-bankroll within a Kelly-fraction budget.
-
-    Solves with cvxpy's SCS solver. The bets are assumed independent, so callers
-    should de-overlap legs before calling.
-
-    Args:
-        bankroll: Total bankroll in dollars.
-        candidates: Bets to consider. ``model_shrinkage`` per candidate
-            is applied to that candidate's ``win_prob`` only.
-        fraction: Kelly fraction multiplier; total allocation is bounded
-            by ``fraction * bankroll`` and each leg additionally by the
-            single-bet hard cap :data:`MAX_FRACTION_OF_BANKROLL`.
-
-    Returns:
-        Mapping of ``bet_id`` to staked dollars. Bets that solve to
-        below the cent quantum are dropped from the dict.
-    """
-    if not candidates:
-        return {}
-
-    bankroll = Decimal(bankroll)
-    sized_p, sized_b, bet_ids = _size_candidates(candidates)
-
-    if not bet_ids:
-        return {}
-
-    f = cvxpy.Variable(len(bet_ids), nonneg=True)
-    log_terms = []
-    for i, (p, b) in enumerate(zip(sized_p, sized_b, strict=True)):
-        log_terms.append(p * cvxpy.log(1.0 + b * f[i]) + (1.0 - p) * cvxpy.log(1.0 - f[i]))
-    objective = cvxpy.Maximize(sum(log_terms))
-    constraints = [
-        cvxpy.sum(f) <= float(fraction),
-        f <= float(MAX_FRACTION_OF_BANKROLL),
-    ]
-    cvxpy.Problem(objective, constraints).solve(solver=cvxpy.SCS)
-
-    if f.value is None:
-        return {}
-
-    out: dict[str, Decimal] = {}
-    for bet_id, frac_i in zip(bet_ids, f.value, strict=True):
-        stake = _quantize_stake(bankroll * Decimal(repr(float(max(frac_i, 0.0)))))
-        if stake > Decimal("0"):
-            out[bet_id] = stake
-    return out
-
-
-def _size_candidates(
-    candidates: list[KellyCandidate],
-) -> tuple[list[float], list[float], list[str]]:
-    """Shrinkage-adjust and EV-filter candidates into parallel (p, b, bet_id) lists."""
-    sized_p: list[float] = []
-    sized_b: list[float] = []
-    bet_ids: list[str] = []
-    for c in candidates:
-        s = _clip01(c.model_shrinkage)
-        payout = float(c.payout_multiplier)
-        if s <= SHRINKAGE_FLOOR or payout <= 1.0:
-            continue
-        p = anchored_win_prob(float(c.win_prob), payout, s)
-        b = payout - 1.0
-        if b * p - (1.0 - p) <= 0.0:
-            continue
-        sized_p.append(p)
-        sized_b.append(b)
-        bet_ids.append(c.bet_id)
-    return sized_p, sized_b, bet_ids
 
 
 def _dollars(_ctx: click.Context, _param: click.Parameter, value: str) -> Decimal:

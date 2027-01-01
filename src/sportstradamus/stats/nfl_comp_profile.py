@@ -8,8 +8,8 @@ target week and caches the results.
 
 import pandas as pd
 
-from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers import remove_accents
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.stats import nfl_fp_loader, nfl_fp_weekly_aggregate
 
 # Phase-1.5 lookback rule:

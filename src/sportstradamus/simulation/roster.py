@@ -95,8 +95,7 @@ def listed(
         chance where one of ``ahead`` sits; his ``play_chance`` where the report names him)
         and ``ahead`` (the ``player id`` of each teammate he waits on).
     """
-    # A table fitted before the promoted shares were reads each player's own.
-    shares = {"own": play_share, "promoted": play_share.get("promoted", play_share)}
+    shares = {"own": play_share, "promoted": play_share["promoted"]}
     status = report.drop_duplicates(["team", "player id"]).set_index(["team", "player id"])
     earlier = appearances[appearances["game_date"] < game.date]
     latest = earlier.drop_duplicates("player id", keep="last").set_index("player id")
@@ -113,12 +112,8 @@ def listed(
     players["named"] = players["status"].notna()
     chance = {}
     for state, share in shares.items():
-        unlisted, last_game = np.asarray(share["unlisted"]), np.asarray(share["last_game"])
-        # A table fitted before the absent went by tier holds their share by games alone.
-        if share.get("away"):
-            gone = np.asarray(share["away"])[np.maximum(players["since"] - 2, 0), players["tier"]]
-        else:
-            gone = unlisted[players["since"] - 1]
+        last_game = np.asarray(share["last_game"])
+        gone = np.asarray(share["away"])[np.maximum(players["since"] - 2, 0), players["tier"]]
         chance[state] = np.where(players["since"] == 1, last_game[players["tier"]], gone)
     by_status = players["status"].map(play_share["listed"]).fillna(0.0)
     waits = named_ahead(players, ["side"])

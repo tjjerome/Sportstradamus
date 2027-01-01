@@ -27,7 +27,8 @@ ORCHESTRATED_ENV_VAR = "SPORTSTRADAMUS_ORCHESTRATED"
 
 # Relocates every lock file. Two checkouts on one box own separate data dirs and should not
 # block each other, and parallel test workers must not contend on the real paths — the same
-# escape hatch SPORTSTRADAMUS_ARCHIVE_DB gives the archive.
+# escape hatch SPORTSTRADAMUS_ARCHIVE_DB gives the archive. scripts/run_job.sh reads the same
+# name, so its archive flock and this module's stay one file.
 LOCK_DIR_ENV = "SPORTSTRADAMUS_LOCK_DIR"
 
 _POLL_S = 2

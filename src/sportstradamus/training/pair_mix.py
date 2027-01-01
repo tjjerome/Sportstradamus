@@ -20,10 +20,10 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.io import PAIR_MIX_PATH, atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.simulation import monitor
 from sportstradamus.simulation.failures import guarded
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import Stats, pair_links
 from sportstradamus.training import pair_fit, pair_table
 

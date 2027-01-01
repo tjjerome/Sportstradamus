@@ -38,7 +38,10 @@ app first, each app's slips in the shelf's order (newest first). A slip is `{hea
 - A rerun re-sends the payload and leaves the video alone, so the window stays open. If the
   floated app's last slip is deleted the window closes.
 - The canvas is 720 px wide and at least 720 / 2.39 tall: Android refuses a wider window.
-- A browser that can't float a video shows a one-line note under the buttons.
+- A window that does not open leaves a one-line note under the buttons that says why
+  (`FAILURES`, by the error's name): the browser has no picture-in-picture, the page is not
+  allowed one, the tap had expired, or the picture was not ready. Any other error shows its own
+  message.
 
 ## Checking it
 

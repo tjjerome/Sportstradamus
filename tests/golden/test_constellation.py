@@ -18,6 +18,7 @@ import json
 import math
 import pathlib
 import re
+import tokenize
 
 import pandas as pd
 import pytest
@@ -54,7 +55,14 @@ from sportstradamus.dashboard.components.constellation_traces import (
     desaturate,
     star_label,
 )
-from sportstradamus.dashboard.theme import GOLD, GREEN, ORANGE, RED, team_colors
+from sportstradamus.dashboard.theme import (
+    DIVERGING_COLORS,
+    GOLD,
+    GREEN,
+    ORANGE,
+    RED,
+    team_colors,
+)
 from tests.golden.constellation_rows import offer_row, star_key
 
 _TEAMS = ("NYK", "SAS")  # sorted -> NYK anchors left (-x), SAS right (+x); real NBA codes
@@ -830,6 +838,19 @@ def test_the_frame_height_is_posted_before_anything_that_can_throw():
     assert body.index("setFrameHeight(") < risky.start()
 
 
+def test_the_map_says_so_when_plotly_did_not_load():
+    """The page takes plotly from a CDN. When that download failed, the first ``Plotly.react``
+    threw and the frame stayed blank with no word of why."""
+    page = (CONSTELLATION_JS.parent / "index.html").read_text()
+    assert re.search(r'<div id="failed" role="alert" hidden>[^<]*Plotly[^<]*</div>', page)
+    body = _code(CONSTELLATION_JS).split("function render(")[1].split("\n  }")[0]
+    check = re.search(r"if \(!window\.Plotly\) \{(.*?)return;", body, re.S)
+    assert check is not None
+    assert "failed.hidden = false;" in check.group(1)
+    assert "setFrameHeight(" in check.group(1)
+    assert check.start() < body.index("JSON.parse(")
+
+
 def test_the_docked_card_scrolls_into_view_without_motion_when_less_is_asked_for():
     """Every lens motion in ``main.js`` waits on ``REDUCED_MOTION``; the phone card's scroll
     into view was a smooth scroll whatever the reader had asked for."""
@@ -846,6 +867,23 @@ def test_the_map_page_loads_every_face_its_figure_names():
     assert named == {"Cinzel"}
     page = (CONSTELLATION_JS.parent / "index.html").read_text()
     assert named <= set(re.findall(r"family=([A-Za-z+]+):", page))
+
+
+def test_the_map_draws_in_theme_tokens_alone():
+    """Four of the map's colours were hexes of its own: the two team tags, a slip star's
+    caption and a deep star the fit did not price. The tags are the diverging ramp's light
+    warm and cool steps, a pair mirrored about its centre."""
+    fig = constellation_figure([], None, _pool("a|x|Over", "b|x|Over"))
+    tags = [note.font.color for note in fig.layout.annotations]
+    assert tags == [DIVERGING_COLORS[3], DIVERGING_COLORS[6]]
+    for module in sorted(COMPONENTS.glob("constellation*.py")):
+        with module.open(encoding="utf-8") as source:
+            strings = [
+                token.string
+                for token in tokenize.generate_tokens(source.readline)
+                if token.type == tokenize.STRING
+            ]
+        assert not re.search(r"#[0-9A-Fa-f]{6}\b", "".join(strings)), module.name
 
 
 def test_the_cards_chart_rows_and_ladder_note_set_their_numerals_in_plex_mono():
@@ -885,7 +923,18 @@ def test_the_slip_float_keeps_keyboard_focus_and_says_why_a_window_failed():
     assert '"aria-pressed"' in rebuild
     assert re.search(r"\.catch\(function \((\w+)\) \{\s*console\.error\(\1\);", script)
     page = (SLIP_FLOAT_JS.parent / "index.html").read_text()
-    assert re.search(r'<div id="note" role="alert" hidden>', page)
+    # The note said "This browser can't float a slip" for every cause, a blocked page and an
+    # expired tap included. It takes its words from the error now, so the page holds none.
+    assert re.search(r'<div id="note" role="alert" hidden></div>', page)
+    causes = re.search(r"const FAILURES = \{(.*?)\n  \};", script, re.S).group(1)
+    assert set(re.findall(r"^\s+(\w+):", causes, re.M)) == {
+        "TypeError",
+        "NotSupportedError",
+        "SecurityError",
+        "NotAllowedError",
+        "InvalidStateError",
+    }
+    assert "note.textContent = FAILURES[error.name] ||" in script
 
 
 def test_the_astrolabes_dials_are_decoration_to_a_screen_reader():
@@ -893,6 +942,20 @@ def test_the_astrolabes_dials_are_decoration_to_a_screen_reader():
     the engraving's loose "CROWN" and "0%" between them."""
     page = (ASTROLABE_JS.parent / "index.html").read_text()
     assert re.search(r'<svg viewBox="0 0 300 300"[^>]* aria-hidden="true">', page)
+
+
+def test_the_astrolabes_lift_and_edge_dots_take_the_color_of_their_marks():
+    """The legend's Lift dot was always gold and its Edge dot always green, while the arc and
+    the bead they key turn red below zero."""
+    page = (ASTROLABE_JS.parent / "index.html").read_text()
+    for sign, token in (("up", "green"), ("down", "red")):
+        rule = re.search(rf'\.dot\[data-sign="{sign}"\] \{{([^}}]*)\}}', page)
+        assert rule is not None, sign
+        assert f"background: var(--{token});" in rule.group(1)
+    script = ASTROLABE_JS.read_text()
+    for dot, value in (("lift", "lift"), ("ev", "cur.ev")):
+        assert re.search(rf'<span class="dot" id="dot-{dot}"></span>', page), dot
+        assert f"el.{dot}Dot.dataset.sign = sign({value});" in script, dot
 
 
 def test_the_star_map_is_walked_and_worked_from_the_keyboard():

@@ -99,6 +99,38 @@ def test_dated_run_writes_parquet(tmp_path, monkeypatch):
     assert list(pd.read_parquet(landed)["usg"]) == [0.3]
 
 
+def test_dated_run_fails_when_every_endpoint_comes_back_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr(tabular, "PLAYER_DATA_BASE", tmp_path / "player_data")
+    monkeypatch.setattr(tabular, "TEAM_DATA_BASE", tmp_path / "team_data")
+    catalog = tmp_path / "cat.json"
+    save_catalog([_spec("player_usage"), _spec("team_pace")], catalog)
+    replies = {"player_usage": {"detail": "session expired"}, "team_pace": []}
+    source = Source(
+        name="test-fetch",
+        help="test",
+        catalog_path=catalog,
+        make_client=lambda _resolved, _sleep: object(),
+        default_context=lambda season, _week: {"season": season or 2025, "week": 0},
+        path_for=partial(dated_path_for, league="NBA", source_dir="testsrc"),
+        dispatch=lambda _client, spec, **_kw: replies[spec.name],
+        transform=parse_tabular_response,
+        report_prefix="test",
+        period_kind="date",
+    )
+    args = ["run", "--season", "2025", "--date", "2026-01-15", "--catalog", str(catalog)]
+
+    result = CliRunner().invoke(build_source_cli(source), args)
+
+    assert result.exit_code == 1, result.output
+    assert "Error: All 2 endpoints fetched came back empty" in result.output
+
+    replies["team_pace"] = [{"team": "BOS", "pace": 99.1}]
+    result = CliRunner().invoke(build_source_cli(source), args)
+
+    assert result.exit_code == 0, result.output
+    assert "Summary: 1 ok, 0 skip, 1 empty, 0 failed." in result.output
+
+
 def test_after_write_runs_for_a_fresh_non_empty_table_only(tmp_path):
     seen = []
 

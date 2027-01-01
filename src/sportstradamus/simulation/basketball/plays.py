@@ -183,16 +183,12 @@ def _fill_court(court, team, ahead, never_out):
 @njit
 def _play_call(lost, sent, late, stage, played, draw):
     if stage:
-        # Reflect replaces the previous one-phase table on the night of deployment.
-        if late.shape[0] == LATE_STAGES:
-            attempt = max(1.0 - lost - sent, 0.0) * late[stage, LATE_SHOT]
-            lost *= late[stage, LATE_LOST]
-            sent *= late[stage, LATE_TRIP]
-            total = lost + sent + attempt
-            lost /= total
-            sent /= total
-        else:
-            sent = _odds(sent, late[stage, LATE_TRIP])
+        attempt = max(1.0 - lost - sent, 0.0) * late[stage, LATE_SHOT]
+        lost *= late[stage, LATE_LOST]
+        sent *= late[stage, LATE_TRIP]
+        total = lost + sent + attempt
+        lost /= total
+        sent /= total
     turned_over = played and draw < lost
     at_line = played and not turned_over and draw < lost + sent
     shot = played and not turned_over and not at_line
@@ -323,7 +319,7 @@ def play_games(
             stage = 0
             if period >= periods and left <= LATE_SECONDS:
                 stage = 1 + np.searchsorted(LATE_LEADS, points[offense] - points[defense], "right")
-                if late.shape[0] == LATE_STAGES and left > LATE_SECONDS / 2:
+                if left > LATE_SECONDS / 2:
                     stage += LATE_BANDS
             seconds = seconds_by[began, int(uniform[U_CLOCK] * seconds_by.shape[1])]
             hurry = pace[game] * late[stage, LATE_PACE]

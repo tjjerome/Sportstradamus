@@ -1,4 +1,4 @@
-Usage: sportstradamus admin tail-scorecard [OPTIONS]
+Usage: sportstradamus report tail-scorecard [OPTIONS]
 
   Replay the 5%-edge rule on held-out test rows at the ladder's DFS rungs.
 

@@ -22,7 +22,7 @@ from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import MIN_LINE_RHO
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
 from sportstradamus.dashboard.legs import bet_word, last_name, market_name
-from sportstradamus.dashboard.theme import GRAY, GREEN, RED, team_name
+from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED, TEXT, team_name
 from sportstradamus.helpers import platform_payout
 from sportstradamus.leg_schema import (
     build_leg,
@@ -64,13 +64,13 @@ LABEL_FONT_SIZE = 11  # active-star caption — small enough to fit in a dense g
 # ordering (size = EV) survives — the floor compresses the range, never reorders it.
 SIZE_MIN_MOBILE = 22
 LABEL_FONT_SIZE_MOBILE = 13
-_ACTIVE_LABEL_COLOR = "#C7CEDA"  # in-slip captions read brighter than gray candidate labels
 PLAYER_SYMBOL = "star"
 LINE_SYMBOL = "star-diamond"  # owner 12-19: a team, matchup or game line reads apart from a player
 
-# Cinzel team tags framing the two sides of the map (docs/mockups/p8-games.html .teamtag).
-_TAG_LEFT_COLOR = "#e2909b"  # team[0] tag — warm, left side
-_TAG_RIGHT_COLOR = "#8ea6c9"  # team[1] tag — cool, right side
+# Cinzel team tags framing the two sides of the map (docs/mockups/p8-games.html .teamtag): warm
+# on the left for team[0], cool on the right for team[1], in the diverging ramp's two light
+# steps, a pair mirrored about its centre.
+_TAG_LEFT_COLOR, _TAG_RIGHT_COLOR = DIVERGING_COLORS[3], DIVERGING_COLORS[6]
 
 
 def bet_color(word: str) -> str:
@@ -405,7 +405,8 @@ def _star_trace(
     lit = [k in active for k in keys]
     full, dim = star_fills(keys, info, team_color)
     opacity = [1.0 if on else INACTIVE_ALPHA for on in lit]
-    label_color = [_ACTIVE_LABEL_COLOR if on else GRAY for on in lit]
+    # An in-slip caption reads at full text contrast, a candidate's in gray.
+    label_color = [TEXT if on else GRAY for on in lit]
     if len(set(lit)) == 1:
         opacity, label_color = opacity[0], label_color[0]
     return go.Scatter(

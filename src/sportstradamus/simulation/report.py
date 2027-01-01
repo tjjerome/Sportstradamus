@@ -62,13 +62,13 @@ LOG_FLOOR = 1e-6
 @click.command(name="validate")
 @click.argument("league", type=click.Choice(sorted(WALKS)))
 @click.option(
-    "--from",
+    "--start",
     "since",
     type=DAY,
     help="The first game date to score. Default: the first day of the league's standing "
     "validation.",
 )
-@click.option("--to", "until", type=DAY, help="The last game date to score. Default: today.")
+@click.option("--end", "until", type=DAY, help="The last game date to score. Default: today.")
 @click.option(
     "--out",
     type=click.Path(file_okay=False, path_type=Path),

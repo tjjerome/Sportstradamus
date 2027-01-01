@@ -607,9 +607,9 @@ NFL top tier by quote class, served gap: sportsbook-quoted (541 rows) −0.001 a
 price cancels it where a quote exists and cannot where none does, so the excess sits in the
 book-less cells: fantasy points underdog, targets and yards (blend weights 1.0, 1.0 and 0.05) hold
 about 96 % of the pooled top-tier excess (inferred from per-cell n × gap). Serving adds nothing measurable
-(`admin tail-scorecard --league NFL`: p_serving +0.032 against p_training +0.035 at the test row's
+(`report tail-scorecard --league NFL`: p_serving +0.032 against p_training +0.035 at the test row's
 own rung), and the 10-15 retrain did not move top-tier P(Under) on the logged serve rows
-(`admin feature-parity --league NFL --versions`: −0.001 [−0.017, +0.006] on 121 player-games).
+(`report feature-parity --league NFL --versions`: −0.001 [−0.017, +0.006] on 121 player-games).
 Gate 6 scores 897 of the 1,253 top-tier rows (its stable top-`MeanYr`-quartile band) and passes
 every NFL cell because it reads each cell's whole test set back to late 2024 and bars the CITL
 ratio at 0.97: a window-and-bar gap in Gate 6, not a blind cohort. One read stays open: live, the
@@ -621,7 +621,7 @@ top-tier pooled gap ≤ +0.015 and served mean/outcome ≥ 0.98 on ≥ 1,000 row
 today +0.037 and 0.965 on 1,253 rows over 16 dates and 17 cells. The retrain that fixes it turns
 the xfail into an XPASS, the signal to drop the marker. The owner packet adds the paired read
 `mean(P_cand − P_base)` on shared test rows (copy today's NFL test sets aside before the retrain)
-and `admin tail-scorecard --league NFL` before and after, so the recommended legs' hit rate is seen
+and `report tail-scorecard --league NFL` before and after, so the recommended legs' hit rate is seen
 not to fall.
 
 **Root cause** (research brief `part2/researcher_star_lean.md`, read-only scripts beside it in
@@ -668,7 +668,7 @@ pinned xfail test flips to XPASS (projected gap +0.008 to −0.003, ratio 0.999 
 sportsbook-quoted top tier the gap falls by at least 0.020 from +0.059 and the gate-aware ratio
 rises by at least 0.015 from 0.919 (projected to +0.020 to +0.028; a full pass is not expected
 from T alone). A3 the paired `mean(P_cand − P_base)` on shared quoted rows sits above 0 on the top
-tier (about +0.03 to +0.04) and within ±0.015 on the rest. A4 `admin tail-scorecard --league NFL`
+tier (about +0.03 to +0.04) and within ±0.015 on the rest. A4 `report tail-scorecard --league NFL`
 before and after: the NFL selected-tail hit rate not below 0.496 and the top-tier Under share
 below 97.3 %. A5 the temperature check on any gate that flips, old against new raw means on the
 same rows. Kill triggers: K1 the gap moves by less than 0.010 (the trim is not the driver; the
@@ -700,8 +700,8 @@ P(Under) 0.624 → 0.583, rest −0.004; the recommended-leg Under share on the 
 
 **Dates.** Sent 2026-10-18 on the owner's "send all models as they are finished" (NFL and NBA 13:04
 CDT by `sync_to_prod.sh --league`, NHL 14:41 by a full sync), so the story lane's 11-04 fair reads are
-mixed-version. Live reads: the paired instrument (`admin feature-parity --versions` on the serve log)
-now; settled rows weekly (`admin tail-scorecard`, Receipts); I6g NHL about 10-29, NBA about 11-05
+mixed-version. Live reads: the paired instrument (`report feature-parity --versions` on the serve log)
+now; settled rows weekly (`report tail-scorecard`, Receipts); I6g NHL about 10-29, NBA about 11-05
 (honest-receipts §6). What T does and does not do: it removes a mechanical Under tilt and creates no
 balance. Projected top-tier picks go from 95 % Unders to 83 to 90 % (inferred); the rest is the
 information gap at the line (the line's encompassing coefficient +0.43 [+0.33, +0.57], measured).

@@ -160,7 +160,8 @@ def write_current_offers(
     atomic_write_parquet(parlays_out, CURRENT_PARLAYS_PATH)
     atomic_write_json(
         {
-            "generated_at": datetime.datetime.utcnow().isoformat() + "Z",
+            "generated_at": datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat()
+            + "Z",
             "leagues": sorted(set(leagues)),
             "platforms": sorted(set(platforms)),
             "contest_variant": contest_variant,

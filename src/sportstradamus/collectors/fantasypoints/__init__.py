@@ -37,7 +37,6 @@ from sportstradamus.collectors.fantasypoints.transform import (
     TEAM_DATA_BASE,
     parquet_path_for_spec,
     parse_table_response,
-    write_parquet,
 )
 from sportstradamus.collectors.fantasypoints.verify import (
     VerificationIssue,
@@ -63,5 +62,4 @@ __all__ = [
     "save_catalog",
     "verify_catalog",
     "verify_spec",
-    "write_parquet",
 ]

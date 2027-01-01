@@ -2,6 +2,7 @@
 markets, the stored simulations, the book's totals and injury reports, rosters, the replay's
 scoring and the report's tables."""
 
+import json
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
@@ -25,6 +26,7 @@ from sportstradamus.simulation import (
     validate,
 )
 from sportstradamus.simulation.draws import GameDraws
+from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import (
     Game,
     Margin,
@@ -221,6 +223,22 @@ def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells
     assert 0.05 < weight(played) < 0.95
 
 
+def test_a_lean_spread_is_refused_where_the_pilots_leans_carried_nothing():
+    rng = np.random.default_rng(0)
+    leans = 0.2 * rng.standard_normal((2_000, 1))
+    value = 30 + 40 * leans[:, 0] + rng.standard_normal(2_000)
+    told = [anchor.lean_told(value, leans, seen) for seen in (21.0, 33.0, 38.0)]
+    carried, rest, missed = sum(told)
+    # A fit whose leans carried is read as it was.
+    assert anchor.fit_lean(told, 0.2) == float(
+        0.2 * np.clip(np.sqrt((missed - rest) / carried) / 0.2, *anchor.FORM_RANGE)
+    )
+    # One whose leans moved nothing, or less than their own noise, has no spread to read.
+    for nothing in (0.0, -3.0):
+        with pytest.raises(RefitRefused, match="carried"):
+            anchor.fit_lean([np.array([nothing, rest, missed])], 0.2)
+
+
 def _game_draws() -> draws.GameDraws:
     """Six simulated games of two players; the second sits out the last two."""
     rushing = np.array([[40, 10], [55, 0], [62, 7], [62, 30], [80, 0], [91, 0]])
@@ -333,6 +351,18 @@ def test_a_stored_simulation_reads_back_as_it_was_written():
     assert back.strength.tolist() == [0.1, -0.2] and back.own.tolist() == [20.5, 23.0]
     assert back.fingerprint == "inputs" and back.simulated_at == written.simulated_at
     assert back.draws.exposure is None
+
+
+def test_a_file_an_older_engine_stored_is_no_stored_simulation():
+    store.write(GAME, stored())
+    # One from before a game's score windows were stored names none.
+    with np.load(store.path_of(GAME)) as file:
+        arrays = dict(file)
+    about = json.loads(str(arrays["about"]))
+    del about["score_windows"]
+    np.savez(store.path_of(GAME), **arrays | {"about": json.dumps(about)})
+
+    assert store.read(GAME) is None
 
 
 def test_a_stored_simulation_keeps_what_its_events_rates_led_to_expect():
@@ -595,6 +625,16 @@ def test_a_listed_roster_holds_each_player_at_the_chance_his_status_or_his_absen
             "missed two": 0.15,
         }
     )
+
+
+def test_a_listed_roster_reads_no_table_older_than_the_promoted_and_absent_shares():
+    report = pd.DataFrame(columns=["team", "player id", "status"])
+    without_promoted = {name: share for name, share in PLAY_SHARE.items() if name != "promoted"}
+    without_away = {name: share for name, share in PLAY_SHARE.items() if name != "away"}
+
+    for older, lacks in ((without_promoted, "promoted"), (without_away, "away")):
+        with pytest.raises(KeyError, match=lacks):
+            roster.listed(ROSTER_PLAYED, ROSTER_GAME, report, older)
 
 
 def test_a_past_roster_plays_who_appeared_and_sits_who_of_late_did_not():

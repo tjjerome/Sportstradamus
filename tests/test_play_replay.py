@@ -1,4 +1,4 @@
-"""``admin play-replay``: the money tables over a window of a history and its parlay history."""
+"""``report play-replay``: the money tables over a window of a history and its parlay history."""
 
 import numpy as np
 import pandas as pd
@@ -92,8 +92,8 @@ def test_play_replay_scores_the_window_and_writes_both_tables(tmp_path):
         [
             *("--history", str(history)),
             *("--entries", str(entries)),
-            *("--since", "2026-11-01"),
-            *("--until", "2026-11-03"),
+            *("--start", "2026-11-01"),
+            *("--end", "2026-11-03"),
             *("--out", str(out)),
         ],
     )

@@ -62,6 +62,7 @@ Streamlit run hit, so its pin slices the ``summary_rows`` → ``summary_df`` blo
 from __future__ import annotations
 
 import errno
+import functools
 import html
 import importlib
 import json
@@ -69,6 +70,7 @@ import pathlib
 import re
 import sys
 import textwrap
+from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -292,7 +294,7 @@ def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path
         at = AppTest.from_file(str(_APP), default_timeout=30)
         at.session_state["_force_mobile"] = True
         at.session_state["slip_legs"] = list(legs)
-        at.session_state["slip_bankroll"] = 2500.0
+        at.session_state["slip_bankroll"] = Decimal("2500")
         at.run()
         next(b for b in at.button if b.label == "View NYK vs SAS").click().run()
         assert not at.exception
@@ -300,7 +302,7 @@ def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path
         picker = at.selectbox(key="game_select")
         assert picker.options[0] != label and picker.value == label
         assert at.session_state["slip_legs"] == legs
-        assert at.session_state["slip_bankroll"] == 2500.0
+        assert at.session_state["slip_bankroll"] == Decimal("2500")
         assert at.session_state["_force_mobile"]
         for other in (picker.options[0], label):
             at.selectbox(key="game_select").set_value(other).run()
@@ -525,12 +527,20 @@ def _correlations_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
     ``io``'s own ``PARLAY_HIST_PATH`` binding directly rather than the name
     ``dashboard.data`` imports — both bindings need patching, or the real
     ~1.7M-row production ``parlay_hist.parquet`` loads instead of the fixture.
+
+    The prediction history is pointed at a file that is not there: the page's sidebar takes
+    its date range and leagues from it, and a checkout that holds the real one filters every
+    fixture parlay out.
     """
     fixture = tmp_path / "parlay_hist.parquet"
     pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_PATH", fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
     monkeypatch.setattr("sportstradamus.dashboard.data.PARLAY_HIST_PATH", fixture)
+    no_history = tmp_path / "history.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.HISTORY_PATH", no_history)
+    monkeypatch.setattr("sportstradamus.dashboard.data.HISTORY_PATH", no_history)
+    st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
@@ -557,16 +567,32 @@ def _empty_marks(at: AppTest) -> list[str]:
     return [html.unescape(t) for m in at.markdown for t in re.findall(pattern, m.value)]
 
 
+def _download_labels(at: AppTest) -> list[str]:
+    """Each download button's label, what a screen reader names it by: words, not an icon."""
+    return [button.proto.label for button in at.get("download_button")]
+
+
 def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
     assert _hero_kicker(at) == "CORRELATIONS"
+    assert _download_labels(at) == ["Export the filtered parlays (CSV)"]
+
+
+def test_lab_correlations_says_when_the_night_failed_to_resolve(monkeypatch, tmp_path):
+    """The hero's timestamp is fresh after a night whose parlay stage failed."""
+    meta = {"last_run": "2026-12-30T09:00:00Z", "failed": ["parlays"]}
+    monkeypatch.setattr("sportstradamus.dashboard.data.load_resolve_meta", lambda: meta)
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    assert "The nightly run failed to resolve: parlays." in [w.value for w in at.warning]
 
 
 def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path):
     """The value-add scatter marked a hit green and a miss red on one shape: colour alone."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
-    scatter = json.loads(at.get("plotly_chart")[0].proto.spec)
+    specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
+    # Over real pair tables the Pair matrix draws its heatmap before the scatter.
+    scatter = next(s for s in specs if s["data"][0].get("name") == "Hit")
     shapes = {trace["name"]: trace["marker"]["symbol"] for trace in scatter["data"][:2]}
     assert set(shapes) == {"Hit", "Miss"}
     assert shapes["Hit"] != shapes["Miss"]
@@ -633,6 +659,7 @@ def _diag_row(league: str, market: str, i: int) -> dict:
         "Dist": "SkewNormal",
         "CV": 0.3,
         "Model Param": None,
+        "Served Skew": None,
         "Gate": None,
         "Temperature": None,
         "Disp Cal": None,
@@ -689,6 +716,7 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     the "start here" tiles, and the Family/Norm meta columns."""
     at = _diagnostics_lab(monkeypatch, tmp_path, _DIAG_ROWS)
     assert _hero_kicker(at) == "DIAGNOSTICS"
+    assert _download_labels(at) == ["Export the market table (CSV)"]
     assert any("Posted sides only" in m.value for m in at.markdown)
     tile_labels = set(_stat_cells(at))
     assert {"NBA - PTS", "NBA - AST"} <= tile_labels
@@ -715,7 +743,9 @@ def test_lab_diagnostics_reliability_chart_shows_every_bin(monkeypatch, tmp_path
     ]
     at = _diagnostics_lab(monkeypatch, tmp_path, [*_DIAG_ROWS, *misses])
     specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
-    chart = next(s for s in specs if s["data"][0].get("name") == "Perfect calibration")
+    # Over real runtime files the Pillars section draws a reliability chart of its own first;
+    # only the market one carries the sample counts.
+    chart = next(s for s in specs if "Sample count" in [trace.get("name") for trace in s["data"]])
     assert chart["layout"]["yaxis"]["range"] == [0, 1]
 
 
@@ -766,6 +796,8 @@ def _training_cell(league: str, market: str, *, ship: bool, n_fails: int) -> dic
         "g1_brier_diff_ci_hi": -0.02,
         "g2_star_z": 0.5,
         "g3_bench_z": 0.5,
+        "g4_pit_ks": 0.03,
+        "g4_pit_ks_max": 0.05,
         "g4_iqr_ratio": 1.0,
         "g5_ece_debiased": 0.01,
         "g6_star_ci_hi": 0.90,
@@ -836,6 +868,17 @@ def _training_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
         "read_gate1",
         lambda path, league=None: real_read_gate1(fixture, league),
     )
+    # The tail and live-gap reads default to the real runtime files, which a checkout that
+    # holds them would join onto the fixture's cells.
+    monkeypatch.setattr(
+        graduation_module,
+        "lifecycle_table",
+        functools.partial(
+            graduation_module.lifecycle_table,
+            tail_path=tmp_path / "tail_scorecard.parquet",
+            live_gap_path=tmp_path / "live_gap_per_cell.parquet",
+        ),
+    )
     lab_training_module = importlib.import_module("sportstradamus.dashboard.surfaces.lab_training")
     monkeypatch.setattr(lab_training_module, "MODEL_STATS_PATH", fixture)
     monkeypatch.setattr(lab_training_module, "LIVE_METRICS_PATH", missing_live_metrics)
@@ -864,7 +907,8 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
 def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
     """The Ship gates reading put G1's pass at an interval under zero, where a tie within the
     margin also passes, and G4's on the IQR ratio, which is reported and not tested. G6's bound
-    was marked lower-is-better, and a cell fails it for being too low."""
+    was marked lower-is-better, and a cell fails it for being too low. G4's own statistic and
+    its bar, which the stats file holds, had no column."""
     at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
     at.run()
     assert not at.exception
@@ -876,6 +920,30 @@ def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
     columns = json.loads(gates.proto.columns)
     assert "higher is better" in columns["g6_star_ci_hi"]["help"]
     assert columns["g6_recent_corr"]["help"] == "informational"
+    shown = gates.value.columns.tolist()
+    assert shown[shown.index("g3_bench_z") + 1 :][:3] == [
+        "g4_pit_ks",
+        "g4_pit_ks_max",
+        "g4_iqr_ratio",
+    ]
+    assert [columns[col]["label"] for col in shown if "pit" in col] == [
+        "G4 PIT KS",
+        "G4 PIT KS max",
+    ]
+    assert "lower is better" in columns["g4_pit_ks"]["help"]
+    assert "G4 = PIT-KS (`g4_pit_ks`) under the cell's own bar (`g4_pit_ks_max`)" in reading
+
+
+def test_lab_training_prints_a_blank_cell_as_a_dash(monkeypatch, tmp_path, printed_cells):
+    """A cell no live window has read yet printed "None" under its tail and live gaps."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+    at.run()
+    assert not at.exception
+    overview = printed_cells(next(d for d in at.dataframe if "live_gap" in d.value.columns))
+    assert overview[["brier_skill_score", "live_gap"]].values.tolist() == [
+        ["-0.020", "—"],
+        ["0.100", "—"],
+    ]
 
 
 def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path):
@@ -952,6 +1020,19 @@ def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tm
     assert any("First half" in m.value and "19.9" in m.value for m in at.markdown)
     # The hero's glyph has no other text: its name is all a screen reader gets.
     assert any('role="img" aria-label="Coinflip: ' in m.value for m in at.markdown)
+    # The hero reads the books' total and spread, and says nothing of either where no book
+    # has posted one: a dash there sat over the forecast's own total and spread.
+    hero = next(m.value for m in at.markdown if 'class="game-hero-glyph"' in m.value)
+    assert [">Total<" in hero, "228.5" in hero, ">Spread<" in hero, "NYK -4.0" in hero] == [
+        True
+    ] * 4
+    pd.read_parquet(context).assign(game_total=float("nan"), spread=float("nan")).to_parquet(
+        context
+    )
+    st.cache_data.clear()
+    at.run()
+    hero = next(m.value for m in at.markdown if 'class="game-hero-glyph"' in m.value)
+    assert ">Total<" not in hero and ">Spread<" not in hero and "—" not in hero
 
 
 def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):
@@ -1205,11 +1286,23 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     assert "31%" in read and "If margin within 4" in read and "42%" in read
     assert at.selectbox(key="cascade_story").options == [row["headline"]]
     assert not at.session_state["slip_legs"]
+    # A toggle's label is read out as typed, so it is the words and the lock stands beside it.
+    assert at.toggle(key="games_hide_locked").label == "Hide locked player stats"
     next(b for b in at.button if b.label == "Load into constellation").click().run()
     assert not at.exception
     *players, line = at.session_state["slip_legs"]
     assert [leg["player"] for leg in players] == ["J. Brunson", "K. Towns"]
     assert (line["game_option_id"], line["line"]) == ("under-221.5", 221.5)
+    # Over legs the slip holds, a load would replace them: the first press only arms it.
+    at.session_state["slip_legs"] = [line]
+    at.run()
+    at.button(key="cascade_load").click().run()
+    assert at.session_state["slip_legs"] == [line]
+    assert at.button(key="cascade_load").label == "Press again to replace your slip"
+    at.button(key="cascade_load").click().run()
+    assert not at.exception
+    assert len(at.session_state["slip_legs"]) == 3
+    assert at.button(key="cascade_load").label == "Load into constellation"
 
 
 @pytest.mark.slow
@@ -1334,9 +1427,10 @@ def test_summary_table_block_builds_rows_via_summarize_runs() -> None:
 
 def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(monkeypatch):
     """A note with a verdict reads as a delta (arrow from its sign, green or red); a note
-    without one stays gray context. A section heading carries its long wording on hover."""
+    without one stays gray context. The red is the one for small text: the strip is a panel.
+    A section heading carries its long wording on hover."""
     from sportstradamus.dashboard.components import hero
-    from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+    from sportstradamus.dashboard.theme import GRAY, GREEN, RED_TEXT
 
     drawn = []
     monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
@@ -1348,15 +1442,51 @@ def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(mo
         ]
     )
     worse, better, context = drawn.pop().split('<span class="stat"')[1:]
-    assert f'color:{RED}">▼ -0.2% vs book' in worse
+    assert f'color:{RED_TEXT}">▼ -0.2% vs book' in worse
     assert f'color:{GREEN}">▲ +12.0u' in better
     assert f'color:{GRAY}">290,816 legs' in context
 
     hero.section("By side", hint="Realized by side at platform payouts")
     assert drawn == [
-        '<div class="section-kicker" role="heading" aria-level="2" '
+        '<div class="section-kicker" role="heading" aria-level="2" tabindex="0" '
         'title="Realized by side at platform payouts">◈ By side</div>'
     ]
+
+
+def test_a_hover_note_opens_on_a_tap_or_a_tab_too(monkeypatch):
+    """A title shows on hover alone, which a phone and a keyboard never do. Every mark of the
+    page chrome that carries one takes focus, and the stylesheet prints the title under the
+    mark that holds it; a mark with no note is no tab stop."""
+    from sportstradamus.dashboard import theme
+    from sportstradamus.dashboard.components import hero
+
+    drawn = []
+    monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.section("By side", hint="Realized by side at platform payouts")
+    hero.section("Slips")
+    hero.empty_mark("No slips yet")
+    hero.reading("Dots on the line are fair", hero.legend_mark("●", hero.GRAY, "Standard line"))
+    hero.stat_strip(
+        [hero.Stat("ROI", "+4.0%", title="Units won per unit staked"), hero.Stat("Legs", "12")]
+    )
+    hinted, plain, empty, reading, strip = drawn
+    assert 'tabindex="0"' in hinted
+    assert "tabindex" not in plain
+    assert 'tabindex="0"' in empty
+    assert reading.count('tabindex="0"') == 2
+    titled, bare = strip.split('<span class="stat"')[1:]
+    assert 'tabindex="0"' in titled
+    assert "tabindex" not in bare
+
+    shown = re.search(r"([^{}]*)\{content:attr\(title\);", theme.APP_CSS).group(1)
+    assert {" ".join(selector.split()) for selector in shown.split(",")} == {
+        ".section-kicker[tabindex]:focus::before",
+        ".stat[tabindex]:focus::after",
+        ".empty-mark:focus::after",
+        ".reading:focus::after",
+        ".reading span[tabindex]:focus::after",
+        ".receipts-rule:focus::after",
+    }
 
 
 def test_marks_that_speak_only_through_a_hover_title_carry_an_accessible_name(monkeypatch):

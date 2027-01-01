@@ -15,13 +15,17 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 from scipy.stats import gamma as gamma_dist
-from scipy.stats import nbinom
+from scipy.stats import nbinom, skewnorm
 from sklearn.metrics import brier_score_loss
 from tqdm import tqdm
 
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
-from sportstradamus.helpers.distributions import dp_mu_from_mean, dp_ppf
+from sportstradamus.helpers.distributions import (
+    dp_mu_from_mean,
+    dp_ppf,
+    skewnormal_loc_from_mean,
+)
 from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
@@ -155,7 +159,8 @@ def _add_kelly_columns(exploded):
         if "Game Market" in exploded:
             payout = np.where(exploded["Game Market"].notna(), exploded["Boost"], payout)
         exploded["Model EV"] = exploded["Win Prob"] * payout
-        exploded["Market EV"] = exploded["Market Prob"].fillna(0.5) * payout
+        # Blank where no book priced the leg: it has no consensus edge to compare.
+        exploded["Market EV"] = exploded["Market Prob"] * payout
         exploded["Kelly"] = np.where(
             (payout > 1) & (payout <= MAX_FAVORED_PAYOUT),
             (exploded["Model EV"] - 1) / (payout - 1),
@@ -316,7 +321,7 @@ def filter_bet_universe(exploded, *, min_consensus_edge: float = 0.0):
 
     Model Edge ``= Model EV - 1 > 0`` (the model likes it vs the DFS payout) and
     Consensus Edge ``= Market EV - 1 > min_consensus_edge`` (the book also prices a
-    soft line). Both bounds are strict.
+    soft line). Both bounds are strict, so a leg no book prices is not in it.
     """
     if exploded.empty:
         return exploded
@@ -351,11 +356,6 @@ def precompute_profit_sim_summary(
     if universe.empty:
         return pd.DataFrame(columns=_PROFIT_SIM_SUMMARY_COLS)
 
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in universe.columns and universe["Win Prob"].notna().any()
-        else "Model EV"
-    )
     today = today or datetime.today().date()
 
     rows = []
@@ -366,7 +366,7 @@ def precompute_profit_sim_summary(
         for name, params in PROFIT_SIM_STRATEGIES.items():
             sim = simulate_strategy(
                 window,
-                prob_col=prob_col,
+                prob_col="Win Prob",
                 initial_bankroll=PROFIT_SIM_INITIAL_BANKROLL,
                 n_mc=n_mc,
                 **params,
@@ -394,16 +394,11 @@ def compute_brier_skill_score(subset, base_rate=0.5):
     """
     if len(subset) == 0:
         return np.nan
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in subset.columns and subset["Win Prob"].notna().any()
-        else "Model EV"
-    )
-    subset = subset[subset["Bet"].notna() & subset[prob_col].notna()]
+    subset = subset[subset["Bet"].notna() & subset["Win Prob"].notna()]
     if len(subset) == 0:
         return np.nan
     hits = (subset["Bet"] == subset["Result"]).astype(int)
-    brier = brier_score_loss(hits, subset[prob_col].clip(0, 1))
+    brier = brier_score_loss(hits, subset["Win Prob"].clip(0, 1))
     brier_ref = base_rate * (1 - base_rate)
     if brier_ref == 0:
         return np.nan
@@ -414,8 +409,8 @@ def compute_book_brier_skill_score(subset):
     """Brier Skill Score with the bookmaker as the reference baseline.
 
     Mirrors training-side ``brier_skill_vs_book``: ``1 - brier(model)/brier(book)``.
-    Hits are ``(Bet == Result)``; the model probability column is ``Win Prob`` with
-    a fallback to ``Model EV``; the book probability column is ``Market Prob``. Rows
+    Hits are ``(Bet == Result)``; the model probability column is ``Win Prob``, the
+    book probability column ``Market Prob``. Rows
     with no bet placed or a NaN model/book probability are excluded before scoring.
     Returns NaN if nothing is left to score, ``Market Prob`` is missing or all-NaN,
     or the book's Brier is zero (degenerate baseline).
@@ -424,18 +419,13 @@ def compute_book_brier_skill_score(subset):
         return np.nan
     if "Market Prob" not in subset.columns or subset["Market Prob"].isna().all():
         return np.nan
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in subset.columns and subset["Win Prob"].notna().any()
-        else "Model EV"
-    )
     subset = subset[
-        subset["Bet"].notna() & subset[prob_col].notna() & subset["Market Prob"].notna()
+        subset["Bet"].notna() & subset["Win Prob"].notna() & subset["Market Prob"].notna()
     ]
     if len(subset) == 0:
         return np.nan
     hits = (subset["Bet"] == subset["Result"]).astype(int)
-    brier_model = brier_score_loss(hits, subset[prob_col].clip(0, 1))
+    brier_model = brier_score_loss(hits, subset["Win Prob"].clip(0, 1))
     brier_book = brier_score_loss(hits, subset["Market Prob"].clip(0, 1))
     if brier_book == 0:
         return np.nan
@@ -448,18 +438,15 @@ def murphy_decomposition(subset):
     Murphy (1973) decomposition:
     BS = Reliability - Resolution + Uncertainty
 
-    Returns dict with keys: Reliability, Resolution, Uncertainty, Brier.
+    Returns dict with keys: Reliability, Resolution, Uncertainty, Brier, each NaN when no
+    row carries a ``Win Prob``.
     """
+    subset = subset[subset["Win Prob"].notna()]
     if len(subset) == 0:
         return {"Reliability": np.nan, "Resolution": np.nan, "Uncertainty": np.nan, "Brier": np.nan}
 
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in subset.columns and subset["Win Prob"].notna().any()
-        else "Model EV"
-    )
     hits = (subset["Bet"] == subset["Result"]).astype(float)
-    probs = subset[prob_col].clip(0, 1).values
+    probs = subset["Win Prob"].clip(0, 1).values
     bar_o = hits.mean()
 
     bins = np.linspace(0.5, 1.0, 11)
@@ -505,12 +492,36 @@ def _gate_split(q, gate):
     return np.where(zero, 0.5, rescaled), zero
 
 
+def _skewnormal_quantiles(q, projection, cv, sigma, skew, gate):
+    """A SkewNormal row's quantile at each level of ``q``, read as ``predictive_cdf`` reads it.
+
+    ``sigma`` is the row's ``Model Param`` and ``skew`` its ``Served Skew``; a book-fallback
+    row keeps neither and reads the Normal of its mean and ``cv``. The gate is an atom at 0
+    and ``projection`` the mean after it, so the base mean is ``projection / (1 - gate)``.
+    """
+    gate = np.nan_to_num(gate)
+    mean = projection / (1 - gate)
+    sigma = np.where(np.isnan(sigma), mean * cv, sigma)
+    skew = np.nan_to_num(skew)
+    loc = skewnormal_loc_from_mean(mean, sigma, skew)
+    # The atom lifts the CDF from ``under`` to ``under + gate`` at 0: a level inside that
+    # step has quantile 0, one below it reads the base's negative side.
+    under = (1 - gate) * skewnorm.cdf(0.0, skew, loc=loc, scale=sigma)
+    negative = q < under
+    zero = ~negative & (q <= under + gate)
+    level = np.where(negative, q, q - gate) / (1 - gate)
+    # Any level in (0, 1) stands in where the atom already decides the quantile.
+    # The standard quantile, scaled here: scipy takes twice as long handed loc and scale.
+    standard = skewnorm.ppf(np.where(zero, 0.5, level), skew)
+    return np.where(zero, 0.0, loc + sigma * standard)
+
+
 def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
     """Each row's predicted quantile at each level of ``qs``, shaped ``(len(qs), rows)``.
 
-    DPO reads the double Poisson, NegBin and ZINB the negative binomial, every other family
-    the gamma (ZAGamma with its gate). A NaN ``Model Param`` falls back to the moment fit
-    from ``CV``.
+    DPO reads the double Poisson, NegBin and ZINB the negative binomial, SkewNormal its own
+    curve, every other family the gamma (ZAGamma with its gate). A NaN ``Model Param`` falls
+    back to the moment fit from ``CV``.
     """
     dist = valid["Dist"].to_numpy()
     cv = valid["CV"].to_numpy(float)
@@ -529,15 +540,23 @@ def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
         mu = dp_mu_from_mean(ev[rows], phi[chunk])
         out[:, rows] = [dp_ppf(level, mu, phi[chunk]) for level in qs]
 
+    # ``Projection`` is the mean after the gate; ZINB and ZAGamma draw from the mean before it.
+    gated = np.isin(dist, ("ZINB", "ZAGamma")) & ~np.isnan(gate)
+    base = np.where(gated, ev / (1 - gate), ev)
+
     nb = np.isin(dist, ("NegBin", "ZINB"))
     r = np.where(np.isnan(param), 1 / cv, param)[nb]
     q_nb, zero = _gate_split(q, np.where(dist == "ZINB", gate, np.nan)[nb])
-    out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + ev[nb])))
+    out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + base[nb])))
 
-    gm = ~dp & ~nb
+    sn = dist == "SkewNormal"
+    skew = valid["Served Skew"].to_numpy(float)
+    out[:, sn] = _skewnormal_quantiles(q, ev[sn], cv[sn], param[sn], skew[sn], gate[sn])
+
+    gm = ~dp & ~nb & ~sn
     alpha = np.where(np.isnan(param), 1 / cv**2, param)[gm]
     q_gm, zero = _gate_split(q, np.where(dist == "ZAGamma", gate, np.nan)[gm])
-    out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=ev[gm] / alpha))
+    out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=base[gm] / alpha))
     return out
 
 

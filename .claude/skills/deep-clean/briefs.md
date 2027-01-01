@@ -90,7 +90,7 @@ Add: "`--help` and `CliRunner` with temp paths are your tools"; the inconsistenc
 Lane documents: `DESIGN.md`, `docs/dashboard_ux_redesign.md`, `checklists/ui.md` (the default
 split and the dashboard reading), and the screenshot folders the coordinator captured.
 Split by files: money loop (Tonight, Board, Games, the slip and offer components, `data.py`,
-`slip_engine.py`, `legs.py`, `lenses.py`, `columns.py`, `narrative.py`, `grid.py`); Receipts and
+`strategies/slip_engine.py`, `legs.py`, `lenses.py`, `columns.py`, `narrative.py`, `grid.py`); Receipts and
 Lab; theme (`theme.py`, `app.py`, the launch command, `viewport.py`, `assets.py`, `hero.py`,
 `glyphs.py`, the constellation modules and the JS components). List the package and check that
 every file has one owner; `data.py` above all. Shared test files (`test_dashboard_render_smoke.py`, `test_dashboard_components.py`)

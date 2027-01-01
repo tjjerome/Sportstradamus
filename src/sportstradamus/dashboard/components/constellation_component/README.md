@@ -13,6 +13,8 @@ in this repo or on the production box:
 
 - `build/index.html` — loads plotly.js, Cinzel, Spectral and IBM Plex Mono from CDN, holds
   the stacked map layers and the hover-card markup with token-mirrored CSS, and pulls in `main.js`.
+  If the plotly download fails, `main.js` shows one line in the frame saying so (`#failed`)
+  in place of a blank map.
 - `build/main.js` — vanilla ES6. Speaks the Streamlit `postMessage` protocol directly
   (`streamlit:componentReady` / `streamlit:render` / `streamlit:setComponentValue` /
   `streamlit:setFrameHeight`), draws the layers, and handles hover, clicks and lens motion.

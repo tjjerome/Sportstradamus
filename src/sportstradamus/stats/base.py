@@ -27,11 +27,11 @@ from sportstradamus.helpers import (
 )
 from sportstradamus.helpers.archive import GAME_LINE_TRAINING_CUTOFF, TRAINING_LOOKBACK
 from sportstradamus.helpers.io import read_gamelog
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.training_quotes import (
     PROVENANCE_COLUMNS,
     resolve_training_quote,
 )
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import game_starts, nba_client, weather_features
 from sportstradamus.stats.collector_snapshots import DatedSnapshotStore, load_asof_features
 from sportstradamus.stats.combo_quote import ComboSpec, combo_quote

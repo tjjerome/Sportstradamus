@@ -88,11 +88,6 @@ from sportstradamus.training.supersede import supersede_headline, supersede_verd
 from sportstradamus.training.testset import load_test_set
 
 _SHIPPED_DEVEL = "devel"
-# Leagues whose withheld cells confirm may never auto-flip: a board-passing cell is announced and
-# skipped until the owner's activation gates (D1/D2) go GO, then the league is removed here in the
-# same PR that ships its first cells. Empty since the MLB+NHL GO (2026-07-09,
-# docs/archive/mlb-nhl-activation.md); machinery stays for the next league onboarding.
-_ACTIVATION_GATED_LEAGUES: tuple[str, ...] = ()
 # Confirm outcomes that leave a shippable cell on devel (vs REVERTED / HELD, which change nothing).
 _WIN_OUTCOMES: tuple[str, ...] = ("SHIPPED", "SUPERSEDED")
 # A guard read prices every test-half rung: no game date precedes this one.
@@ -318,22 +313,6 @@ def _split_shippable(
         )
         shipped = []
     return fresh, shipped
-
-
-def _drop_activation_gated(fresh: list[list[dict]]) -> list[list[dict]]:
-    """Announce and drop withheld cells in activation-gated leagues — they never auto-ship."""
-    kept = []
-    for nominated in fresh:
-        lg, mkt = nominated[0]["league"], nominated[0]["market"]
-        if lg in _ACTIVATION_GATED_LEAGUES:
-            click.secho(
-                f"  ACTIVATION-GATED {lg} {mkt} — withheld {lg} cells ship "
-                "only after the D1/D2 owner gate; skipping.",
-                fg="yellow",
-            )
-        else:
-            kept.append(nominated)
-    return kept
 
 
 def _announce_plan(fresh: list[list[dict]], shipped: list[list[dict]]) -> None:
@@ -610,9 +589,8 @@ def run_confirm(
         return
 
     fresh, shipped = _split_shippable(ready, meta, fresh_only=fresh_only)
-    fresh = _drop_activation_gated(fresh)
     if not fresh and not shipped:
-        click.echo("no confirmable candidates after the activation gate.")
+        click.echo("no confirmable candidates left to walk.")
         return
     _announce_plan(fresh, shipped)
     runs = sum(len(n) for n in fresh) + sum(len(n) for n in shipped)

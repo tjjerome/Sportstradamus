@@ -16,7 +16,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
-import sys
 from pathlib import Path
 from unittest import mock
 
@@ -24,9 +23,8 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
+from sportstradamus.training import report as report_module
 from sportstradamus.training.report import write_model_stats
-
-report_module = sys.modules["sportstradamus.training.report"]
 
 
 def _model_metrics(brier: float = 0.20) -> dict:

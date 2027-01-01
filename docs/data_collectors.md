@@ -67,6 +67,7 @@ subclass hierarchy**. Its fields:
 | `env_prefix` | env-var prefix for auth overrides (`{PREFIX}_COOKIE`, …) |
 | `period_kind` | `"week"` (FP) or `"date"` (CTG/savant) — selects the command set |
 | `after_write(spec, df, season)` | date sources only: runs once a non-empty table's parquet has landed (never on a skip; an error ends the run). CTG refreshes the NBA roster seed with it |
+| `in_season(season, week, mode)` | whether the source can hold rows yet for the period asked for; unset means always. FP sets it: before a week is played every tool rightly answers empty |
 | `has_backfill`, `backfill_end_week`, `modes`, `default_mode`, `verify_fn`, `renew_auth` | FP-only extras (default off) |
 
 `build_source_cli(source)` returns a real `click.Group` bound at module level
@@ -88,9 +89,16 @@ sportstradamus fetch <fp|ctg> refresh-auth <curl>                # (authed sourc
 
 `run` is idempotent: it skips a cell whose parquet already exists non-empty, so
 re-running after a partial failure only fetches the gaps. `--refetch` forces a
-re-download; zero-row parquets are always retried. `--dry-run` lists what would
+re-download, and an empty reply under it leaves the stored rows in place (the run
+report records it as `empty`); zero-row parquets are always retried. `--dry-run` lists what would
 be fetched, touching nothing — the capture-stub-drift guard: dry-run one date
 before any real (paid or rate-limited) run to confirm auth and the catalog.
+
+A run exits non-zero when any endpoint fails, and also when it ends with no rows at
+all: every fetch came back empty and no endpoint already held rows on disk. A lapsed
+session can answer 200 with a page that parses to nothing, and that is how it shows.
+The zero-row parquets stay, so the next run asks again. The second rule is waived for
+a period the source's `in_season` says is not played yet.
 
 **Period kinds.** Week-keyed sources (`fetch fp`) take `--week`/`--season` and a
 `--mode`; each snapshot is one game week. Date-keyed sources (`fetch ctg`,
@@ -382,7 +390,8 @@ stamp): a reader assigns each to the run whose `Scored At` is the latest before 
 
 **Ops.** No capture has a cron line or `fetch` command of its own: all ride the
 `prophecize` job ([OPERATIONS.md](OPERATIONS.md)). A capture that fails is an ERROR with its traceback in the
-run's log; it never fails the run, so no healthcheck sees it.
+run's log and is counted: it never fails the run, and the run's ping names it in a
+`notes:` line, `2 captures not written: NBA lineup, Underdog poll`.
 `scripts/sync_from_prod.sh` pulls all of `data/runtime` but the stored simulations, so the
 captures reach the dev box with the rest of it; `sync_to_prod.sh` never sends them.
 

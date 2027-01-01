@@ -10,6 +10,7 @@ import pandas as pd
 from scipy.special import expit, logit, ndtr
 
 from sportstradamus.helpers.io import model_pickle_path
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import team_code
 from sportstradamus.model import football_centers as nfl
 from sportstradamus.model import game_calibration as calibration
@@ -137,8 +138,12 @@ def model_distributions(
     stats: Stats, games: pd.DataFrame, scored_at: pd.Timestamp | None = None
 ) -> tuple[str, dict[str, ScoreDistribution]]:
     """Price each matchup once for both apps and every strike."""
-    artifact = read_artifact(artifact_path(stats.league))
+    path = artifact_path(stats.league)
+    artifact = read_artifact(path)
     if not artifact:
+        logger.warning(
+            f"{stats.league}: no game-line model file {path.name}; its games get no model price"
+        )
         return "", {}
     past = completed_games(stats)
     games = games.reset_index(drop=True)

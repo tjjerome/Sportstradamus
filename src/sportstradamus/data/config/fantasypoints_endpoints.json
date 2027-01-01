@@ -3,161 +3,138 @@
     "name": "player_passing_basic",
     "url": "https://fantasypointsdata.com/api/nfl/passing",
     "output_subdir": "player/passing_basic",
-    "method": "GET",
     "params": {
       "positions": "QB",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_passing_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/passing",
     "output_subdir": "player/passing_advanced",
-    "method": "GET",
     "params": {
       "positions": "QB",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_passing_depth",
     "url": "https://fantasypointsdata.com/api/nfl/passing-depth",
     "output_subdir": "player/passing_depth",
-    "method": "GET",
     "params": {
       "positions": "QB",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_qb_coverage_matchup",
     "url": "https://fantasypointsdata.com/api/nfl/passing-situation",
     "output_subdir": "player/qb_coverage_matchup",
-    "method": "GET",
     "params": {
       "positions": "QB",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Per-QB coverage split. The plain passing tool's coverage_* counts are team totals repeated on every QB row; passing-situation splits them by passer, which is what the legacy per-QB column held."
   },
   {
     "name": "player_rushing_basic",
     "url": "https://fantasypointsdata.com/api/nfl/rushing",
     "output_subdir": "player/rushing_basic",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_rushing_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/rushing",
     "output_subdir": "player/rushing_advanced",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_rushing_bell_cow",
     "url": "https://fantasypointsdata.com/api/nfl/bell-cow",
     "output_subdir": "player/rushing_bell_cow",
-    "method": "GET",
     "params": {
       "positions": "RB",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_basic",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/receiving_basic",
-    "method": "GET",
     "params": {
       "positions": "WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/receiving_advanced",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_target_share_report",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/receiving_target_share_report",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_wr_coverage_matchup",
     "url": "https://fantasypointsdata.com/api/nfl/recsep-coverage",
     "output_subdir": "player/wr_coverage_matchup",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Per-coverage separation panel; supplies the Man leg of rec_yprr_vs_* (man_rec_yards / man_routes). The four zone shells come from the player_wr_coverage_matchup_cover* entries."
   },
   {
     "name": "player_wr_coverage_matchup_cover2",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/wr_coverage_matchup_cover2",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "coverageScheme": "Cover 2",
@@ -165,14 +142,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 2; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
     "name": "player_wr_coverage_matchup_cover3",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/wr_coverage_matchup_cover3",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "coverageScheme": "Cover 3",
@@ -180,14 +155,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 3; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
     "name": "player_wr_coverage_matchup_cover4",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/wr_coverage_matchup_cover4",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "coverageScheme": "Cover 4",
@@ -195,14 +168,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 4; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
     "name": "player_wr_coverage_matchup_cover6",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "player/wr_coverage_matchup_cover6",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "coverageScheme": "Cover 6",
@@ -210,196 +181,168 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Receiving production filtered to Cover 6; routes + rec_yards reproduce the legacy per-scheme YPRR columns exactly."
   },
   {
     "name": "player_receiving_man_vs_zone",
     "url": "https://fantasypointsdata.com/api/nfl/receiving-man-vs-zone",
     "output_subdir": "player/receiving_man_vs_zone",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_routes_run",
     "url": "https://fantasypointsdata.com/api/nfl/receiving-routes-run",
     "output_subdir": "player/receiving_routes_run",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_route_share_report",
     "url": "https://fantasypointsdata.com/api/nfl/receiving-routes-run",
     "output_subdir": "player/receiving_route_share_report",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_separation_by_alignment",
     "url": "https://fantasypointsdata.com/api/nfl/recsep",
     "output_subdir": "player/receiving_separation_by_alignment",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_separation_by_routes",
     "url": "https://fantasypointsdata.com/api/nfl/recsep-routes",
     "output_subdir": "player/receiving_separation_by_routes",
-    "method": "GET",
     "params": {
       "positions": "RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_separation_by_breaks",
     "url": "https://fantasypointsdata.com/api/nfl/recsep-breaks",
     "output_subdir": "player/receiving_separation_by_breaks",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_receiving_separation_by_coverage",
     "url": "https://fantasypointsdata.com/api/nfl/recsep-coverage",
     "output_subdir": "player/receiving_separation_by_coverage",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_efficiency",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/efficiency",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_offense_snaps",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/offense_snaps",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_offense_snap_share_report",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/offense_snap_share_report",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_fantasy_points_allowed",
     "url": "https://fantasypointsdata.com/api/nfl/fantasy-points-allowed",
     "output_subdir": "player/fantasy_points_allowed",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_fantasy_points_scored",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/fantasy_points_scored",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_fpts_scored_report",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/fpts_scored_report",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "player_offense_snaps_inside10",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/offense_snaps_inside10",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "ydsToScoreMax": "10",
@@ -407,14 +350,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Inside-10 snaps; legacy playerStatsInside10SnapsOffenseTotal."
   },
   {
     "name": "player_offense_snaps_inside20",
     "url": "https://fantasypointsdata.com/api/nfl/efficiency",
     "output_subdir": "player/offense_snaps_inside20",
-    "method": "GET",
     "params": {
       "positions": "QB,RB,FB,WR,TE",
       "ydsToScoreMax": "20",
@@ -422,280 +363,240 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Inside-20 snaps; legacy playerStatsInside20SnapsOffenseTotal."
   },
   {
     "name": "team_passing_basic",
     "url": "https://fantasypointsdata.com/api/nfl/passing",
     "output_subdir": "team/passing_basic",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_passing_basic",
     "url": "https://fantasypointsdata.com/api/nfl/passing",
     "output_subdir": "opponent/passing_basic",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_passing_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/passing",
     "output_subdir": "team/passing_advanced",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_passing_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/passing",
     "output_subdir": "opponent/passing_advanced",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_rushing_basic",
     "url": "https://fantasypointsdata.com/api/nfl/rushing",
     "output_subdir": "team/rushing_basic",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_rushing_basic",
     "url": "https://fantasypointsdata.com/api/nfl/rushing",
     "output_subdir": "opponent/rushing_basic",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_rushing_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/rushing",
     "output_subdir": "team/rushing_advanced",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_rushing_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/rushing",
     "output_subdir": "opponent/rushing_advanced",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_receiving_basic",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "team/receiving_basic",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_receiving_basic",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "opponent/receiving_basic",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_receiving_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "team/receiving_advanced",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_receiving_advanced",
     "url": "https://fantasypointsdata.com/api/nfl/receiving",
     "output_subdir": "opponent/receiving_advanced",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_coverage_matrix",
     "url": "https://fantasypointsdata.com/api/nfl/coverage-matrix",
     "output_subdir": "team/coverage_matrix",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_coverage_matrix",
     "url": "https://fantasypointsdata.com/api/nfl/coverage-matrix",
     "output_subdir": "opponent/coverage_matrix",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_proe_report",
     "url": "https://fantasypointsdata.com/api/nfl/team-stats",
     "output_subdir": "team/proe_report",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_proe_report",
     "url": "https://fantasypointsdata.com/api/nfl/team-stats",
     "output_subdir": "opponent/proe_report",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_fantasy_points_scored",
     "url": "https://fantasypointsdata.com/api/nfl/team-stats",
     "output_subdir": "team/fantasy_points_scored",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "opponent_fantasy_points_scored",
     "url": "https://fantasypointsdata.com/api/nfl/team-stats",
     "output_subdir": "opponent/fantasy_points_scored",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": ""
   },
   {
     "name": "team_run_pass_report",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucketOverall"
   },
   {
     "name": "team_run_pass_report_first_down",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_first_down",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "down": "1",
@@ -703,14 +604,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_first_down"
   },
   {
     "name": "team_run_pass_report_third_down",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_third_down",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "down": "3",
@@ -718,14 +617,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_third_down"
   },
   {
     "name": "team_run_pass_report_redzone",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_redzone",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "ydsToScoreMax": "20",
@@ -733,14 +630,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_redzone"
   },
   {
     "name": "team_run_pass_report_goalline",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_goalline",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "ydsToScoreMax": "10",
@@ -748,14 +643,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_goalline"
   },
   {
     "name": "team_run_pass_report_neutral",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_neutral",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "scoreDiffMin": "-7",
@@ -764,14 +657,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_neutral"
   },
   {
     "name": "team_run_pass_report_leading",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_leading",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "scoreDiffMin": "7",
@@ -779,14 +670,12 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_leading"
   },
   {
     "name": "team_run_pass_report_trailing",
     "url": "https://fantasypointsdata.com/api/nfl/playcaller-stats",
     "output_subdir": "team/run_pass_report_trailing",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "scoreDiffMax": "-7",
@@ -794,62 +683,53 @@
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pass-rate bucket; legacy run_pass_report bucket_trailing"
   },
   {
     "name": "player_passing_situation",
     "url": "https://fantasypointsdata.com/api/nfl/passing-situation",
     "output_subdir": "player/passing_situation",
-    "method": "GET",
     "params": {
       "positions": "QB",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "QB context splits (pressured/clean/blitz/man/zone/two-high); ps_* recipes read the __raw counts."
   },
   {
     "name": "team_pace",
     "url": "https://fantasypointsdata.com/api/nfl/pace",
     "output_subdir": "team/pace",
-    "method": "GET",
     "params": {
       "mode": "offense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Offensive pace; pace_* recipes read the __raw counts."
   },
   {
     "name": "opponent_pace",
     "url": "https://fantasypointsdata.com/api/nfl/pace",
     "output_subdir": "opponent/pace",
-    "method": "GET",
     "params": {
       "mode": "defense",
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "Pace forced on opponents; def_pace_* / def_plays_* recipes."
   },
   {
     "name": "team_ol_combos",
     "url": "https://fantasypointsdata.com/api/nfl/lineup-combos/ol",
     "output_subdir": "team/ol_combos",
-    "method": "GET",
     "params": {
       "seasons": "{season}",
       "regWeeks": "{week}"
     },
     "response_format": "json",
-    "weekly": true,
     "notes": "One row per OL unit per team-week; ol_* recipes snap-weight the displayed rates."
   }
 ]

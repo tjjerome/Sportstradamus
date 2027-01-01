@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint, milp
 
-from sportstradamus.dashboard.slip_engine import modifier_map, rho_map, score_slip
 from sportstradamus.leg_schema import build_leg, game_key
 from sportstradamus.prediction.entry_pricing import contextual_ev
 from sportstradamus.prediction.payouts import (
@@ -25,6 +24,7 @@ from sportstradamus.prediction.payouts import (
 )
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 from sportstradamus.prediction.team_legs import corr_key
+from sportstradamus.strategies.slip_engine import modifier_map, rho_map, score_slip
 
 # Keep all returns on a flat one-unit stake. See the paper ledger's ensemble study.
 FLAT_STAKE = Decimal("1.00")

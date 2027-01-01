@@ -329,7 +329,10 @@ def test_the_seasons_games_are_the_schedules_rows_played_or_not():
 
 
 def test_a_schedule_the_fetch_failed_on_lists_no_game(monkeypatch):
-    monkeypatch.setattr(nfl.nflr, "load_schedules", lambda seasons: 1 / 0)
+    def unreachable(seasons):
+        raise ConnectionError("Failed to download https://github.com/nflverse/nflverse-data")
+
+    monkeypatch.setattr(nfl.nflr, "load_schedules", unreachable)
 
     assert live.games(nfl.StatsNFL()) == []
 
@@ -353,7 +356,12 @@ PLAY_SHARE = {
     "listed": {"Questionable": 0.7, "Doubtful": 0.02},
     "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
     "last_game": [0.9] * TIERS,
-    "promoted": {"unlisted": [0.95, 0.6, 0.5, 0.3, 0.2], "last_game": [0.95] * TIERS},
+    "away": [[share] * TIERS for share in (0.3, 0.1, 0.05, 0.02)],
+    "promoted": {
+        "unlisted": [0.95, 0.6, 0.5, 0.3, 0.2],
+        "last_game": [0.95] * TIERS,
+        "away": [[share] * TIERS for share in (0.6, 0.5, 0.3, 0.2)],
+    },
 }
 WEATHER_PULLS = {"level": 0.01, "gale": -0.02, "wet": -0.1, "frost": -0.3}
 
@@ -689,6 +697,34 @@ def test_refit_refuses_plays_that_lack_a_season_and_leaves_the_held_table(quick_
     assert league.TABLE_PATH.read_text() == held
 
 
+@pytest.mark.slow
+def test_refit_refuses_a_pass_lean_that_carried_nothing_and_leaves_the_held_table(
+    quick_refit, nflverse, monkeypatch
+):
+    reported(monkeypatch, [])
+    monkeypatch.setattr(anchor, "lean_told", lambda *told: np.array([0.0, 1.0, 4.0]))
+    held = hold(through="2026-01-04")
+
+    with pytest.raises(league.RefitRefused, match="carried"):
+        league.refit(quick_refit)
+
+    assert league.TABLE_PATH.read_text() == held
+
+
+def test_a_league_holds_its_tables_own_spreads_and_no_stand_in_for_one_it_lacks(fitted):
+    plays = {name: values.tolist() for name, values in fitted.items()}
+    rates = {"home_edge": 0.05, "form_sd": 0.1, "usage_focus": {"targets": 80.0}}
+    rates |= {"pass_lean_sd": 0.25}
+
+    held = league.as_league(None, {"plays": plays, "league": rates})
+
+    assert held.rates == rates
+    # A table fitted before a spread was holds none, and is not read at a stand-in for it.
+    for spread in ("form_sd", "usage_focus", "pass_lean_sd"):
+        older = {name: rate for name, rate in rates.items() if name != spread}
+        assert spread not in league.as_league(None, {"plays": plays, "league": older}).rates
+
+
 @pytest.fixture
 def period_store(nflverse, monkeypatch):
     """The made-up season, stored.
@@ -706,9 +742,13 @@ def test_a_refit_is_due_without_a_table_or_one_of_this_codes_layout(nflverse):
     # Neither reads a game, so a Stats with no gamelog answers.
     assert league.due(SimpleNamespace(), now) == "no table yet"
     fitted = {"through": "2026-11-22", "fitted_at": "2026-11-24T11:00:00"}
-    for layout in ({}, {"layout": league.TABLE_LAYOUT - 1}, {"layout": league.TABLE_LAYOUT + 1}):
-        hold(**fitted, **layout)
+    for layout in (league.TABLE_LAYOUT - 1, league.TABLE_LAYOUT + 1):
+        hold(**fitted, layout=layout)
         assert "layout" in league.due(SimpleNamespace(), now)
+    # Every table held is stamped with its layout: one without is not read as an old one.
+    hold(**fitted)
+    with pytest.raises(KeyError, match="layout"):
+        league.due(SimpleNamespace(), now)
 
 
 def test_a_refit_is_due_each_week_that_brought_games_after_the_tables(period_store, subtests):

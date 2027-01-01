@@ -12,9 +12,13 @@ columns: MLB's ``hitByPitch`` never populates, so those would pin a biased truth
 
 from __future__ import annotations
 
+import warnings
 from datetime import date
+from decimal import Decimal
 
+import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 
 from sportstradamus import nightly
@@ -148,6 +152,36 @@ def test_upsert_retention_prunes_old_day_files(tmp_path, monkeypatch):
     assert set(io.read_parlay_hist()["Date"]) == {recent_day}
 
 
+def test_blank_rows_never_change_a_settled_column_s_type(tmp_path, monkeypatch):
+    """Fresh parlays carry ``None`` where a settled day holds numbers. Stacked either way,
+    on the day file or across days on a read, the column keeps the numbers' type, and pandas
+    has nothing to warn about."""
+    _patch_paths(tmp_path, monkeypatch)
+    settled = _parlays([("BOS/NYY", "2026-08-01", 1.10, 1.00, 3.0)]).assign(Misses=1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        io.write_parlay_hist(settled)
+        io.upsert_parlay_hist(
+            _parlays([("LAD/SD", "2026-08-01", 1.20, 1.05, None)]), dedup_subset=["Model EV"]
+        )
+        io.upsert_parlay_hist(
+            _parlays([("CHC/STL", "2026-08-02", 1.30, 1.15, None)]), dedup_subset=["Model EV"]
+        )
+        back = io.read_parlay_hist()
+
+    stored = {
+        day: pq.read_schema(tmp_path / "parlay_hist" / f"{day}.parquet")
+        for day in ("2026-08-01", "2026-08-02")
+    }
+    for column in ("Legs Resolved", "Misses"):
+        assert str(stored["2026-08-01"].field(column).type) == "double"
+        assert str(stored["2026-08-02"].field(column).type) == "null"
+        assert back[column].dtype == "float64"
+    assert back.set_index("Game")["Legs Resolved"].to_dict() == pytest.approx(
+        {"LAD/SD": np.nan, "BOS/NYY": 3.0, "CHC/STL": np.nan}, nan_ok=True
+    )
+
+
 def test_days_read_skips_the_legacy_single_file(tmp_path, monkeypatch):
     """A ``days`` read is the sole source for the write-back, so the un-partitioned
     legacy file must not leak other dates into it."""
@@ -182,7 +216,7 @@ def test_resolving_one_day_keeps_that_day_s_already_resolved_rows(tmp_path, monk
     assert sorted(back.loc[back["Date"] == "2026-08-02", "Legs Resolved"]) == [3.0, 4.0]
 
 
-def _row(slip_id, builder_type="constellation", stake=5.0):
+def _row(slip_id, builder_type="constellation", stake=Decimal("5.00")):
     return {
         "slip_id": slip_id,
         "saved_at": "2026-06-12T10:00:00",
@@ -210,14 +244,14 @@ def _patch_path(tmp_path, monkeypatch):
 
 def test_upsert_appends_then_replaces_in_place(tmp_path, monkeypatch):
     _patch_path(tmp_path, monkeypatch)
-    io.upsert_user_slip(_row("s1", stake=5.0))
-    io.upsert_user_slip(_row("s2", stake=7.0))
+    io.upsert_user_slip(_row("s1"))
+    io.upsert_user_slip(_row("s2", stake=Decimal("7.00")))
     assert len(io.read_user_slips()) == 2
 
-    io.upsert_user_slip(_row("s1", stake=9.0))  # same slip_id → replace, not append
+    io.upsert_user_slip(_row("s1", stake=Decimal("9.00")))  # same slip_id → replace, not append
     df = io.read_user_slips()
     assert len(df) == 2
-    assert float(df.loc[df["slip_id"] == "s1", "stake"].iloc[0]) == 9.0
+    assert df.loc[df["slip_id"] == "s1", "stake"].iloc[0] == Decimal("9.00")
 
 
 def test_both_builder_types_round_trip(tmp_path, monkeypatch):
@@ -243,11 +277,59 @@ def test_delete_removes_one_slip_and_no_ops_when_absent(tmp_path, monkeypatch):
 
 def test_archive_appends_settled_slips_and_replaces_a_rearchived_one(tmp_path, monkeypatch):
     monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
-    io.archive_settled_slips(pd.DataFrame([_row("s1", stake=5.0), _row("s2")]))
-    io.archive_settled_slips(pd.DataFrame([_row("s1", stake=9.0), _row("s3")]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        io.archive_settled_slips(pd.DataFrame([_row("s1"), _row("s2")]))
+        io.archive_settled_slips(pd.DataFrame([_row("s1", stake=Decimal("9.00")), _row("s3")]))
+        archive = io.read_settled_slips().set_index("slip_id")
+        assert sorted(archive.index) == ["s1", "s2", "s3"]
+        assert archive.loc["s1", "stake"] == Decimal("9.00")
+        # A slip saved before a column existed carries it blank beside archived values.
+        io.archive_settled_slips(pd.DataFrame([{**_row("s4"), "payout_realized": 3.0}]))
+        io.archive_settled_slips(pd.DataFrame([{**_row("s5"), "payout_realized": None}]))
     archive = io.read_settled_slips().set_index("slip_id")
-    assert sorted(archive.index) == ["s1", "s2", "s3"]
-    assert archive.loc["s1", "stake"] == 9.0
+    assert sorted(archive.index) == ["s1", "s2", "s3", "s4", "s5"]
+    assert archive["payout_realized"].dtype == "float64"
+    assert archive.loc["s4", "payout_realized"] == 3.0
+
+
+def _column_types(path) -> dict[str, str]:
+    return {field.name: str(field.type) for field in pq.read_schema(path)}
+
+
+def test_slip_money_is_kept_to_the_cent_and_a_float_file_reads_and_converts(tmp_path, monkeypatch):
+    """Bankroll and stake are dollars and cents. A file from before they were holds them as
+    floats: it reads as the same amounts, and the first save or archive rewrites those two
+    columns as decimals and leaves every other column's type as it was."""
+    monkeypatch.setattr(io, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+    monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
+    floats = {"bankroll": "double", "stake": "double"}
+    cents = {"bankroll": "decimal128(12, 2)", "stake": "decimal128(12, 2)"}
+    for path, slip_id in ((io.USER_SLIPS_PATH, "s1"), (io.USER_SLIPS_SETTLED_PATH, "old")):
+        old = _row(slip_id, stake=12.5) | {"bankroll": 1000.0, "ev": 1.2}
+        pd.DataFrame([old]).to_parquet(path, index=False)
+    before = _column_types(io.USER_SLIPS_PATH)
+    assert before == before | floats
+
+    read = io.read_user_slips()
+    assert [str(read[col].iloc[0]) for col in floats] == ["1000.00", "12.50"]
+
+    unpriced = _row("s2", stake=Decimal("0")) | {"bankroll": Decimal("2500.5"), "ev": None}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        io.upsert_user_slip(unpriced)
+    assert _column_types(io.USER_SLIPS_PATH) == before | cents
+    saved = io.read_user_slips()
+    assert [str(amount) for amount in saved["bankroll"]] == ["1000.00", "2500.50"]
+    assert [str(amount) for amount in saved["stake"]] == ["12.50", "0.00"]
+
+    io.archive_settled_slips(saved)
+    assert _column_types(io.USER_SLIPS_SETTLED_PATH) == before | cents
+    assert [str(amount) for amount in io.read_settled_slips()["stake"]] == [
+        "12.50",
+        "12.50",
+        "0.00",
+    ]
 
 
 _GAMELOG = pd.DataFrame(

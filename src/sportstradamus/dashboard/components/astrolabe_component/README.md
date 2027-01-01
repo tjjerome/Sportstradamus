@@ -61,6 +61,9 @@ component-argument marshalling handles the encoding.
   (1.2% of a 3% crown, t≈0.4) renders at the fully-lit pose in the demo, which doesn't fit
   this line at t=0.4 — read as the same illustrative-pose-not-formula situation as EV above,
   since the demo only shows two canned states, not a continuum.
+- **Legend dots**: the Lift and Edge dots beside the readouts take `data-sign` with the arc
+  and the bead they key, green at zero and above and red below. The All hit and Kelly dots
+  keep the fixed colours of their marks.
 - **Crown overflow** (`.ovf-win` / `.ovf-ev`): each orbital glows independently off its own
   value(s) reaching `t >= 1`, not a single shared flag — the mockup's demo only has one
   `.ovf` circle (on the EV orbital) because its two-state weak/strong toggle only needed one

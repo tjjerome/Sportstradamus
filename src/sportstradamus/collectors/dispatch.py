@@ -145,10 +145,10 @@ def echo_dry_run(specs, source, *, season, week, mode, refetch) -> None:
         try:
             path = source.path_for(spec, season=season, week=week, mode=mode)
         except ValueError as exc:
-            click.echo(f"{spec.name}: {spec.method} {url} -> <unrouted: {exc}>")
+            click.echo(f"{spec.name}: {url} -> <unrouted: {exc}>")
             continue
         skip_marker = "  [SKIP]" if not refetch and existing_parquet_rows(path) > 0 else ""
-        click.echo(f"{spec.name}: {spec.method} {url} -> {path}{skip_marker}")
+        click.echo(f"{spec.name}: {url} -> {path}{skip_marker}")
 
 
 def echo_verify(results: dict[str, list], *, season, week, mode) -> None:

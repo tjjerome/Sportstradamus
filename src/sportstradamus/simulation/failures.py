@@ -11,7 +11,7 @@ from typing import TypeVar
 import pandas as pd
 
 from sportstradamus.helpers.io import SIM_FAILURES_PATH, atomic_write_parquet, read_parquet_safe
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 # Days a failure stays on record: a season's recurring faults, in a file that stays small.
 RECORD_DAYS = 90

@@ -20,13 +20,20 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
+from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.lab_filters import apply_lab_filters
 from sportstradamus.dashboard.data import load_stat_meta
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     corr_heatmap,
 )
-from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import bias_bar, coverage_bar
+from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import (
+    bias_bar,
+    bss_bar,
+    coverage_bar,
+    reliability_diagram,
+)
 from sportstradamus.dashboard.surfaces.lab_training_charts import lifecycle_funnel
+from sportstradamus.plays import PLAY_RECORD_COLS
 
 _LAB_CORRELATIONS_SRC = Path(
     "src/sportstradamus/dashboard/surfaces/lab_correlations.py"
@@ -171,6 +178,29 @@ def test_coverage_bar_groups_every_nominal_level_per_league():
     assert total_bars == len(_COV_DF)
 
 
+def test_reference_lines_wear_the_gray_token(subtests):
+    """Plotly reads the word "gray" as #808080, a shade off the token every other mark uses."""
+    bins = pd.DataFrame({"Predicted": [0.55, 0.65], "Actual": [0.5, 0.7], "Count": [40, 60]})
+    figures = {"bias": bias_bar(_BIAS_DF), "coverage": coverage_bar(_COV_DF)}
+    for name, fig in figures.items():
+        with subtests.test(name):
+            assert {shape.line.color for shape in fig.layout.shapes} == {theme.GRAY}
+    assert reliability_diagram(bins).data[0].line.color == theme.GRAY
+
+
+def test_a_skill_bar_at_zero_keeps_a_colour_of_its_side():
+    """The diverging ramp's middle is cream, so a market with no skill either way drew a pale
+    bar that read as a value gone missing."""
+    skill = pd.DataFrame({"Label": ["NBA - PTS", "NBA - AST", "NBA - REB"], "BSS": [-0.2, 0, 0.1]})
+    axis = bss_bar(skill).layout.coloraxis
+    assert axis.cmid == 0
+    pale = set(theme.DIVERGING_COLORS[3:7])
+    assert not pale & {colour for _, colour in axis.colorscale}
+    # Either side of zero starts on its own first step: no blend through the middle.
+    middle = [colour for place, colour in axis.colorscale if place == 0.5]
+    assert middle == [theme.DIVERGING_COLORS[2], theme.DIVERGING_COLORS[7]]
+
+
 def test_lifecycle_funnel_stage_values_in_order_monotonic_case():
     # The realistic/intended case: strictly decreasing counts.
     fig = lifecycle_funnel(trained=40, g1_pass=30, all_gates=10, graduated=5)
@@ -182,6 +212,21 @@ def test_lifecycle_funnel_stage_values_in_order_monotonic_case():
         "All gates (ship)",
         "Graduated live",
     ]
+
+
+def test_the_funnel_and_the_pair_matrix_keep_no_title_band(subtests):
+    """Neither chart has a title, and each kept plotly's room for one above it and under it.
+    Above, what stays is the height of plotly's hover toolbar, which otherwise sits on the
+    first bar and the matrix's top corner."""
+    figures = {
+        "funnel": lifecycle_funnel(trained=40, g1_pass=30, all_gates=10, graduated=5),
+        "pair matrix": corr_heatmap(_SUMMARY, "NBA", "same_team"),
+    }
+    for name, fig in figures.items():
+        with subtests.test(name):
+            assert (fig.layout.margin.t, fig.layout.margin.b) == (32, 16)
+    # The funnel's stages keep their height: the figure lost the bands alone.
+    assert figures["funnel"].layout.height == 4 * 36 + 32 + 16
 
 
 _META = pd.DataFrame(
@@ -327,8 +372,11 @@ _FIT = [
 
 
 _RECORD = [
-    {"play": "model_edge", "league": "NHL", "kind": "underdog_even", "n": 900, "roi": -0.081},
-    {"play": "ev_pick", "league": "NHL", "kind": "underdog_even", "n": 269, "roi": 0.027},
+    dict.fromkeys(PLAY_RECORD_COLS, np.nan) | row
+    for row in (
+        {"play": "model_edge", "league": "NHL", "kind": "underdog_even", "n": 900, "roi": -0.081},
+        {"play": "ev_pick", "league": "NHL", "kind": "underdog_even", "n": 269, "roi": 0.027},
+    )
 ]
 
 
@@ -350,29 +398,70 @@ def _lab(monkeypatch, tmp_path, *, fit: list[dict], record: list[dict]) -> AppTe
     return at
 
 
-def test_lab_shows_each_weight_beside_its_standard_error_and_the_whole_record(
+def test_lab_shows_each_weight_its_standard_error_a_fold_below_and_the_whole_record(
     monkeypatch, tmp_path
 ):
+    """Beside one another the weights and their standard errors, and the record and its bounds,
+    ran each table off its right edge with no sign that it scrolled; so did the record's dates
+    and all ten bounds in one expander."""
     fit = [_FIT[0] | {"level": "game", "w_sim": 0.12, "se_w_sim": 0.04}]
     at = _lab(monkeypatch, tmp_path, fit=fit, record=_RECORD)
-    weights, record = (frame.value for frame in at.dataframe)
-    assert weights.columns.tolist() == [
+    weights, errors, record, bounds, entry_bounds = (frame.value for frame in at.dataframe)
+    cell = ["League", "Pick kind", "Class", "Level"]
+    terms = ["App price", "Books", "Model", "Book stand-in", "Simulation"]
+    assert weights.columns.tolist() == [*cell, "Legs", *terms]
+    assert errors.columns.tolist() == [*cell, *(f"{term} SE" for term in terms)]
+    assert [fold.label for fold in at.expander] == [
+        "Standard errors",
+        "Dates and bounds",
+        "Power entry bounds",
+    ]
+    assert weights.loc[0, ["Level", "Books", "Simulation"]].tolist() == ["game", 0.31, 0.12]
+    assert errors.loc[0, ["Level", "Books SE", "Simulation SE"]].tolist() == ["game", 0.05, 0.04]
+    assert record[["Play", "Legs"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
+    assert record.columns.tolist() == [
+        "Play",
         "League",
         "Pick kind",
-        "Class",
-        "Level",
         "Legs",
-        "App price",
-        "App price SE",
-        "Books",
-        "Books SE",
-        "Model",
-        "Model SE",
-        "Book stand-in",
-        "Book stand-in SE",
-        "Simulation",
-        "Simulation SE",
+        "Dates",
+        "Claim",
+        "Hit",
+        "Break-even",
+        "Excess",
+        "ROI",
+        "Power 2 ROI",
+        "Power 3 ROI",
+        "Power 4 ROI",
     ]
-    assert weights.loc[0, ["Level", "Books", "Books SE"]].tolist() == ["game", 0.31, 0.05]
-    assert weights.loc[0, ["Simulation", "Simulation SE"]].tolist() == [0.12, 0.04]
-    assert record[["Play", "Legs"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
+    assert bounds.columns.tolist() == [
+        "Play",
+        "League",
+        "Pick kind",
+        "From",
+        "To",
+        "Excess lo",
+        "Excess hi",
+        "ROI lo",
+        "ROI hi",
+    ]
+    assert entry_bounds.columns.tolist() == [
+        "Play",
+        "League",
+        "Pick kind",
+        "Power 2 lo",
+        "Power 2 hi",
+        "Power 3 lo",
+        "Power 3 hi",
+        "Power 4 lo",
+        "Power 4 hi",
+    ]
+
+
+def test_lab_prints_a_blank_weight_or_rate_as_a_dash(monkeypatch, tmp_path, printed_cells):
+    """A weight a fit has no term for, and a rate no leg settled, printed "None"."""
+    at = _lab(monkeypatch, tmp_path, fit=_FIT, record=_RECORD)
+    weights, errors, record, *_ = map(printed_cells, at.dataframe)
+    assert weights.loc[0, ["App price", "Books", "Simulation"]].tolist() == ["—", "0.310", "—"]
+    assert errors.loc[0, ["App price SE", "Books SE"]].tolist() == ["—", "0.050"]
+    assert record.loc[0, ["Legs", "Claim", "ROI"]].tolist() == ["900", "—", "-0.081"]

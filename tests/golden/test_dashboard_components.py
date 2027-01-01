@@ -18,6 +18,7 @@ import io
 import json
 import random
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -92,7 +93,7 @@ def _receipts_switches():  # an AppTest script body: it runs without this module
     from sportstradamus.dashboard.components.by_side import render_by_side
     from sportstradamus.dashboard.components.game_replay import render_game_replay
 
-    render_by_side(st.session_state["split"])
+    render_by_side(st.session_state["split"], st.session_state["split"])
     render_game_replay()
 
 
@@ -643,8 +644,8 @@ def _slip(**overrides) -> dict:
         "payout_multiplier": 6.0,
         "payout_approximate": False,
         "model_ev": 1.145,
-        "bankroll": 1000.0,
-        "stake": 12.0,
+        "bankroll": Decimal("1000.00"),
+        "stake": Decimal("12.00"),
         "shrinkage": 1.0,
         "headline": "The Aces set the pace",
         "status": "pending",
@@ -670,7 +671,7 @@ def test_won_slip_status_color_stamp_and_return():
     assert t["headline"] == "The Aces set the pace"
     # Return realized, not "to win": stake * payout_realized = 12 * 6.0 = 72.
     assert t["value_label"] == "Return"
-    assert t["value"] == pytest.approx(72.0)
+    assert isinstance(t["value"], Decimal) and t["value"] == Decimal("72")
 
 
 def _tickets():  # an AppTest script body: it runs without this module's imports
@@ -702,11 +703,28 @@ def test_a_partial_slip_shows_its_return_and_a_dash_when_none_was_recorded():
     assert returns == ["$30", "—"]
 
 
+def test_a_ticket_under_ten_dollars_shows_its_cents():
+    """Whole dollars made a $0.40 stake read $0, so a small slip looked free."""
+    at = AppTest.from_function(_tickets, default_timeout=15)
+    at.session_state["slips"] = [_slip(stake=Decimal("0.40")), _slip()]
+    at.run()
+    assert not at.exception
+    money = [
+        re.findall(r'(Stake|To win)</div><div class="stat-value">([^<]*)<', m.value)
+        for m in at.markdown
+        if "Stake" in m.value
+    ]
+    assert money == [
+        [("Stake", "$0.40"), ("To win", "$2.40")],
+        [("Stake", "$12"), ("To win", "$72")],
+    ]
+
+
 def test_a_ticket_carries_the_fitted_ev_beside_the_model_ev_and_the_stake():
     t = build_tickets(pd.DataFrame([_slip(ev=0.97)]))[0]
     assert t["ev"] == pytest.approx(0.97)
     assert t["model_ev"] == pytest.approx(1.145)
-    assert t["stake"] == pytest.approx(12.0)
+    assert isinstance(t["stake"], Decimal) and t["stake"] == Decimal("12")
 
 
 _SCRIPT = """

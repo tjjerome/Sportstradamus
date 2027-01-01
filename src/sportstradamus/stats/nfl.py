@@ -14,8 +14,8 @@ from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers import remove_accents
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
     VOLUME_STATS,
@@ -23,8 +23,8 @@ from sportstradamus.helpers.io import (
     read_gamelog,
     write_gamelog,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import BOARD_TEAMS
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_team_weekly_aggregate
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.combo_quote import ComboSpec
@@ -245,7 +245,8 @@ class StatsNFL(Stats):
         self.stat_types = {group: list(columns) for group, columns in NFL_STAT_TYPES.items()}
         self.volume_stats = VOLUME_STATS["NFL"]
         self.depth_quoted_markets = frozenset(NFL_FANTASY_RECEPTION_POINTS)
-        self.need_pbp = True
+        # The season whose plays ``parse_pbp`` holds; None until an update's first parse.
+        self.pbp_season: int | None = None
         self.default_total = 22.668
         self.positions = ["QB", "WR", "RB", "TE"]
         self.league = "NFL"
@@ -320,7 +321,7 @@ class StatsNFL(Stats):
         self._coerce_numeric_gamelog()
 
     def _update(self):
-        self.need_pbp = True
+        self.pbp_season = None
         # QW-4 gametime / own rest / opp rest were reverted 2026-06-20 (the
         # PrimeTime/RestDiff features they fed carried zero importance). Shed them
         # from any pre-revert cache so the ``isna().any`` backfill selector below
@@ -340,8 +341,15 @@ class StatsNFL(Stats):
         nfl_data = self._assemble_gamelog_frame(nfl_data, sched, snaps)
         if not nfl_data.empty:
             self._enrich_new_rows(nfl_data)
+        held = self.gamelog
+        if held.empty:
+            # A gamelog never loaded is the constructor's, object in every column for want of
+            # a row. Its first rows' number columns keep their type; pandas 3 would have the
+            # empty frame's win.
+            numbers = nfl_data.select_dtypes("float").columns.intersection(held.columns)
+            held = held.astype(nfl_data.dtypes[numbers])
         self.gamelog = (
-            pd.concat([self.gamelog, nfl_data], ignore_index=True)
+            pd.concat([held, nfl_data], ignore_index=True)
             .drop_duplicates(["season", "week", "player id"], ignore_index=True)
             .reset_index(drop=True)
         )
@@ -399,20 +407,21 @@ class StatsNFL(Stats):
         ]
         try:
             nfl_data = nflr.load_player_stats().to_pandas()
-            nfl_data["interceptions"] = (
-                nfl_data["passing_interceptions"].fillna(0).infer_objects(copy=False)
-            )
-            nfl_data["sacks"] = nfl_data["sacks_suffered"].fillna(0).infer_objects(copy=False)
-            nfl_data = nfl_data[cols]
-        except Exception as exc:
+        # nflreadpy raises ConnectionError for whatever the network did, and the cache an
+        # OSError of its own. Anything else is a mistake of ours, not a week without games.
+        except OSError as exc:
             logger.warning("load_player_stats() failed: %s", exc)
-            nfl_data = pd.DataFrame(columns=cols)
-        return nfl_data
+            return pd.DataFrame(columns=cols)
+        nfl_data["interceptions"] = (
+            nfl_data["passing_interceptions"].fillna(0).infer_objects(copy=False)
+        )
+        nfl_data["sacks"] = nfl_data["sacks_suffered"].fillna(0).infer_objects(copy=False)
+        return nfl_data[cols]
 
     def _fetch_snap_counts(self):
         try:
             snaps = nflr.load_snap_counts().to_pandas()
-        except Exception as exc:
+        except OSError as exc:
             logger.warning("load_snap_counts() failed: %s", exc)
             snaps = pd.DataFrame(
                 columns=[
@@ -441,7 +450,7 @@ class StatsNFL(Stats):
         try:
             # nflreadpy downloads all seasons before filtering. Keep the history for weekly fits.
             sched = nflr.load_schedules(True).to_pandas()
-        except Exception as exc:
+        except OSError as exc:
             logger.warning(
                 "Failed to fetch NFL schedule data (%s); upcoming games and new game rows "
                 "wait for the next run",
@@ -723,12 +732,12 @@ class StatsNFL(Stats):
             try:
                 ftn = set(nfl.import_ftn_data([season])["nflverse_game_id"])
             except HTTPError as exc:
-                self._raise_unless_unpublished(exc)
+                self._raise_unless_unpublished(exc, season)
         try:
             # The rush and rec files publish with this one, and every game has a passer.
             pfr = set(nfl.import_weekly_pfr("pass", [season])["game_id"])
         except HTTPError as exc:
-            self._raise_unless_unpublished(exc)
+            self._raise_unless_unpublished(exc, season)
             pfr = set()
         return ftn, pfr
 
@@ -788,10 +797,6 @@ class StatsNFL(Stats):
 
     def _backfill_player_pbp(self, i, row):
         if row.isna().any():
-            if self.season_start.year != row["season"]:
-                self.season_start = datetime(row["season"], 9, 1).date()
-                self.need_pbp = True
-
             playerData = self.parse_pbp(
                 row["week"], row["team"], row["season"], row["player display name"]
             )
@@ -855,7 +860,7 @@ class StatsNFL(Stats):
         )
 
     def _ensure_pbp_loaded(self, year):
-        if self.need_pbp:
+        if year != self.pbp_season:
             self.pbp = nflr.load_pbp(year).to_pandas()
             self.pbp["play_time"] = (
                 self.pbp["game_seconds_remaining"].diff(-1).fillna(0).infer_objects(copy=False)
@@ -864,11 +869,11 @@ class StatsNFL(Stats):
                 self.pbp["play_type"].isin(["run", "pass"]) | (self.pbp["desc"] == "END GAME")
             ]
             ftn = None
-            if self.season_start.year >= _FTN_FIRST_SEASON:
+            if year >= _FTN_FIRST_SEASON:
                 try:
-                    ftn = nfl.import_ftn_data([self.season_start.year])
+                    ftn = nfl.import_ftn_data([year])
                 except HTTPError as exc:
-                    self._raise_unless_unpublished(exc)
+                    self._raise_unless_unpublished(exc, year)
             if ftn is not None:
                 ftn["game_id"] = ftn["nflverse_game_id"]
                 ftn["play_id"] = ftn["nflverse_play_id"]
@@ -883,42 +888,37 @@ class StatsNFL(Stats):
             self.pbp[_PBP_FLAG_COLUMNS] = self.pbp[_PBP_FLAG_COLUMNS].astype(bool)
             self.pbp["redzone"] = (self.pbp["yardline_100"] <= _REDZONE_YARDLINE).astype(bool)
             self.pbp[_PBP_TEAM_COLUMNS] = self.pbp[_PBP_TEAM_COLUMNS].replace(BOARD_TEAMS["NFL"])
-            self.ngs = nfl.import_ngs_data("passing", [self.season_start.year])
-            self.ngs = self.ngs.merge(
-                nfl.import_ngs_data("receiving", [self.season_start.year]), how="outer"
-            )
-            self.ngs = self.ngs.merge(
-                nfl.import_ngs_data("rushing", [self.season_start.year]), how="outer"
-            )
+            self.ngs = nfl.import_ngs_data("passing", [year])
+            self.ngs = self.ngs.merge(nfl.import_ngs_data("receiving", [year]), how="outer")
+            self.ngs = self.ngs.merge(nfl.import_ngs_data("rushing", [year]), how="outer")
             self.ngs["player_display_name"] = self.ngs["player_display_name"].apply(remove_accents)
             try:
-                self.pfr = nfl.import_weekly_pfr("pass", [self.season_start.year])
-                self.pfr = self.pfr.merge(
-                    nfl.import_weekly_pfr("rush", [self.season_start.year]), how="outer"
-                )
-                self.pfr = self.pfr.merge(
-                    nfl.import_weekly_pfr("rec", [self.season_start.year]), how="outer"
-                )
+                self.pfr = nfl.import_weekly_pfr("pass", [year])
+                self.pfr = self.pfr.merge(nfl.import_weekly_pfr("rush", [year]), how="outer")
+                self.pfr = self.pfr.merge(nfl.import_weekly_pfr("rec", [year]), how="outer")
             except HTTPError as exc:
-                self._raise_unless_unpublished(exc)
+                self._raise_unless_unpublished(exc, year)
                 # float dtype: an empty object column sums to int 0, which raises on 0/0
                 # where the real frame's numpy scalars give NaN.
                 self.pfr = pd.DataFrame(columns=_PFR_WEEKLY_COLUMNS, dtype=float)
             self.pfr["pfr_player_name"] = self.pfr["pfr_player_name"].apply(remove_accents)
             # PFR spells the Rams "LA", as the raw pbp does before the renames above.
             self.pfr[["team", "opponent"]] = self.pfr[["team", "opponent"]].replace("LA", "LAR")
-            self.need_pbp = False
+            self.pbp_season = year
 
-    def _raise_unless_unpublished(self, exc: HTTPError) -> None:
-        """Re-raise ``exc`` unless it is a season file nflverse has not published yet.
+    def _raise_unless_unpublished(self, exc: HTTPError, season: int) -> None:
+        """Re-raise ``exc`` unless it is a file of this season nflverse has not published yet.
 
         nflverse creates a season's FTN charting and weekly PFR files only after its
         first games are charted, while pbp, player stats and snaps already carry them.
-        Past the grace window a 404 means the release moved, so it fails loud.
+        Past the grace window, or for a season before this one, a 404 means the release
+        moved, so it fails loud.
         """
         season_age = datetime.today().date() - self.season_start
-        if exc.code != HTTPStatus.NOT_FOUND or season_age > timedelta(
-            days=NFLVERSE_PUBLISH_GRACE_DAYS
+        if (
+            exc.code != HTTPStatus.NOT_FOUND
+            or season != self.season_start.year
+            or season_age > timedelta(days=NFLVERSE_PUBLISH_GRACE_DAYS)
         ):
             raise exc
         logger.warning("nflverse file not published yet, backfilling without it: %s", exc.url)
@@ -1023,9 +1023,6 @@ class StatsNFL(Stats):
             target_game_date = target_game_date.date()
 
         sched_index = self._schedule_index()
-        if sched_index.empty:
-            return self.season_start.year, NFL_REGULAR_SEASON_WEEKS
-
         match = sched_index.loc[sched_index["gameday"] >= target_game_date].head(1)
         if match.empty:
             # All schedule rows are in the past -> use the season's last week.
@@ -1046,12 +1043,7 @@ class StatsNFL(Stats):
                         self.season_start.year + 2,
                     )
                 )
-                try:
-                    sched = nflr.load_schedules(years).to_pandas()
-                except Exception as exc:
-                    logger.warning("load_schedules(%s) failed: %s", years, exc)
-                    self._sched_index = pd.DataFrame(columns=["gameday", "season", "week"])
-                    return self._sched_index
+                sched = nflr.load_schedules(years).to_pandas()
             sched = sched.dropna(subset=["gameday", "season", "week"]).copy()
             sched["gameday"] = pd.to_datetime(sched["gameday"]).dt.date
             self._sched_index = (

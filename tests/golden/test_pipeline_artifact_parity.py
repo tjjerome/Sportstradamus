@@ -565,6 +565,13 @@ def test_metrics_count_a_tie_as_half_in_the_means_and_no_row_in_the_hit_or_miss_
     assert (metrics["precision_over"], metrics["precision_under"]) == (1.0, 0.5)
 
 
+def test_a_test_set_that_settled_one_way_still_gets_its_mode_stats():
+    over = np.array([0.9, 0.8, 0.7, 0.6])
+    stats = _evaluate_served(over, np.ones(len(over)))[1]
+
+    np.testing.assert_allclose(stats["ll"], -np.log(over).mean())
+
+
 def test_mode_stats_leave_tie_rows_out():
     stats = _evaluate_served(TIE_OVER, TIE_LABEL)[1]
     settled = _evaluate_served(TIE_OVER[:4], TIE_LABEL[:4])[1]
