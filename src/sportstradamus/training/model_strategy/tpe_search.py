@@ -226,7 +226,11 @@ def cell_study(
         return optuna.create_study(
             study_name=f"{league}__{market}__{pool}",
             direction="minimize",
-            sampler=optuna.samplers.TPESampler(multivariate=True, group=True, seed=_TPE_SEED),
+            # optuna 5 made constant_liar the default: it counts a trial a killed run left
+            # RUNNING as an observation, which no journal on disk was searched under.
+            sampler=optuna.samplers.TPESampler(
+                multivariate=True, group=True, constant_liar=False, seed=_TPE_SEED
+            ),
             storage=optuna.storages.JournalStorage(
                 optuna.storages.journal.JournalFileBackend(str(path))
             ),
