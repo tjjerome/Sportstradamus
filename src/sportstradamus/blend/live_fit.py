@@ -5,7 +5,9 @@ the chance an offer's Over hits: the app's fair price, moved by the books', the 
 simulation's disagreement with it. Each pick kind has its own slope on the app's price, an
 app's kinds share the weights on the pillars, and a registered model change earns its own
 model weight from its date. A lone side, the only one the app posts, is priced from its payout
-less the overround the app books on the two-sided offers beside it, and fitted apart. The fit
+less the overround the app books on the two-sided offers beside it, and fitted apart: one
+priced over even apart from one priced under it, an alternate rung's long shot, which hits
+less often than its price says. The fit
 has no level (intercept) of its own, so an offer leans only as far as its sources do
 (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
@@ -103,7 +105,7 @@ SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
 GAIN_COLS: list[str] = ["league", "kind", "n_legs", "n_dates", "gain", "gain_lo", "gain_hi"]
 BAND_COLS: list[str] = ["band", "n_legs", "says", "paid", "paid_lo", "paid_hi"]
 
-_GROUP = ["League", "Platform", "Lone", "Book Class", "Market Level"]
+_GROUP = ["League", "Platform", "Sides", "Book Class", "Market Level"]
 _SLATE = ["League", "Date", "Platform"]
 # Probabilities are clipped this far inside (0, 1) before the logit, and before the log in the
 # pillar scorecard's log loss (``pillar_scores``).
@@ -138,6 +140,13 @@ def pick_kind(offers: pd.DataFrame) -> np.ndarray:
     )
 
 
+def long_lone(offers: pd.DataFrame) -> np.ndarray:
+    """Which offers post one side alone and price it under even: an alternate rung's long shot."""
+    payouts = offers[["Payout Over", "Payout Under"]].to_numpy(float)
+    implied = 1 / np.where(payouts > 0, payouts, np.nan)
+    return (np.isnan(implied).sum(axis=1) == 1) & (np.fmax(implied[:, 0], implied[:, 1]) < 0.5)
+
+
 def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     """Each offer's stratum, the app's fair logit of its Over (``x0``) and the fit's regressors.
 
@@ -145,12 +154,13 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     has an overround taken off its implied chance: the mean its app books on the two-sided
     offers of its league in ``offers`` (Underdog's on its modified payouts, the kind its lone
     sides are), or ``LONE_SIDE_OVERROUND`` where ``offers`` holds none. So a fit reads the
-    overround of its window and a scoring run that of its own board. Lone offers are a kind
-    of their own (``<app>_lone``), fitted apart from the app's two-sided ones. With neither
-    side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero: a
-    pillar's where it gave the offer no price (a book without a quote at the line, a game not
-    simulated, no model), the withheld weight on a served row and the model weight on a
-    withheld one.
+    overround of its window and a scoring run that of its own board. Lone offers are kinds
+    of their own, each fitted apart from the app's two-sided ones: ``<app>_lone`` where the
+    posted side is priced at even or over, ``<app>_lone_long`` where it is priced under. With
+    neither side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is
+    zero: a pillar's where it gave the offer no price (a book without a quote at the line, a
+    game not simulated, no model), the withheld weight on a served row and the model weight on
+    a withheld one.
     """
     implied_over = 1 / offers["Payout Over"].where(offers["Payout Over"] > 0).to_numpy(float)
     implied_under = 1 / offers["Payout Under"].where(offers["Payout Under"] > 0).to_numpy(float)
@@ -158,6 +168,8 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     is_game = window.notna().to_numpy()
     lone = (np.isnan(implied_over) != np.isnan(implied_under)) & ~is_game
     kind = pick_kind(offers)
+    platform = offers["Platform"].to_numpy(str)
+    sides = np.select([lone & long_lone(offers), lone], ["lone_long", "lone"], "two")
     # NaN unless both sides are posted, so the mean reads two-sided offers alone. An Underdog
     # even pick is left out too: its lone sides are modified payouts.
     overround = pd.Series(implied_over + implied_under - 1).mask(kind == "underdog_even")
@@ -178,7 +190,6 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
         fair = offers["Game Fair Prob"].to_numpy(float, na_value=np.nan)
         x0[is_game] = _logit(fair[is_game])
         level.loc[is_game] += "_" + window.loc[is_game].astype(str)
-    platform = offers["Platform"].to_numpy(str)
     over = offers["Bet"].eq("Over").to_numpy()
     # Each pillar's logit of the Over less the app's, by the column holding its price.
     gap = {}
@@ -190,8 +201,10 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
         {
             "League": offers["League"].to_numpy(),
             "Platform": platform,
-            "Lone": lone,
-            "Kind": np.where(lone, np.char.add(np.char.lower(platform), "_lone"), kind),
+            "Sides": sides,
+            "Kind": np.where(
+                lone, np.char.add(np.char.add(np.char.lower(platform), "_"), sides), kind
+            ),
             # A game line at the books' own number (A) differs from one of its market's
             # alternates (B) only by the book term, which reads zero where no book prices the
             # line, so the two fit as one stratum; a market no book quotes (C) stays apart.
@@ -286,11 +299,12 @@ def fit(
     the apps had no lines on the first game.
 
     One fit runs per league, app, book class and market level holding ``MIN_FIT_LEGS``, an
-    app's lone sides fitted apart from its two-sided offers. Every pick kind of the app has its
-    own slope and the kinds share the weights, so a thin kind is priced with weights its app
-    earned there. A term whose regressor is zero on every row is not fitted and reads NaN: an
-    even pick has no slope, a class without a book at the line no book weight, legs no game
-    simulation priced no simulation weight.
+    app's lone sides fitted apart from its two-sided offers and its long lone sides
+    (``long_lone``) from both. Every pick kind of the app has its own slope and the kinds
+    share the weights, so a thin kind is priced with weights its app earned there. A term whose
+    regressor is zero on every row is not fitted and reads NaN: an even pick has no slope, a
+    class without a book at the line no book weight, legs no game simulation priced no
+    simulation weight.
 
     ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
     its changed models scored. In that league's fits the served legs from the date on carry a

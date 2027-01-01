@@ -128,8 +128,9 @@ def price_curves(
     draws one, an offer's ``Fit Prob`` is the curve's chance of its side, a push voided; its
     ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
     row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. Where no
-    curve fits, only ``Offer Fit Prob`` keeps the preliminary price. ``Pick`` is drawn again
-    off the new ``EV``. A scoring exception leaves the records unchanged.
+    curve fits, only ``Offer Fit Prob`` keeps the preliminary price. A posted side that
+    steers no curve (``fit_curve.steers``) keeps its preliminary price whole. ``Pick`` is drawn
+    again off the new ``EV``. A scoring exception leaves the records unchanged.
 
     Args:
         records_by_platform: Each platform's stamped records, by the platform that posted
@@ -147,10 +148,10 @@ def price_curves(
         ],
         ignore_index=True,
     )
-    curves = fit_curve.stamp(
-        offers.loc[offers["Market Level"].eq("player")], simulation.legs(scored_at)
-    )
-    read = curves["Curve Prob"]
+    players = offers.loc[offers["Market Level"].eq("player")]
+    curves = fit_curve.stamp(players, simulation.legs(scored_at))
+    # A posted side that steers no curve keeps its own offer's price.
+    read = curves.loc[fit_curve.steers(players) | players["Offer Fit Prob"].isna(), "Curve Prob"]
     alone = offers.loc[read.index]
     offers.loc[read.index, "Fit Prob Low"] = expit(
         logit(alone["Fit Prob Low"]) + logit(read) - logit(alone["Fit Prob"])

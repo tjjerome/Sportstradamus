@@ -526,8 +526,11 @@ negative Gate-1 BSS leaves the cell `not-shipped`.
 | **No incumbent in main** | ≥ 200 settled offers in the 30-day graduation window, live `book_bss ≥ 0`, and neither side's live precision below `MIN_PRECISION_SIDE` (0.50). No realized-money threshold: models are never promoted, demoted or withheld on realized ROI (owner rule, 2026-10-04); `profit_sim_yield` / `profit_sim_kelly_yield` in `data/runtime/live_metrics_per_market.parquet` are display-only | `nightly.py` writes the parquet; `training.graduation.classify_lifecycle` reads `n_settled`, `gate2_book_bss` and the side precisions |
 | **Incumbent in main** | No separate rule: nothing compares a challenger with the incumbent on live data, and live ROI is never a threshold | — |
 
-Live precision and both profit sims count only sides the platform posted
-(`Boost > 0`); an unposted side was never a bet, and `Market Prob` is the bet side's
+Live precision and both profit sims count only sides the platform posted (`Boost > 0`)
+and the model took (`Win Prob` of a half or more): a lone side the model reads under a half
+is on the row because it is the one sold, and is no bet of the model's (player rows; a game
+line's row names one outcome of several). `predicted_over_rate` counts such a row as the
+model's call for the other side. Also, `Market Prob` is the bet side's
 book probability on either side, so no Under inversion is applied.
 
 A cell with no row in `live_metrics_per_market.parquet`, or fewer than 200 settled

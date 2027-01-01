@@ -58,7 +58,9 @@ from sportstradamus.prediction.stories.log import story_log_rows
 #   leg in current_sim_legs); Model Version (identity of the model that scored the leg)
 # - Distribution: the columns blend.fit_curve.curve draws the offer's fit distribution from:
 #   Dist, CV, Gate, Model Param and Served Skew (the served model's shape), Model PIT Recal
-#   (its recal map), and Book Base Mean, Book Param, Book Skew and Book Gate (the books')
+#   (its recal map), Book Base Mean, Book Param, Book Skew and Book Gate (the books'), and
+#   Payout Over and Payout Under (each side's full decimal payout, 0 where the app does not
+#   post it), which say whether the offer steers the curve
 #
 # EV_STAMP_COLS ride whole. The Board reads the fit's EV, win chance and picks, and its
 # Projection is the median of the player-market's curve, Fit Median; the curve reads the
@@ -84,6 +86,8 @@ _OFFER_KEEP_COLS = [
     "Consensus Line",
     "Boost",
     "Opp Boost",
+    "Payout Over",
+    "Payout Under",
     "Win Prob",
     "Model EV",
     "Market EV",
@@ -304,7 +308,9 @@ def write_current_offer_details(details: pd.DataFrame) -> None:
 def _normalize_offers(offers: pd.DataFrame) -> pd.DataFrame:
     if offers.empty:
         return pd.DataFrame(columns=_OFFER_KEEP_COLS)
-    df = offers.replace([np.inf, -np.inf], np.nan)
+    df = offers.replace([np.inf, -np.inf], np.nan).rename(
+        columns={"Boost_Over": "Payout Over", "Boost_Under": "Payout Under"}
+    )
 
     signal_cols = [c for c in _OFFER_SIGNAL_COLS if c in df.columns]
     if signal_cols:

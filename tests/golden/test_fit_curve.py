@@ -104,6 +104,8 @@ def _row(**columns) -> dict:
         "Model Share": 0.3,
         "Book Share": 0.3,
         "Sim Share": 0.4,
+        "Payout Over": 1.83,
+        "Payout Under": 1.83,
     } | columns
 
 
@@ -183,6 +185,21 @@ def test_the_two_sides_win_chances_sum_to_one():
     curve = _curve(_row(Line=3.0), leg=LEG)
     assert curve.win(3.0, "Over") + curve.win(3.0, "Under") == pytest.approx(1.0, abs=1e-12)
     assert curve.push(3.0) > 0
+
+
+def test_a_lone_side_priced_under_even_gives_the_curve_no_target():
+    main = _row()
+    # An alternate rung the app sells the Over of alone, at 6x.
+    long_shot = _row(Line=6.5, **{"Offer Fit Prob": 0.12, "Payout Over": 6.0, "Payout Under": 0.0})
+
+    np.testing.assert_array_equal(_curve(main, long_shot).fit, _curve(main).fit)
+    assert _curve(long_shot) is None
+    stamped = fit_curve.stamp(
+        pd.DataFrame([main, long_shot]).assign(Date="2026-12-06", Player="Ann", Stat="receptions"),
+        pd.DataFrame(columns=[*SIM_LEG_KEYS, "Values", "Mass"]),
+    )
+    assert stamped["Curve Prob"].notna().tolist() == [True, False]
+    assert stamped["Fit Median"].notna().all()
 
 
 def test_one_line_on_two_apps_reads_the_mean_of_their_offers_over_chances():

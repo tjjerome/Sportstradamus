@@ -399,17 +399,49 @@ def test_payout_above_favored_cap_zeroes_kelly():
     assert rec["Kelly"] == 0.0
 
 
-def test_a_players_rungs_trim_to_the_three_nearest_the_even_pick(subtests):
-    for platform, boosts, farthest in [
-        # Underdog ranks on the raw multiplier, whatever a 1.00x pick is worth.
-        ("Underdog", [0.95, 0.97, 1.0, 1.03], 0.95),
-        # Sleeper ranks its posted payout against its own even pick, 1.78x.
-        ("Sleeper", [1.70, 1.78, 1.87, 1.95], 1.95),
+def test_every_posted_rung_of_a_player_keeps_its_row():
+    # Six rungs, one a long shot past any even-pick multiple: each is a side the app sells.
+    boosts = [1.40, 1.70, 1.78, 1.87, 2.40, 9.0]
+    rows = [_row("Case D", 0.6, 0.4, boost) | {"Line": boost} for boost in boosts]
+
+    assert {rec["Line"] for rec in _finalize_all(rows, "Sleeper")} == set(boosts)
+
+
+def test_a_row_names_the_side_its_app_sells(subtests):
+    for case, model_over, boost_over, boost_under, bet, win_prob, payout in [
+        ("both sold: the model's side", 0.80, 1.5, 2.4, "Over", 0.80, 1.5),
+        ("only the other side sold", 0.80, np.nan, 5.0, "Under", 0.20, 5.0),
+        ("only the model's side sold", 0.80, 1.2, np.nan, "Over", 0.80, 1.2),
+        # The pair is capped together: a 97 / 3 read prices its long side at the cap's rest.
+        ("the long side of a capped read", 0.97, np.nan, 8.0, "Under", 0.10, 8.0),
     ]:
-        with subtests.test(platform=platform, boosts=boosts, farthest=farthest):
-            rows = [_row("Case D", 0.6, 0.1, boost) | {"Line": boost} for boost in boosts]
-            kept = {rec["Line"] for rec in _finalize_all(rows, platform)}
-            assert kept == set(boosts) - {farthest}
+        with subtests.test(case=case):
+            row = _row("Case F", model_over, 1 - model_over, boost_over) | {
+                "Boost_Under": boost_under,
+                "Standalone Prob": 0.7,
+            }
+            rec = _finalize(row, "Sleeper")
+
+            assert rec["Bet"] == bet
+            assert rec["Win Prob"] == pytest.approx(win_prob)
+            assert rec["Boost"] == payout
+            assert rec["Model EV"] == pytest.approx(win_prob * payout)
+            assert rec["Standalone Prob"] == pytest.approx(0.7 if bet == "Over" else 0.3)
+
+
+def test_an_offer_with_no_side_for_sale_gets_no_row():
+    # Two rungs of one player, whose name the frame is indexed by on the scoring path.
+    rows = [
+        _row("Case G", 0.8, 0.2, boost) | {"Line": line}
+        for boost, line in [(np.nan, 24.5), (1.5, 25.5)]
+    ]
+    offers = pd.DataFrame(rows).set_index("Player", drop=False)
+
+    records = offer_records.finalize_records(
+        offers, _LEAGUE, "Sleeper", _DIST, _CV, _STEP, None, 1.0, _MODEL_VERSION
+    )
+
+    assert [rec["Line"] for rec in records] == [25.5]
 
 
 def test_unquoted_one_sided_market_prob_is_the_price_the_archive_stores():

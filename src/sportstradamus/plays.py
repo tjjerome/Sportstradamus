@@ -135,9 +135,9 @@ PLAYS: dict[str, Callable[[pd.DataFrame], pd.Series]] = {
 def posted_sides(offers: pd.DataFrame) -> pd.DataFrame:
     """One row per side the app posted on each settled offer, graded at that side's payout.
 
-    ``offers`` is ``realized.settled_offers`` output: one row per offer, at the side the model
-    chose. The other side joins it where the app posted one (``Payout Over`` / ``Payout
-    Under`` above zero; history carries both from 2026-10-05).
+    ``offers`` is ``realized.settled_offers`` output: one row per offer, at the side it names
+    (``offer_records.finalize_records``). The other side joins it where the app posted one
+    (``Payout Over`` / ``Payout Under`` above zero; history carries both from 2026-10-05).
 
     Returns:
         Every input column, with ``Side`` (``Over`` / ``Under``), ``Multiplier`` (the side's
@@ -145,7 +145,7 @@ def posted_sides(offers: pd.DataFrame) -> pd.DataFrame:
         (``helpers.leg_kind``), ``Game`` (the league and its two teams, the same from either
         team) and, priced per side, ``Payout``, ``Breakeven``, ``Hit``, ``Unit`` and
         ``Win Prob`` (the model's probability of that side). ``Recommended`` and ``Pick`` are
-        False on a side the model did not choose. The EV fit prices the model's side alone,
+        False on the side the row does not name. The EV fit prices the named side alone,
         so ``live_fit.SCORE_COLS`` are NaN on the other side, and on every side of offers
         scored before the fit.
     """

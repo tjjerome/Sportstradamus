@@ -12,7 +12,7 @@ import pytest
 
 from sportstradamus import nightly, plays
 from sportstradamus.blend import live_fit, pillar_scores
-from sportstradamus.helpers import io
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, io
 from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
     LIVE_METRICS_COLUMNS,
@@ -43,6 +43,7 @@ def _build_offer(line: float, bet: str, model_p: float, books_p: float) -> dict:
         "Market CLV": float("nan"),
         "Model CLV": float("nan"),
         "Alt Line": False,
+        "Market Level": "player",
     }
 
 
@@ -64,7 +65,7 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
             date = (now - timedelta(days=int(day_offset))).strftime("%Y-%m-%d")
             line = float(rng.uniform(5.0, 25.0))
             bet = rng.choice(["Over", "Under"])
-            model_p = float(rng.uniform(0.40, 0.70))
+            model_p = float(rng.uniform(0.50, 0.70))
             books_p = float(rng.uniform(0.45, 0.55))
             actual = float(rng.normal(line, line * 0.2))
             rows.append(
@@ -261,6 +262,64 @@ def test_compute_live_metrics_profit_sim_yield_signs():
     assert wnba_30d["profit_sim_yield"] == pytest.approx(-1.0, abs=1e-6)
 
 
+def test_grading_turns_stored_unsold_rows_to_the_side_the_app_sold(tmp_path, monkeypatch):
+    def row(player, **fields):
+        return {
+            "Player": player,
+            "League": "NBA",
+            "Date": "2026-12-01",
+            "Market": "PTS",
+            "Market Level": "player",
+            "Line": 24.5,
+            "Platform": "Underdog",
+            "Bet": "Under",
+            "Boost": 0.0,
+            "Win Prob": 0.8,
+            "Market Prob": 0.75,
+            "Book Prob": np.nan,
+            "Sim Prob": 0.7,
+            "Model EV": 0.0,
+            "Kelly": 0.0,
+            "Payout Over": 2.0,
+            "Payout Under": 0.0,
+            "Actual": np.nan,
+        } | fields
+
+    stored = pd.DataFrame(
+        [
+            row("sold", Bet="Over", Boost=1.0, **{"Payout Over": 1.83, "Payout Under": 1.83}),
+            row("turned"),
+            # Scored before both payouts were stored: nothing says what the other side paid.
+            row("no payout", **{"Payout Over": np.nan, "Payout Under": np.nan}),
+            row("game", **{"Market Level": "game", "Game Market": "total", "Bet": "Over"}),
+        ]
+    )
+    path = tmp_path / "history.parquet"
+    stored.to_parquet(path)
+    monkeypatch.setattr(io, "HISTORY_PATH", path)
+    monkeypatch.setattr(nightly, "HISTORY_PATH", path)
+    monkeypatch.setattr(nightly, "resolve_history", lambda history, stats: history)
+
+    history, _ = nightly.grade_history({})
+
+    by_player = history.set_index("Player")
+    assert list(by_player.index) == ["sold", "turned", "game"]
+    turned = by_player.loc["turned"]
+    assert turned["Bet"] == "Over"
+    assert turned["Boost"] == pytest.approx(2.0 / UNDERDOG_BOOST_BASELINE)
+    assert turned[["Win Prob", "Market Prob", "Sim Prob"]].tolist() == pytest.approx(
+        [0.2, 0.25, 0.3]
+    )
+    assert np.isnan(turned["Book Prob"])
+    assert turned["Model EV"] == pytest.approx(0.4)
+    assert turned["Kelly"] == pytest.approx(-0.6)
+    # The file as it stood is kept beside it.
+    kept = pd.read_parquet(tmp_path / "history.pre_sold_sides.parquet").set_index("Player")
+    assert list(kept.index) == ["sold", "turned", "no payout", "game"]
+    untouched = ["sold", "game"]
+    pd.testing.assert_frame_equal(by_player.loc[untouched, kept.columns], kept.loc[untouched])
+
+
 def _settled_bet(bet: str, result: str, **offer) -> dict:
     """An NBA PTS history row dated ``NOW``: ``bet`` on a 10.0 line that came in ``result``."""
     return {
@@ -353,6 +412,19 @@ def test_side_precision_excludes_unposted_rows():
 
     assert _unders(MIN_BETS_FOR_PRECISION) == pytest.approx(0.5)
     assert math.isnan(_unders(MIN_BETS_FOR_PRECISION - 1))
+
+
+def test_a_sold_side_the_model_read_under_a_half_is_no_bet_of_its_own():
+    # The model favoured the unposted Under; the row names the Over its app sold, a long shot.
+    picks = [_settled_bet("Over", "Over")] * 20 + [_settled_bet("Over", "Under")] * 20
+    long_shots = [_settled_bet("Over", "Under", **{"Win Prob": 0.1, "Boost": 6.0})] * 40
+
+    cell, with_long_shots = _cell_metrics(picks), _cell_metrics(picks + long_shots)
+
+    for measure in ("precision_over_live", "profit_sim_yield", "profit_sim_kelly_yield"):
+        assert with_long_shots[measure] == pytest.approx(cell[measure], nan_ok=True)
+    # Each long shot is a game the model called Under.
+    assert with_long_shots["predicted_over_rate"] == pytest.approx(0.5)
 
 
 def test_compute_live_metrics_populates_precision_columns():

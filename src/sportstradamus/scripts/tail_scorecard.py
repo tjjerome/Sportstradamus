@@ -203,9 +203,9 @@ def replay_edge_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
     """The 5 %-edge rule on one cell's rungs, graded the way ``realized`` grades.
 
     Each (platform, date) slate goes to ``offer_records.finalize_records`` as ``model_prob``
-    builds a board, so the 0.90 clip, argmax side, unquoted-disagreement gate, boost cap and
-    three-per-player trim are the live code; ``realized.settled_offers`` then grades the
-    survivors (pushes void, unposted sides dropped) and flags ``Recommended``.
+    builds a board, so the 0.90 clip, the side each row names and the unquoted-disagreement
+    gate are the live code; ``realized.settled_offers`` then grades the survivors (pushes
+    void) and flags ``Recommended``.
 
     Args:
         rungs: One cell's rungs: ``League``, ``Market``, ``Platform``, ``Date``, ``Player``,
@@ -520,7 +520,7 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
     history = _history_since(start)
     rungs, overround = with_live_sides(rungs, history)
 
-    # finalize_records warns on every slate it trims, which offline is nearly all of them.
+    # finalize_records warns on every slate it drops an offer from, which offline is most.
     logger.setLevel(logging.ERROR)
     replays = {"p_serving": [], "p_training": []}
     by_cell = rungs.groupby("cell")

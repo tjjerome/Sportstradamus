@@ -372,7 +372,7 @@ def test_a_leg_no_book_prices_reads_a_dash_for_its_consensus_edge(monkeypatch, t
 
 def _priced(rows: list[dict]) -> pd.DataFrame:
     """The rows priced off their player-market's one curve, as a scoring run stamps them."""
-    offers = pd.DataFrame(rows)
+    offers = pd.DataFrame(rows).assign(**{"Payout Over": 1.83, "Payout Under": 1.83})
     curves = fit_curve.stamp(offers, pd.DataFrame(columns=[*SIM_LEG_KEYS, "Values", "Mass"]))
     return offers.assign(
         **{

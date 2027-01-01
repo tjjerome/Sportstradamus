@@ -5,6 +5,13 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ## [Unreleased]
 
+### Changed
+- Every row names a side its app sells: the model's where the app posts both, the posted one where it posts one. A row on a lone alternate rung named the model's side with no payout and no EV when the app sold only the other (670 of Underdog's 4,969 rows and 1,713 of Sleeper's 5,000 on one board); it now carries the sold side's chance, payout and EV. On held-out offers those sides read 3 points above their hit rate (the app's own price reads 5.6 above), none reaches an EV of 1, and the other offers price as before.
+- A lone side priced under even is a pick kind of its own in the EV fit, keeps its own offer's price as its Win % and gives its player-market's curve no target. The board keeps both payouts of every offer (`Payout Over`, `Payout Under`).
+- The cap of three lines a player and the even-pick multiple filter are gone from scoring: every posted rung keeps its row.
+- Stored history is turned to the sold side where it kept the other payout (172,996 rows since 2026-10-05) and cleared of the rest (216,704) at the next `reflect`, after a copy to `history.pre_sold_sides.parquet`.
+- Gate 2's live precision, profit sims and predicted Over rate count a row as the model's bet only where the model reads its side at a half or more.
+
 ### Fixed
 - The correlation cache counts each game once: a warm start rebuilt the latest cached date on top of itself, and the NFL's table held one week twice (48 of 464 team-games, pair correlations off by 0.02 on average). Each cached team-game names its game; a cache written before that is built again at the next `meditate`.
 - Receipts' By side table and the nightly realized-by-side file count a game line under the side it names (Under, Away, Home); every one counted as an Over.

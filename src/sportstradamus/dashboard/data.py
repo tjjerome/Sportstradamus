@@ -275,6 +275,8 @@ _OFFER_DEFAULTS = {
             "Book Param",
             "Book Skew",
             "Book Gate",
+            "Payout Over",
+            "Payout Under",
         ],
         np.nan,
     ),

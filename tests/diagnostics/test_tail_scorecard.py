@@ -357,13 +357,15 @@ def test_replay_recommends_what_finalize_records_keeps(monkeypatch):
     pd.testing.assert_frame_equal(got[[*key, "Bet"]], want[[*key, "Bet"]])
     for column in ("Win Prob", "Market Prob", "Payout"):
         np.testing.assert_allclose(got[column], want[column], rtol=1e-12)
-    # The fixture exercises every branch: the per-slate trim, the phantom gate, an unposted
-    # side, a push, the boost cap and the payout ceiling each remove a leg.
+    # The fixture exercises every branch: the phantom gate, a lone side the model reads under
+    # a half, a push and the payout ceiling each remove a leg, and a player's fourth rung
+    # keeps its place.
     assert set(got[key].itertuples(index=False, name=None)) == {
         ("Sleeper", "2026-09-10", "Alpha", 1.5),
         ("Sleeper", "2026-09-10", "Eta", 1.5),
         ("Underdog", "2026-09-10", "Alpha", 0.5),
         ("Underdog", "2026-09-10", "Alpha", 1.5),
+        ("Underdog", "2026-09-10", "Alpha", 3.5),
         ("Underdog", "2026-09-10", "Beta", 2.5),
         ("Underdog", "2026-09-11", "Alpha", 1.5),
     }

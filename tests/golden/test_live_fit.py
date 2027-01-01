@@ -438,12 +438,21 @@ def test_fit_gives_withheld_cells_their_own_model_weight():
     assert row["w_fb"] == pytest.approx(-0.5, abs=0.1)
 
 
-def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleeper"]):
-    """Settled lone Sleeper Overs that hit at the chance their price less ``overround`` implies."""
-    payout = rng.uniform(1.1, 1.9, n)
+def _lone(
+    rng,
+    n,
+    *,
+    w_model=0.0,
+    a1=0.0,
+    payouts=(1.1, 1.9),
+    overround=live_fit.LONE_SIDE_OVERROUND["Sleeper"],
+):
+    """Settled lone Sleeper Overs that hit at the chance their price less ``overround`` implies,
+    moved by ``a1`` more of its logit."""
+    payout = rng.uniform(*payouts, n)
     x0 = logit(1 / payout / (1 + overround))
     model_over = expit(x0 + rng.normal(0, 0.35, n))
-    over_hit = rng.random(n) < expit(x0 + w_model * (logit(model_over) - x0))
+    over_hit = rng.random(n) < expit(x0 + a1 * x0 + w_model * (logit(model_over) - x0))
     return pd.DataFrame(
         {
             "League": "NHL",
@@ -477,6 +486,23 @@ def test_fit_reads_a_lone_side_at_its_price_less_the_stored_overround():
     # the price less it, so no slope is left to find.
     assert abs(row["a1"]) < 4 * row["se_a1"]
     assert row["se_a1"] < 0.05
+
+
+def test_a_lone_side_priced_under_even_is_fitted_apart_from_one_priced_over():
+    rng = np.random.default_rng(42)
+    short = _lone(rng, 30_000, w_model=0.5)
+    # Long shots that hit less often than their price says, as an app's alternate rungs do.
+    long = _lone(rng, 60_000, w_model=0.2, a1=0.3, payouts=(3.0, 9.0))
+
+    table = live_fit.fit(pd.concat([short, long]), prior_legs=1)
+
+    over_even = _stratum(table, kind="sleeper_lone", book_class="C")
+    under_even = _stratum(table, kind="sleeper_lone_long", book_class="C")
+    assert (over_even["n_legs"], under_even["n_legs"]) == (30_000, 60_000)
+    assert abs(over_even["a1"]) < 4 * over_even["se_a1"]
+    assert abs(over_even["w_model"] - 0.5) < 4 * over_even["se_w_model"]
+    assert abs(under_even["a1"] - 0.3) < 4 * under_even["se_a1"]
+    assert abs(under_even["w_model"] - 0.2) < 4 * under_even["se_w_model"]
 
 
 def _later(offers: pd.DataFrame, days: int) -> pd.DataFrame:

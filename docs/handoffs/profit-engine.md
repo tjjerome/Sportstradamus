@@ -181,10 +181,21 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   few withheld cells) is held too loosely and overfits them. Below 400 settled legs, counted
   over the app's kinds, a fit is not used and the leg takes that no-evidence value: zero edge,
   on purpose. An app's lone sides are a kind of their own, fitted apart from its two-sided
-  offers with a slope and weights of their own, so no two-sided price reads them. A third of
-  history's rows hold one side, nearly all alternate rungs, and on one in five of them (7 %
-  of all rows, mostly Sleeper's) the posted side is the model's; on the rest the model's
-  side is not posted and has no price.
+  offers with a slope and weights of their own, so no two-sided price reads them, and its
+  lone sides priced under even (`live_fit.long_lone`) a third kind, apart from both.
+- Every row names a side its app sells (`offer_records.finalize_records`): the model's where
+  the app posts both, the posted one where it posts one. A third of history's rows hold one
+  side, nearly all alternate rungs, and on four in five of them the model's side is the one
+  not sold; until 2027-01 such a row named it, with no payout and no price. Named at the sold
+  side and fitted as that third kind, those sides read 3.1 points above their hit rate
+  [+2.8, +3.4] on walk-forward fits over 69 game dates (the app's own price reads 5.6 above),
+  none reaches an EV of 1, and the two-sided offers price as before (Brier −0.01
+  [−0.04, +0.02] ×10⁻⁴). Fitted with the app's other lone sides they priced those worse
+  (Brier +3.20 [+0.63, +5.73] ×10⁻⁴), and priced by fits that had never seen them they read
+  5.6 high and the picks' return fell from −5.0 % to −10.2 %: so `realized.on_sold_sides`
+  turned the stored rows whose other payout history kept (from 2026-10-05), for the fit to
+  train on, and dropped the rest, at the first `reflect` under the code (the copy before it:
+  `history.pre_sold_sides.parquet`).
 - The fit has no level of its own (owner, 11-29: no bias term). A side's fitted chance moves
   off the app's fair price only as far as the books and the model move it, so a lean on the
   board is a lean in its sources (the read is below).

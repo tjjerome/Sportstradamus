@@ -257,6 +257,25 @@ def test_an_offer_without_a_curve_keeps_only_its_preliminary_price():
         assert np.isfinite(priced[field])
 
 
+def test_a_lone_side_priced_under_even_keeps_its_own_offers_price():
+    main = _record("Ann", "Over") | {"Team": "EDM"}
+    # An alternate rung Underdog sells the Over of alone, at 6x.
+    long_shot = _record("Ann", "Over", line=5.5, boost_over=6.0, boost_under=0.0, win_prob=0.1)
+    records = [main, long_shot | {"Team": "EDM"}]
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+    own = {field: records[1][field] for field in live_fit.SCORE_COLS}
+    alone = [dict(main)]
+    price_curves({"Underdog": alone}, SCORED_AT)
+
+    price_curves({"Underdog": records}, SCORED_AT)
+
+    assert {field: records[1][field] for field in live_fit.SCORE_COLS} == own
+    assert records[1]["EV"] == pytest.approx(records[1]["Offer Fit Prob"] * 6.0)
+    for field in (*live_fit.SCORE_COLS, "Fit Mean", "Fit Median"):
+        assert records[0][field] == alone[0][field]
+    assert records[1]["Fit Median"] == records[0]["Fit Median"]
+
+
 def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_path):
     fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
         "league": "NHL",
@@ -283,7 +302,7 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
             pd.DataFrame(sleeper).assign(Platform="Sleeper"),
         ],
         ignore_index=True,
-    )
+    ).rename(columns={"Boost_Over": "Payout Over", "Boost_Under": "Payout Under"})
 
     price_curves({"Underdog": underdog, "Sleeper": sleeper}, SCORED_AT)
 

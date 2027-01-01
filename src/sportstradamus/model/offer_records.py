@@ -35,19 +35,11 @@ archive = LazyArchive()
 # Maximum allowed model confidence before applying a boost.
 MAX_CONFIDENCE = 0.90
 
-# A chosen side paying more than this many even picks is an outlier (e.g. a discounted
-# special) that distorts the per-player distance ranking, so it is filtered out. Set as
-# a 3.65x payout when an even pick paid 1.78x on both platforms.
-_MAX_EVEN_PICK_MULTIPLE = 3.65 / 1.78
-
 # Drop an unquoted leg when the model disagrees with the payout-implied
 # probability by more than this. Underdog prices its own boosts near-fair, so a model
 # >15 pts from the only price available has no independent support — these were the
 # +51%-edge phantom picks the flat 0.5 prior manufactured.
 UNQUOTED_BOOK_DISAGREEMENT_MAX = 0.15
-
-# Maximum scored offers retained per player after boost-distance deduplication.
-_MAX_OFFERS_PER_PLAYER: int = 3
 
 # "Player position" category domain: -1 (unknown/missing) through the highest in-league
 # position code (e.g. NHL_POSITION_CODES tops out at 4). Fixing the categorical domain
@@ -273,28 +265,27 @@ def finalize_records(
         # (the dashboard coerces "" → NaT → non-urgent countdown).
         offer_df["Commence"] = ""
 
-    offer_df["Model Over"] = offer_df["Model Over"].clip(upper=MAX_CONFIDENCE)
-    offer_df["Model Under"] = offer_df["Model Under"].clip(upper=MAX_CONFIDENCE)
-
-    offer_df["Win Prob"] = offer_df[["Model Over", "Model Under"]].max(axis=1)
-    offer_df["Bet"] = offer_df[["Model Over", "Model Under"]].idxmax(axis=1).str[6:]
-    offer_df["Standalone Prob"] = offer_df["Standalone Prob"].where(
-        offer_df["Bet"] == "Over", 1 - offer_df["Standalone Prob"]
-    )
+    # The pair is capped together, so a read past the cap leaves its other side the cap's rest.
+    sides = ["Model Over", "Model Under"]
+    offer_df[sides] = offer_df[sides].clip(1 - MAX_CONFIDENCE, MAX_CONFIDENCE)
 
     if "Boost" in offer_df.columns:
         offer_df.loc[offer_df["Boost"] == 1, ["Boost_Under", "Boost_Over"]] = 1
     offer_df[["Boost_Under", "Boost_Over"]] = offer_df[["Boost_Under", "Boost_Over"]].fillna(
         0
     ).infer_objects(copy=False) * (UNDERDOG_BOOST_BASELINE if platform == "Underdog" else 1)
-    offer_df["Boost"] = offer_df.apply(
-        lambda x: (
-            (x["Boost_Over"] if x["Bet"] == "Over" else x["Boost_Under"])
-            if not np.isnan(x["Boost_Over"])
-            else x["Boost"]
-        ),
-        axis=1,
+    offer_df = offer_df.loc[offer_df[["Boost_Over", "Boost_Under"]].gt(0).any(axis=1)].copy()
+    over_sold, under_sold = offer_df["Boost_Over"] > 0, offer_df["Boost_Under"] > 0
+    # A row names a side its app sells: the model's where it posts both, else the one it posts.
+    over = (offer_df["Model Over"] >= offer_df["Model Under"]).where(
+        over_sold == under_sold, over_sold
     )
+    offer_df["Bet"] = np.where(over, "Over", "Under")
+    offer_df["Win Prob"] = offer_df["Model Over"].where(over, offer_df["Model Under"])
+    offer_df["Standalone Prob"] = offer_df["Standalone Prob"].where(
+        over, 1 - offer_df["Standalone Prob"]
+    )
+    offer_df["Boost"] = offer_df["Boost_Over"].where(over, offer_df["Boost_Under"])
 
     offer_df["Model EV"] = offer_df["Win Prob"] * offer_df["Boost"]
     offer_df.loc[(offer_df["Bet"] == "Under"), "Market EV"] = (
@@ -337,14 +328,7 @@ def finalize_records(
     offer_df.loc[offer_df["Distance"] < 1, "Distance"] = (
         1 / offer_df.loc[offer_df["Distance"] < 1, "Distance"]
     )
-    offer_df = (
-        # As a ratio: multiplying the cap back out to a payout rounds below a side at
-        # exactly the cap and would drop it.
-        offer_df.loc[offer_df["Boost"] / even_pick <= _MAX_EVEN_PICK_MULTIPLE]
-        .sort_values("Distance", ascending=True)
-        .groupby("Player")
-        .head(_MAX_OFFERS_PER_PLAYER)
-    )
+    offer_df = offer_df.sort_values("Distance", ascending=True)
 
     offer_df["Avg 5"] = offer_df["Avg5"] - offer_df["Line"]
     offer_df["Avg H2H"] = offer_df["AvgH2H"] - offer_df["Line"]

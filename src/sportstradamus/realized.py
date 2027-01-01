@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.analysis import annotate_offer_outcomes
-from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
+from sportstradamus.helpers import MAX_FAVORED_PAYOUT, UNDERDOG_BOOST_BASELINE, platform_payout
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # 30 matches the graduation window; 90 gives the payout bands enough legs to read.
@@ -104,6 +104,51 @@ def lower_bound_clears(fit_prob_low: pd.Series, payout: pd.Series) -> pd.Series:
     side can be recommended at. A side the fit did not price has no bound and never clears it.
     """
     return (fit_prob_low * payout >= 1) & in_recommended_band(payout)
+
+
+# A stored row's chances of the side its ``Bet`` names.
+_BET_SIDE_PROBS = [
+    "Win Prob",
+    "Market Prob",
+    "Close Market Prob",
+    "Book Prob",
+    "Book Mean",
+    "Sim Prob",
+    "Standalone Prob",
+]
+
+
+def on_sold_sides(history: pd.DataFrame) -> pd.DataFrame:
+    """Stored player rows naming a side their app never sold, turned to the side it did.
+
+    Scoring once named the model's side whether or not the app posted it (``Boost == 0``).
+    Such a row is turned where history holds the other side's payout (rows scored from
+    2026-10-05): ``Bet`` and ``Boost`` become that side's, each chance its complement, and the
+    model's EV and Kelly are priced again. A row with no stored payout says nothing of what
+    could be bet and is dropped. ``history`` itself comes back when it holds no such row.
+    """
+    unsold = history["Market Level"].eq("player") & history["Boost"].eq(0)
+    if not unsold.any():
+        return history
+    payout = history["Payout Under"].where(history["Bet"].eq("Over"), history["Payout Over"])
+    turn = unsold & payout.gt(0)
+    history = history.loc[~unsold | turn].copy()
+    turn, payout = turn.loc[history.index], payout.loc[history.index].where(turn)
+    rows = history.loc[turn]
+    history.loc[turn, "Bet"] = np.where(rows["Bet"].eq("Over"), "Under", "Over")
+    history.loc[turn, "Boost"] = payout[turn] / np.where(
+        rows["Platform"].eq("Underdog"), UNDERDOG_BOOST_BASELINE, 1.0
+    )
+    probs = history.columns.intersection(_BET_SIDE_PROBS)
+    history.loc[turn, probs] = 1 - rows[probs]
+    moves = history.columns.intersection(["Market CLV", "Model CLV"])
+    history.loc[turn, moves] = -rows[moves]
+    model_ev = history["Win Prob"] * payout
+    history.loc[turn, "Model EV"] = model_ev[turn]
+    history.loc[turn, "Kelly"] = ((model_ev - 1) / (payout - 1)).where(
+        in_recommended_band(payout), 0.0
+    )[turn]
+    return history
 
 
 def last_scored_lines(history: pd.DataFrame) -> pd.Series:

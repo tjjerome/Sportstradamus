@@ -144,8 +144,7 @@ def replay_offers(test: pd.DataFrame, league: str, market: str, version: str) ->
     ``Market Prob`` is the payout-implied ``DFS_FAIR_PICK_PROB``, as the board prices an even pick
     (the dump's ``Odds`` there is the decoded book leg), and one whose capped ``Win Prob`` sits more
     than ``UNQUOTED_BOOK_DISAGREEMENT_MAX`` from that price drops as the board drops it: the one
-    ``finalize_records`` gate binding at one line per player (the three-per-player trim and the
-    boost cap cannot).
+    ``finalize_records`` gate.
     """
     rows = market_line_rows(test)
     pickem = rows["line_type"].to_numpy() == "pickem"
@@ -266,7 +265,7 @@ def posted_legs(
     rungs, _ = with_live_sides(rungs, history)
     rungs = rungs.assign(version=[knobs[stem]["model_version"] for stem in rungs["cell"]])
     rows = _keyed(rungs[["League", "Market", "Player", "Date", "version"]])
-    # finalize_records warns on every slate it trims, which offline is nearly all of them.
+    # finalize_records warns on every slate it drops an offer from, which offline is most.
     logger.setLevel(logging.ERROR)
     replayed = pd.concat(
         [

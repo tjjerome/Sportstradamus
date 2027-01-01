@@ -80,7 +80,7 @@ def reflect(monkeypatch):
         health=MagicMock(return_value="Simulation health: ok"),
         upkeep=MagicMock(),
     )
-    monkeypatch.setattr(nightly, "_grade_history", steps.grade)
+    monkeypatch.setattr(nightly, "grade_history", steps.grade)
     monkeypatch.setattr(nightly, "_close_history", lambda history: history)
     for step in (
         "_resolve_parlays",
@@ -213,7 +213,7 @@ def test_a_failed_grade_or_settle_stage_reads_failed_in_the_closing_line_and_the
             "History: 4 resolved. Parlays: failed. Slips: 2 graded, 1 cleared. Ledger: failed.",
         ),
         (
-            {"_grade_history": ValueError("history.parquet is empty or missing")},
+            {"grade_history": ValueError("history.parquet is empty or missing")},
             ["history"],
             "History: failed. Parlays: 0 resolved.",
         ),

@@ -24,6 +24,7 @@ still run, and the job exits 1 at its end. Cron runs it through
 
 import importlib.resources as pkg_resources
 import json
+import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -63,6 +64,7 @@ from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
     GAME_APP_REPLAY_DIR,
     GAME_APP_REPLAY_SCORECARD_PATH,
+    HISTORY_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
     LIVE_METRICS_PATH,
@@ -191,14 +193,26 @@ def _empty_live_metrics_frame() -> pd.DataFrame:
     return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
-def _bettable(group: pd.DataFrame) -> pd.DataFrame:
-    """Rows whose side the platform posted, with a legacy NaN ``Boost`` read as the flat 1.0.
+def _sold_not_taken(group: pd.DataFrame) -> pd.Series:
+    """Which player rows name a side the model read under a half.
 
-    ``Boost == 0`` is the persisted marker for a side the platform never offered, so the
-    row was never a bet and belongs in neither precision nor the profit sims.
+    A row names a side its app sold, so there the model favoured the other one, which was
+    not for sale. A game line's row names one outcome of several, and its chance under a
+    half is an ordinary priced side.
+    """
+    return group["Market Level"].eq("player") & group["Win Prob"].lt(0.5)
+
+
+def _bettable(group: pd.DataFrame) -> pd.DataFrame:
+    """Rows whose side the model picked and the platform posted.
+
+    A sold side the model did not take (:func:`_sold_not_taken`) is no bet the model made
+    and belongs in neither precision nor the profit sims. Nor does a row a board wrote before
+    rows named the sold side, its ``Boost`` 0 for a side never offered. A legacy NaN
+    ``Boost`` reads as the flat 1.0.
     """
     bets = group.assign(Boost=group["Boost"].fillna(1.0))
-    return bets[bets["Boost"] > 0]
+    return bets[(bets["Boost"] > 0) & ~_sold_not_taken(bets)]
 
 
 def _side_precision(group: pd.DataFrame, side: str) -> float:
@@ -301,7 +315,8 @@ def _build_cell_row(
         **row,
         "book_bss": float(compute_book_brier_skill_score(group)),
         "empirical_over_rate": float((group["Result"] == "Over").mean()),
-        "predicted_over_rate": float((group["Bet"] == "Over").mean()),
+        # The side the model favoured: the row's, or the other where the row's was sold not taken.
+        "predicted_over_rate": float((group["Bet"].eq("Over") ^ _sold_not_taken(group)).mean()),
         "precision_over_live": _side_precision(group, "Over"),
         "precision_under_live": _side_precision(group, "Under"),
         "top_decile_mae": _top_decile_mae(group),
@@ -587,7 +602,7 @@ def run(league, skip_update, history_only, log_level):
     stages = Stages("reflect")
     stats = _load_league_stats(stages, league, skip_update)
     graded = ("grade history",)
-    history, n_resolved_hist = stages.run("grade history", _grade_history, stats) or (None, None)
+    history, n_resolved_hist = stages.run("grade history", grade_history, stats) or (None, None)
     closed = stages.run("closing lines", _close_history, history, needs=graded)
     if closed is not None:
         history = closed
@@ -666,10 +681,19 @@ def _load_league_stats(stages, league, skip_update):
     return stats
 
 
-def _grade_history(stats):
+def grade_history(stats):
     history = read_history()
     if history.empty:
         raise ValueError("history.parquet is empty or missing")
+
+    sold = realized.on_sold_sides(history)
+    if sold is not history:
+        shutil.copy2(HISTORY_PATH, HISTORY_PATH.with_name("history.pre_sold_sides.parquet"))
+        logger.info(
+            f"History: {len(history) - len(sold)} rows naming an unsold side dropped, the rest "
+            "turned to the side sold"
+        )
+        history = sold
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
