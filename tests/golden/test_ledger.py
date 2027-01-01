@@ -14,6 +14,7 @@ from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.strategies import (
     entry_boards,
@@ -485,3 +486,11 @@ def test_ledger_commit_command_answers_an_old_board_in_one_line(monkeypatch, tmp
     assert "run prophecize" in result.output
     with pytest.raises(RuntimeError, match="too old"):
         ledger.commit_slot("morning")
+
+
+def test_the_code_stamp_does_not_depend_on_where_the_job_started(monkeypatch, tmp_path):
+    """Every stamped artifact (ledger runs, entry boards, sweep rows, weekly fits) names the
+    code that wrote it; started from outside the checkout, a job stamped "unknown"."""
+    in_repo = git_sha()
+    monkeypatch.chdir(tmp_path)
+    assert git_sha() == in_repo != "unknown"

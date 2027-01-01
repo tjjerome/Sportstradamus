@@ -43,7 +43,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A league with no game-line model file logs a warning when its games are priced.
 - A game-line tilt the optimiser cannot fit logs a warning naming the game.
 - The confirm walk prints the cause when a read-back leg fails closed on an unreadable file.
-- The sweep board's `code_rev` comes from `helpers.provenance.git_sha`, the stamp every other artifact uses.
+- The sweep board's `code_rev` comes from `helpers.provenance.git_sha`, the stamp every other artifact uses; `git_sha` asks git in the package's own folder, so a job started outside the checkout no longer stamps "unknown".
 - `double_poisson.py` clamps phi to `helpers.distributions`' `DP_PHI_FLOOR` and `DP_PHI_CEILING` instead of its own copies; the centered SkewNormal docstring states the 0.99 skew bound the code applies.
 - The parlay history's upsert and read, the book stamp and the settled-slip archive stack frames through `helpers.frames.concat_rows`: same stored dtypes, no pandas concat `FutureWarning`.
 - Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
