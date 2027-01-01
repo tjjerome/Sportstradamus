@@ -153,16 +153,19 @@ def match_offers(offers, league, market, platform, stat_data, date):
 
     Returns:
         pd.DataFrame: Feature matrix indexed by player name, or an empty
-            DataFrame when the cell is withheld, the market is not in the
+            DataFrame when the cell is withheld or not in stat_meta, the market is not in the
             gamelog, or no model file exists.
     """
     market = normalize_market(league, market, platform)
     filepath = model_pickle_path(league, market)
-    if stat_meta.get(league, {}).get(market, {}).get("shipped") == WITHHELD:
+    cell = stat_meta.get(league, {}).get(market)
+    # Default-deny (docs/ship_gate.md): a model file serves only where a cell promotes it.
+    if cell is None or cell.get("shipped") == WITHHELD:
         # A volume denominator keeps its pickle on purpose: prune_model_pickle skips it.
         if filepath.is_file() and market not in VOLUME_STATS[league]:
+            state = "not in stat_meta" if cell is None else "withheld"
             logger.warning(
-                f"{filepath.stem} withheld but pickle on disk — serving the book consensus; "
+                f"{filepath.stem} {state} but pickle on disk — serving the book consensus; "
                 "run meditate to prune the pickle"
             )
         return pd.DataFrame()
@@ -174,6 +177,9 @@ def match_offers(offers, league, market, platform, stat_data, date):
         return playerStats
 
     if not filepath.is_file():
+        logger.warning(
+            f"{filepath.stem} is shipped but has no model file — serving the book consensus"
+        )
         return pd.DataFrame()
     with open(filepath, "rb") as infile:
         expected_cols = pickle.load(infile)["expected_columns"]  # noqa: S301 - a model file this box wrote
