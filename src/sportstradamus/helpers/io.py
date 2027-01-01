@@ -404,6 +404,9 @@ def read_history(path: Path | str | None = None) -> pd.DataFrame:
     frame back, as prophecize and the nightly job do, heals the file.
     """
     history = read_parquet_safe(HISTORY_PATH if path is None else path)
+    # pyarrow's allocator keeps the decode buffers it has freed, about a gigabyte on a year of
+    # history, and the jobs that read this file run close to the production box's memory.
+    pa.default_memory_pool().release_unused()
     for column, fill in _HISTORY_FILL.items():
         if column not in history:
             history[column] = fill

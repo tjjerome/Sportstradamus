@@ -637,16 +637,22 @@ def record_history(
     else:
         new_df = pd.DataFrame()
 
-    games = history.loc[history.reindex(columns=["Game Market"])["Game Market"].notna()]
+    games = history.filter(items=["League", "Date", "Commence"]).loc[
+        history.reindex(columns=["Game Market"])["Game Market"].notna()
+    ]
     if not games.empty:
         today = simulation.game_day(pd.to_datetime(published_at, utc=True).tz_localize(None))
         captured = captured_slate_starts(
             GAME_APP_REPLAY_DIR, games["League"].unique(), today + pd.Timedelta(days=1)
         )
         slate_starts = game_replay_starts(games, pd.concat([slate_starts, captured]))
-    history = upserted_history(
-        history, recordable_rows(history, new_df, published_at), slate_starts=slate_starts
-    )
+    fresh = recordable_rows(history, new_df, published_at)
+    # The upsert lets the stored frame go once its rows are concatenated, which it can do only
+    # as the frame's last holder: a third whole copy of a year of history does not fit the
+    # production box.
+    stored = [history]
+    del history
+    history = upserted_history(stored.pop(), fresh, slate_starts=slate_starts)
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
@@ -687,6 +693,24 @@ def recordable_rows(
     return new_df[~too_late.to_numpy()]
 
 
+# The columns the upsert decides on. It sorts and dedups these alone and takes the surviving
+# rows from the concatenated frame once: each whole copy of a year of history is about a
+# gigabyte, and the production box holds two of them, not the four a whole-frame sort and
+# dedup make.
+_UPSERT_READS = [
+    *PREDICTION_KEY,
+    "Line",
+    "Platform",
+    "Game Market",
+    "Game ID",
+    "Game Option ID",
+    "Game Published At",
+    "Commence",
+    "First Scored At",
+    "Close Market Prob",
+]
+
+
 def upserted_history(
     history: pd.DataFrame, new_df: pd.DataFrame, *, slate_starts: pd.Series | None = None
 ) -> pd.DataFrame:
@@ -712,33 +736,34 @@ def upserted_history(
 
     key = [*PREDICTION_KEY, "Line", "Platform"]
     combined = pd.concat([history, new_df], ignore_index=True)
-    combined["_pre_slate"] = False
-    if "Game Market" in combined:
-        games = combined["Game Market"].notna()
-        combined["_game_key"] = combined["Game ID"].where(games)
-        combined["_game_option"] = combined["Game Option ID"].where(games)
+    del history
+    rows = combined.filter(items=_UPSERT_READS)
+    rows["_pre_slate"] = False
+    if "Game Market" in rows:
+        games = rows["Game Market"].notna()
+        rows["_game_key"] = rows["Game ID"].where(games)
+        rows["_game_option"] = rows["Game Option ID"].where(games)
         key += ["_game_key", "_game_option"]
-        board = combined.loc[games]
+        board = rows.loc[games]
         starts = game_replay_starts(board, slate_starts).reindex(
             pd.MultiIndex.from_frame(board[["League", "Date"]])
         )
         publish_at = pd.to_datetime(board["Game Published At"], utc=True)
         # Preserve pre-slate forecasts for the fit.
-        combined.loc[games, "_pre_slate"] = publish_at.lt(starts.array)
+        rows.loc[games, "_pre_slate"] = publish_at.lt(starts.array)
     # Stored rows precede this run's, so a key's first row is its stored one: a re-score keeps
     # the stored stamp (NaN where that row predates the column); only a new key takes this run's.
-    combined["First Scored At"] = combined.groupby(key, dropna=False)["First Scored At"].transform(
+    combined["First Scored At"] = rows.groupby(key, dropna=False)["First Scored At"].transform(
         "first", skipna=False
     )
-    combined["_closed"] = combined["Close Market Prob"].notna()
-    return (
-        combined.sort_values(["_closed", "_pre_slate"], kind="stable")
+    rows["_closed"] = rows["Close Market Prob"].notna()
+    kept = (
+        rows.sort_values(["_closed", "_pre_slate"], kind="stable")
         .drop_duplicates(subset=key, keep="last")
-        .drop(
-            columns=["_closed", "_pre_slate", "_game_key", "_game_option"],
-            errors="ignore",
-        )
+        .index
     )
+    del rows
+    return combined.loc[kept]
 
 
 if __name__ == "__main__":
