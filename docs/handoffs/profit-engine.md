@@ -221,6 +221,18 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   rule turns more rows than over that history, 155 of Underdog's 4,310 two-sided rows and 167
   of Sleeper's 2,261 (2026-12-31): none reached an EV of 1 and no other row's price moved.
   Gate 2 still scores the model on the side it favoured (`realized.on_model_sides`).
+- The test of a side rule is the picks it surfaces: how high their EV, and how honest (owner,
+  2027-01-01). The fit's EV is honest on the model's side and not on the other. Both sides of
+  the same 258,398 offers, claimed against paid: the model's side says 0.895 and pays 0.903,
+  0.965 and 0.963, and its 318 sides at an EV of 1 or more say 1.020 and paid 0.985
+  [0.874, 1.097]; the other side says 0.887 and pays 0.877 [0.869, 0.884], 0.963 and 0.898,
+  and its 78 at 1 or more say 1.051 and paid 0.684 [0.419, 0.918]. So a rule that lets the
+  higher EV name the side surfaces more plays and worse ones (396 saying 1.026, paid 0.926),
+  and the top ten of each slate claim more and pay less (0.954 against 0.941, where the
+  model's side claims 0.949 and pays 0.945). The count of three and the equal pool leave the
+  top ten where they are (paid −0.000 [−0.007, +0.007] and +0.004 [−0.008, +0.017] against
+  the model's side). No side rule read surfaces more honest EV: that waits on a fit that
+  reads the side the model is against truly.
 - One model weight per league, app and class, not one a market. Read on the same held-out
   offers (owner, 2027-01-01: each market's weight "should be fit for the model's
   performance"), 19 ways of letting a market or a player or line property move the weight
