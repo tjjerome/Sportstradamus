@@ -5,6 +5,13 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ## [Unreleased]
 
+### Fixed
+- The correlation cache counts each game once: a warm start rebuilt the latest cached date on top of itself, and the NFL's table held one week twice (48 of 464 team-games, pair correlations off by 0.02 on average). Each cached team-game names its game; a cache written before that is built again at the next `meditate`.
+- Receipts' By side table and the nightly realized-by-side file count a game line under the side it names (Under, Away, Home); every one counted as an Over.
+- A zero-heavy count's line of exactly 0 takes half of the whole zero atom as its push; it left the gate's mass whole (0.434 under where 0.259 is right). No prop on record was posted at 0.
+- A shipped cell with no model file says so in the log, and a model file no `stat_meta.json` cell names is not served (default-deny). Neither case exists on either box today.
+- A hurdle row whose model mean is 0 keeps its cell's gate instead of taking a gate of 0 through a divide by zero.
+
 ## [5.1.0] - 2026-12-31
 
 ### Breaking
