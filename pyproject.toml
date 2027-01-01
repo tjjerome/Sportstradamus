@@ -46,7 +46,7 @@ lightgbmlss = ">=0.6"
 # here and not left to lightgbmlss's own requirement. Capped below 4.7: its lgb.cv keeps the
 # tail rows 4.6 drops from the default folds, which moves the search's CV loss (a judged
 # retrain first), and its model text gains a parameter line the refit's booster hash reads.
-lightgbm = ">=4.6.0,<4.7.0"
+lightgbm = ">=4.6.0,<4.8.0"
 # meditate's hyperparameter search (training/hyperparams.py, model_strategy/). optuna 5
 # changed TPESampler's defaults; run_hyper_opt names the old ones, so 4.9 and 5.x search alike.
 optuna = ">=4.9.0,<6.0.0"
@@ -64,7 +64,7 @@ duckdb = "^1.1.0"
 # Capped below 0.2: it labels a retractable roof before kickoff (schedule.parquet's roof,
 # weather rows' schedule_label) and turns the season over on the Wednesday, not the
 # Thursday, after Labor Day. No gamelog value moves; the owner's call.
-nflreadpy = "^0.1.2"
+nflreadpy = ">=0.1.2,<0.3.0"
 # nflreadpy hands back polars frames; the loaders convert them at the call site.
 polars = "^1.33.1"
 # Not 26, which main took in Dependabot #106: it refuses to import under NumPy 1 ("pyarrow
@@ -75,7 +75,7 @@ pyarrow = "^23.0.1"
 # a game pick on the Games page it reloads the star map's frame without registering it
 # again, and every star press is dropped until a reload ("Received component message for
 # unregistered ComponentInstance"). 1.67 and 1.68 have not been tried.
-streamlit = ">=1.66.1,<1.67.0"
+streamlit = ">=1.66.1,<1.70.0"
 plotly = ">=5.18"
 # The offer-detail charts build altair specs themselves (dashboard/components/deep_dive_*).
 altair = ">=5.0"
