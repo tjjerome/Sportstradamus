@@ -465,8 +465,10 @@ def test_precompute_play_record_writes_the_money_table(tmp_path, monkeypatch):
     monkeypatch.setattr(nightly, "PLAY_RECORD_PATH", path)
     # Dated off the wall clock: the table covers the trailing window of today.
     yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    # Rows scored before the EV fit: no price, no pick, and the board named each row's side.
+    unpriced = dict.fromkeys(["Fit Prob", "Fit Prob Low", "EV", "Pick", "Board Bet"], np.nan)
     history = _build_history_fixture().assign(
-        Date=yesterday, Opponent="AWAY", **{"Payout Over": 1.83, "Payout Under": 1.83}
+        Date=yesterday, Opponent="AWAY", **{"Payout Over": 1.83, "Payout Under": 1.83}, **unpriced
     )
 
     precompute_play_record(history)

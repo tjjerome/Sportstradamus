@@ -20,13 +20,12 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
-from sportstradamus import simulation
+from sportstradamus import realized, simulation
 from sportstradamus.blend import fit_curve, game_lines, live_fit
 from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers.distributions import leg_kelly
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.model.model_prob import normalize_market
-from sportstradamus.realized import fit_price_of_other_side
 from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each record: ``book_stamp.stamp``'s columns,
@@ -76,19 +75,15 @@ def _name_higher_ev(offers: pd.DataFrame) -> pd.DataFrame:
     Returns:
         The turned rows' new values of those columns, on their index.
     """
-    other_payout = offers["Payout Under"].where(offers["Bet"].eq("Over"), offers["Payout Over"])
-    other, ev = fit_price_of_other_side(offers, other_payout), offers["EV"].astype(float)
-    # Where nothing moves the price off the app's the two sides are worth the same, one over
-    # the offer's overround: rounding alone turns no row.
-    higher = other["EV"].gt(ev) & ~np.isclose(other["EV"], ev)
-    turn = offers["Market Level"].eq("player") & higher
+    turn = realized.valued_higher_at_other_side(offers)
     if not turn.any():
         return pd.DataFrame()
-    rows, payout = offers.loc[turn], other_payout[turn]
+    rows = offers.loc[turn]
+    payout = realized.other_payout(rows)
     # A record built without a value holds None, which a frame of records types as object.
     chances = 1 - rows[[*_SIDE_CHANCES, "Offer Fit Prob"]].astype(float)
     model_ev = chances["Win Prob"] * payout
-    sides = chances.join(other[turn]).assign(
+    sides = chances.join(realized.fit_price_of_other_side(rows, payout)).assign(
         Bet=np.where(rows["Bet"].eq("Over"), "Under", "Over"),
         Boost=payout,
         **{

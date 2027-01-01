@@ -378,7 +378,8 @@ def write_history(df: pd.DataFrame) -> None:
 
 # What a history file written before a column existed reads as there: every row it holds is a
 # player's, and no run recorded its simulation, its fit distribution (shares, mean, median), the
-# offer fit's own chance beside the curve's, or a side the board named apart from the row's.
+# fit's price and picks, the offer fit's own chance beside the curve's, or a side the board
+# named apart from the row's.
 _HISTORY_FILL = {
     "Market Level": "player",
     **dict.fromkeys(
@@ -391,6 +392,10 @@ _HISTORY_FILL = {
             "Sim Share",
             "Fit Mean",
             "Fit Median",
+            "Fit Prob",
+            "Fit Prob Low",
+            "EV",
+            "Pick",
             "Board Bet",
         ],
         np.nan,

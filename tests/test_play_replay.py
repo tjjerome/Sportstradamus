@@ -205,6 +205,27 @@ def test_the_fit_check_marks_by_the_lower_bound_and_prints_the_gain_scaled(tmp_p
 
 
 @pytest.mark.slow
+def test_the_walked_board_names_and_picks_the_side_its_own_price_values_higher(
+    tmp_path, monkeypatch
+):
+    # The model took the Over at 1.6 and it hit. The walk prices that Over at .55, worth .88,
+    # where the Under at 2.2 is worth .99: the walked board names the Under and picks it,
+    # whichever side the scoring run's board named.
+    stored = {"Book Prob": np.nan, "Book Class": "C", "Board Bet": "Over", "Pick": True}
+    history = pd.DataFrame([_RANK_PICK], columns=HISTORY_COLS).assign(
+        **stored, **{"Market Level": "player"}
+    )
+    said = {"Fit Prob": 0.55, "Fit Prob Low": 0.5, "EV": 0.55 * 1.6}
+    monkeypatch.setattr(live_fit, "walk_forward", lambda offers, changes: offers.assign(**said))
+
+    result, out = _replay(tmp_path, history, "--walk-forward")
+
+    assert result.exit_code == 0, result.output
+    legs = pd.read_parquet(out / "play_record.parquet").set_index(["play", "league", "kind"])
+    assert legs.loc[("ev_pick", "all", "all"), ["n", "roi"]].tolist() == [1, -1.0]
+
+
+@pytest.mark.slow
 def test_a_play_added_to_the_registry_moves_no_other_tables_bounds(tmp_path, monkeypatch):
     # Entries on eight dates, each at its own payout and missed on the odd ones, so a bound
     # depends on the dates drawn.

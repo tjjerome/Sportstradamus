@@ -125,7 +125,7 @@ _BET_SIDE_VALUES = [
 _FIT_PRICE = ["Fit Prob", "Fit Prob Low", "EV"]
 
 
-def _other_payout(history: pd.DataFrame) -> pd.Series:
+def other_payout(history: pd.DataFrame) -> pd.Series:
     """The full decimal payout of the side each row does not name; 0 or NaN where none is stored."""
     return history["Payout Under"].where(history["Bet"].eq("Over"), history["Payout Over"])
 
@@ -152,13 +152,14 @@ def _at_other_side(history: pd.DataFrame, turn: pd.Series) -> pd.DataFrame:
     move its negative, and the fit's price, the model's EV and Kelly are priced again.
     """
     history = history.copy()
-    rows, payout = history.loc[turn], _other_payout(history).where(turn)
+    rows, payout = history.loc[turn], other_payout(history).where(turn)
     history.loc[turn, "Bet"] = np.where(rows["Bet"].eq("Over"), "Under", "Over")
     history.loc[turn, "Boost"] = payout[turn] / np.where(
         rows["Platform"].eq("Underdog"), UNDERDOG_BOOST_BASELINE, 1.0
     )
     values = history.columns.intersection(_BET_SIDE_VALUES)
-    history.loc[turn, values] = 1 - rows[values]
+    # Settled offers hold Hit as a flag: its complement stays one.
+    history.loc[turn, values] = (1 - rows[values]).astype(rows[values].dtypes)
     moves = history.columns.intersection(["Market CLV", "Model CLV"])
     history.loc[turn, moves] = -rows[moves]
     history.loc[turn, _FIT_PRICE] = fit_price_of_other_side(rows, payout[turn])
@@ -179,7 +180,7 @@ def on_sold_sides(history: pd.DataFrame) -> pd.DataFrame:
     unsold = history["Market Level"].eq("player") & history["Boost"].eq(0)
     if not unsold.any():
         return history
-    turn = unsold & _other_payout(history).gt(0)
+    turn = unsold & other_payout(history).gt(0)
     kept = ~unsold | turn
     return _at_other_side(history.loc[kept], turn.loc[kept])
 
@@ -195,9 +196,26 @@ def on_model_sides(offers: pd.DataFrame) -> pd.DataFrame:
     against = (
         offers["Market Level"].eq("player")
         & offers["Win Prob"].lt(0.5)
-        & _other_payout(offers).gt(0)
+        & other_payout(offers).gt(0)
     )
     return _at_other_side(offers, against)
+
+
+def valued_higher_at_other_side(offers: pd.DataFrame) -> pd.Series:
+    """Which player offers the fit values higher at the side they do not name.
+
+    The board names such an offer at that side (``ev_stamp``). An offer nothing moved off the
+    app's price is worth the same on both sides, one over its overround, so rounding alone
+    marks none; nor is a side the app does not sell worth anything.
+    """
+    other_ev = fit_price_of_other_side(offers, other_payout(offers))["EV"]
+    ev = offers["EV"].astype(float)
+    return offers["Market Level"].eq("player") & other_ev.gt(ev) & ~np.isclose(other_ev, ev)
+
+
+def on_board_sides(offers: pd.DataFrame) -> pd.DataFrame:
+    """Player rows at the side a board names them at: the one the fit values higher."""
+    return _at_other_side(offers, valued_higher_at_other_side(offers))
 
 
 def last_scored_lines(history: pd.DataFrame) -> pd.Series:
