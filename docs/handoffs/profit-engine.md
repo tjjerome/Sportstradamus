@@ -244,14 +244,21 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   the DerSimonian-Laird mean and between-strata spread of those slopes as the prior every one
   fits under (at the last date Underdog's modified payouts 0.13 ± 0.05 over 11 strata,
   Sleeper 0.19 over 9 with no spread beyond error, Sleeper's long lone sides 0.41 ± 0.05). A
+  stratum counts in that mean by the larger of its slope's two errors, the fit's own and the
+  date-clustered one, which a stratum of one game date cannot show. The mean is an estimate
+  too: its error is carried into each stratum's covariances, so `Fit Prob Low` stays under a
+  slope the strata agree on (the bound sits 0.79 points under the price on average, 0.74
+  without it; prices the same, Brier +0.01 [−0.02, +0.04] ×10⁻⁴). Widening the prior itself
+  by that error priced a hair worse (+0.05 [+0.01, +0.08]). A
   kind fitted in one stratum keeps the set prior, and so does a game line's slope: read over
   the 12 game dates a game stratum holds, it priced game lines worse (Brier +7.3
   [+1.4, +15.3] ×10⁻⁴ on 37,516, five times the legs valued at 1 or more). Second, a weight fitted below zero bets
   against its pillar: NBA Sleeper class A held the books at −0.08 and a withheld cell's
   consensus at −0.43, and 37 of the 78 other-side offers valued at 1 or more came from it and
   paid 0.66. A pillar now moves a price toward its own read or not at all: the most negative
-  weight is dropped and the stratum fits again. Walk-forward over 69 game dates on history at
-  its sold sides (388,693 offers): Brier −2.70 [−3.32, −2.08] ×10⁻⁴ (two-sided −0.62
+  weight is dropped and the stratum fits again. The model's weight is held with its
+  registered changes added, the weight a leg is priced with, and they drop together. Walk-forward over 69 game dates on history at
+  its sold sides (388,693 offers): Brier −2.69 [−3.27, −2.06] ×10⁻⁴ (two-sided −0.62
   [−0.98, −0.25], lone −6.82 [−8.27, −5.41]; NBA −2.13, NHL −2.97, NFL −4.67, each clear of
   zero), mean error +0.27 to −0.10 points, the board's picks −0.16 points [−2.07, +1.70]. The
   model's side now hits +0.24 [−0.02, +0.49] over its fitted chance, +0.29 on favourites, and

@@ -368,22 +368,25 @@ def _design(
     )
 
 
-def _pooled(found: np.ndarray, error: np.ndarray) -> tuple[float, float]:
-    """DerSimonian-Laird: the mean of estimates and the variance between them beyond their errors.
+def _pooled(found: np.ndarray, error: np.ndarray) -> tuple[float, float, float]:
+    """DerSimonian-Laird: the mean of estimates, the variance between them, the mean's own.
 
-    ``error`` is each estimate's own variance. The spread is zero where the estimates differ
-    no more than those errors explain.
+    ``error`` is each estimate's own variance. The spread between the estimates is what they
+    differ by beyond those errors, zero where the errors explain it all.
     """
     weight = 1 / error
     mean = weight @ found / weight.sum()
     excess = weight @ (found - mean) ** 2 - (len(found) - 1)
     spread = max(excess / (weight.sum() - weight @ weight / weight.sum()), 0.0)
     weight = 1 / (error + spread)
-    return weight @ found / weight.sum(), spread
+    return weight @ found / weight.sum(), spread, 1 / weight.sum()
 
 
-def _slope_priors(strata: Sequence[_Stratum]) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Each stratum's prior, a centre and a precision per column, its slopes' read off the app.
+def _slope_priors(
+    strata: Sequence[_Stratum],
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Each stratum's prior, its slopes' read off the app: per column a centre, a precision
+    and the centre's own error variance, zero where the centre is set.
 
     A pick kind's slope on the app's price is how that app prices, whatever the league or the
     books' coverage, so the kind's strata of player offers are read together: a loose first
@@ -396,11 +399,12 @@ def _slope_priors(strata: Sequence[_Stratum]) -> list[tuple[np.ndarray, np.ndarr
     (docs/handoffs/profit-engine.md 5.1). Every other term keeps its ``prior_legs``, centred on
     zero.
     """
-    centres, precisions, loose = [], [], defaultdict(list)
+    centres, precisions, errors, loose = [], [], [], defaultdict(list)
     for at, stratum in enumerate(strata):
         weights = stratum.legs["weight"].to_numpy()
         centre, keep = np.zeros(len(stratum.keys)), np.ones(len(stratum.keys), bool)
         centres.append(centre)
+        errors.append(np.zeros(len(stratum.keys)))
         precisions.append(_prior_precision(stratum.design, weights, stratum.prior_legs))
         if stratum.level != "player":
             continue
@@ -408,48 +412,68 @@ def _slope_priors(strata: Sequence[_Stratum]) -> list[tuple[np.ndarray, np.ndarr
         first_legs = stratum.prior_legs.copy()
         first_legs[slopes] = _LOOSE_PRIOR_LEGS
         first = _prior_precision(stratum.design, weights, first_legs)
-        found, _, clustered = stratum.fitted(first, keep, centre)
+        found, cov, clustered = stratum.fitted(first, keep, centre)
+        # Few game dates show little of the swing between dates, one none: a slope is known
+        # no better than its own fit says.
+        error = np.maximum(np.diag(cov), np.diag(clustered))
         for spot in slopes:
-            loose[stratum.keys[spot]].append((at, spot, found[spot], clustered[spot, spot]))
+            loose[stratum.keys[spot]].append((at, spot, found[spot], error[spot]))
     for read in loose.values():
         if len(read) < 2:
             continue
         where, spots, found, error = zip(*read, strict=True)
-        centre, spread = _pooled(np.array(found), np.array(error))
+        centre, spread, centre_error = _pooled(np.array(found), np.array(error))
         for at, spot in zip(where, spots, strict=True):
             centres[at][spot] = centre
             precisions[at][spot] = 1 / max(spread, _MIN_SLOPE_SPREAD)
-    return list(zip(centres, precisions, strict=True))
+            errors[at][spot] = centre_error
+    return list(zip(centres, precisions, errors, strict=True))
 
 
 def _nonneg_fit(
-    stratum: _Stratum, centre: np.ndarray, precision: np.ndarray
+    stratum: _Stratum, centre: np.ndarray, precision: np.ndarray, centre_error: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A stratum's penalized fit with every pillar's weight at zero or above.
 
     A pillar moves a price toward its own read or not at all: a weight fitted below zero would
     bet against its pillar. The most negative weight is dropped and the rest fit again, until
-    none is below zero. A change's weight is a step in the model's and may fall either way.
+    none is below zero. A change's weight is a step in the model's and may fall either way:
+    the weight held is the one a leg is priced with, the model's and its changes' together,
+    and they are dropped together.
+
+    Args:
+        stratum: The stratum to fit.
+        centre: Each column's prior centre.
+        precision: Each column's prior precision.
+        centre_error: The error variance of each centre that is itself an estimate
+            (``_slope_priors``), zero for a set one.
 
     Returns:
         The coefficients and the two covariances of ``_penalized_fit`` over every column, a
-        dropped weight and its covariances zero.
+        dropped weight and its covariances zero. Both covariances carry the centres' errors:
+        a coefficient follows its centre as far as the prior holds it there, and the others
+        follow it.
     """
     size = len(stratum.keys)
-    pillar = np.array([owner is None for owner, _ in stratum.keys]) & (
-        np.arange(size) < stratum.n_own
-    )
+    # Each shared term's columns: one, or the model's with a column per registered change.
+    pillars = pd.Series(np.arange(size)).groupby([term for _, term in stratum.keys]).indices
+    pillars = [spots for spots in pillars.values() if stratum.keys[spots[0]][0] is None]
     whole, covs = np.zeros(size), np.zeros((2, size, size))
     keep = np.ones(size, bool)
     while keep.any():
         beta, cov, clustered = stratum.fitted(precision, keep, centre)
-        kept = np.flatnonzero(keep)
-        low = np.flatnonzero(pillar[kept] & (beta < 0))
-        if not len(low):
-            whole[keep] = beta
-            covs[:, keep[:, None] & keep] = np.stack([cov, clustered]).reshape(2, -1)
+        fitted = np.zeros(size)
+        fitted[keep] = beta
+        weights = np.array([fitted[spots].sum() for spots in pillars])
+        if not (weights < 0).any():
+            whole = fitted
+            follows = cov * precision[keep]
+            carried = (follows * centre_error[keep]) @ follows.T
+            covs[:, keep[:, None] & keep] = np.stack([cov + carried, clustered + carried]).reshape(
+                2, -1
+            )
             break
-        keep[kept[low[np.argmin(beta[low])]]] = False
+        keep[pillars[np.argmin(weights)]] = False
     return whole, covs[0], covs[1]
 
 
@@ -543,9 +567,9 @@ def fit(
     )
     fits = [stratum for stratum in designs if stratum is not None]
     rows = []
-    for stratum, (centre, precision) in zip(fits, _slope_priors(fits), strict=True):
+    for stratum, prior in zip(fits, _slope_priors(fits), strict=True):
         league, level, legs, keys = stratum.league, stratum.level, stratum.legs, stratum.keys
-        beta, cov, clustered = _nonneg_fit(stratum, centre, precision)
+        beta, cov, clustered = _nonneg_fit(stratum, *prior)
         changed = np.arange(stratum.n_own, len(keys))
         earned = {}
         if len(changed):

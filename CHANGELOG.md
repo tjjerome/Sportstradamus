@@ -12,7 +12,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Stored history is turned to the sold side where it kept the other payout (172,996 rows since 2026-10-05) and cleared of the rest (216,704) at the next `reflect`, after a copy to `history.pre_sold_sides.parquet`.
 - On an offer the app sells both ways, the row names the model's side unless the books and the simulation both priced it and both read that side under a half; then it names theirs (1.1 % of held-out two-sided offers).
 - Gate 2's live precision, profit sims and predicted Over rate score the model on the side it favoured wherever the app sold it, whichever side the row names.
-- The EV fit holds a pick kind's slope on the app's price to its mean over the app's strata, estimated at each fit, where a set prior pulled it toward zero, and no pillar's weight goes below zero. Favourites read 1.3 points low and the other side's long shots 3 high before; on 388,693 held-out offers Brier falls 2.70 [2.08, 3.32] ×10⁻⁴ and the picks return the same.
+- The EV fit holds a pick kind's slope on the app's price to its mean over the app's strata, estimated at each fit, where a set prior pulled it toward zero, and no pillar's weight goes below zero. Favourites read 1.3 points low and the other side's long shots 3 high before; on 388,693 held-out offers Brier falls 2.69 [2.06, 3.27] ×10⁻⁴ and the picks return the same.
 
 ### Fixed
 - The correlation cache counts each game once: a warm start rebuilt the latest cached date on top of itself, and the NFL's table held one week twice (48 of 464 team-games, pair correlations off by 0.02 on average). Each cached team-game names its game; a cache written before that is built again at the next `meditate`.

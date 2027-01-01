@@ -476,7 +476,24 @@ def test_a_kinds_slope_is_held_to_its_apps_other_strata_not_to_zero():
         ignore_index=True,
     )
 
-    thin = _stratum(live_fit.fit(agree), league="NFL", kind="underdog_modified")
+    one_night = _settled(rng, 2_000, league="MLB", a1=0.25, dates=1, **uneven)
+    table = live_fit.fit(agree)
+    thin = _stratum(table, league="NFL", kind="underdog_modified")
+    # A favourite every source prices as the app does: only the slope moves its price.
+    favourite = (
+        agree[agree["League"].eq("NFL")]
+        .iloc[[0]]
+        .assign(
+            Bet="Over",
+            **{"Win Prob": 0.7, "Book Prob": 0.7, "Payout Over": 1.4, "Payout Under": 3.267},
+        )
+    )
+    priced = live_fit.score(favourite, table).iloc[0]
+    beside_one_night = _stratum(
+        live_fit.fit(pd.concat([agree, one_night], ignore_index=True)),
+        league="NFL",
+        kind="underdog_modified",
+    )
     alone = _stratum(
         live_fit.fit(agree[agree["League"].eq("NFL")]), kind="underdog_modified", league="NFL"
     )
@@ -486,6 +503,12 @@ def test_a_kinds_slope_is_held_to_its_apps_other_strata_not_to_zero():
     # app's other strata show; fitted alone it is pulled toward the app's price.
     assert thin["a1"] == pytest.approx(0.25, abs=0.05)
     assert alone["a1"] < 0.15
+    # Where the strata agree within their errors the slope is still known no better than their
+    # mean is, and the price's lower bound carries that.
+    assert priced["Fit Prob"] - priced["Fit Prob Low"] > 0.003
+    # One night's legs have no date-to-date error to show: they count for what their own fit
+    # says of them, and move the app's slope no further.
+    assert beside_one_night["a1"] == pytest.approx(thin["a1"], abs=0.03)
     # Strata that differ beyond their errors each keep their own.
     assert _stratum(apart, league="NHL", kind="underdog_modified")["a1"] == pytest.approx(
         0.30, abs=0.06
@@ -595,6 +618,22 @@ def test_a_registered_change_earns_the_model_weight_from_its_date():
     assert earned["w_model_change"] > 0.6
     assert earned["w_model"] - earned["w_model_change"] < 0.15
     assert earned["se_w_model_change"] > 0
+
+
+def test_a_registered_change_that_turns_the_model_against_itself_leaves_it_no_weight():
+    rng = np.random.default_rng(17)
+    before = _settled(rng, 40_000, book_class="C", w_model=0.5, dates=40)
+    after = _later(_settled(rng, 40_000, book_class="C", w_model=-1.0, dates=14), 40)
+    change = {"league": "NHL", "date": after["Date"].min(), "note": "a worse model"}
+
+    row = _stratum(
+        live_fit.fit(pd.concat([before, after], ignore_index=True), changes=[change]),
+        book_class="C",
+    )
+
+    # The weight a leg is priced with is the model's with its change: never below zero.
+    assert row["w_model"] == 0
+    assert row["se_w_model"] == 0
 
 
 def test_score_with_no_fit_is_the_apps_fair_price():
