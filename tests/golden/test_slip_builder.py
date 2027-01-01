@@ -845,7 +845,8 @@ def test_reopening_a_slip_over_legs_not_yet_locked_takes_a_second_press(monkeypa
     at.session_state[LEGS] = [hart]
     at.run()
     assert press("shelf_edit_s1") == (["Josh Hart"], None)
-    assert at.button(key="shelf_confirm_edit_s1").label == "Press again to replace your slip"
+    # Short enough for the sidebar's width, which cut the Games page's longer wording.
+    assert at.button(key="shelf_confirm_edit_s1").label == "Press again to replace"
     assert press("shelf_confirm_edit_s1") == (["Jalen Brunson"], "s1")
 
 

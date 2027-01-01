@@ -78,6 +78,11 @@ _EV_BAR_W = 64
 # The cap counts player pairs and lines together.
 _CORR_PARTNERS_SHOWN = 5
 
+# The correlated tab's label, and the session key a press there leaves it under when it reruns
+# the whole page: that run builds the dialog anew, which would open on its first tab.
+CORR_TAB = ":material/hub:"
+REOPEN_TAB = "detail_reopen_tab"
+
 
 def _decode(detail: pd.Series | None, col: str):
     """Parse a sidecar JSON column. ``[]`` when absent/empty; the payload otherwise
@@ -308,6 +313,7 @@ def _render_corr_cards(
                 # A press in the dialog reruns the dialog alone, and the slip's count is drawn
                 # on the page behind it.
                 notify(f"Added {subject} to slip")
+                st.session_state[REOPEN_TAB] = CORR_TAB
                 st.rerun()
             st.toast(f"{subject} is already in the slip")
 

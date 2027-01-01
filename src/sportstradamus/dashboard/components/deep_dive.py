@@ -31,6 +31,8 @@ from sportstradamus.dashboard.components.deep_dive_model import (
 )
 from sportstradamus.dashboard.components.deep_dive_movement import render_movement_tab
 from sportstradamus.dashboard.components.deep_dive_tabs import (
+    CORR_TAB,
+    REOPEN_TAB,
     render_comps_tab,
     render_corr_tab,
     render_history_tab,
@@ -383,9 +385,10 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
             ":material/ssid_chart:",
             ":material/group:",
             ":material/insights:",
-            ":material/hub:",
+            CORR_TAB,
             ":material/timeline:",
-        ]
+        ],
+        default=st.session_state.pop(REOPEN_TAB, None),
     )
     with tabs[0]:
         render_history_tab(row)

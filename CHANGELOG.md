@@ -53,7 +53,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The offer dialog's line slider draws the app line, its knob and label, the projection mark and the boost notch in the text token; they were pure white.
 - The star map's four colours of its own are theme tokens: a slip star's caption is the text token (was `#C7CEDA`), a lens star the fit did not price is `GRAY_SECONDARY` (was `#5f6b80`), and the two team tags are the diverging ramp's light warm and cool steps (were `#e2909b` and `#8ea6c9`).
 - Streamlit's Deploy button and its other developer options (rerun, clear cache) no longer show: `.streamlit/config.toml` sets `[client] toolbarMode = "viewer"`. They showed on localhost only.
-- Every Cinzel label in the theme and the custom components is at least 11px: kickers, stat-strip and kicker-stat labels, the Tonight card kicker, the offer dialog's stat names, the phone card's alt tag, the astrolabe's labels, the line slider's side marks and the Receipts hero's labels ran from 9 to 10.5px.
+- Every Cinzel label in the theme and the custom components is at least 11px: kickers, stat-strip and kicker-stat labels, the Tonight card kicker, the offer dialog's stat names, the phone card's alt tag, the astrolabe's labels, the line slider's side marks and the Receipts hero's labels ran from 9 to 10.5px. The astrolabe's label column widens to keep ALL HIT on one line.
 - A note that lived in a hover title alone opens on a tap or a Tab too: a hinted section heading, a titled stat, the empty-state eclipse, a chart's seal and its legend glyphs take focus and print the title under themselves while they hold it.
 - Margins, paddings and gaps in the theme stylesheet, the page chrome and the four custom components sit on the 4 / 8 / 12 / 16 / 24 scale: each off-scale value moved to the nearest step, a tie to the smaller, except a button's padding, which took the larger.
 - A phone Board card keeps its open and add buttons at its right edge: a long strip wraps inside the card, where it used to push them onto a row of their own.
@@ -84,7 +84,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `fetch fp|ctg|savant run --refetch` (and `fetch fp backfill|season --refetch`) keeps the stored snapshot when the reply is empty, and records the reply as `empty`; it used to write the empty table over the rows.
 - A blank `Win Prob` scores as missing in the Brier skill scores and the Murphy decomposition; `Model EV` no longer stands in for it.
 - Lab Diagnostics' interval coverage draws a SkewNormal prediction from its own curve (sigma, served skew, gate), where it read a Gamma with sigma as the shape.
-- Adding a leg from the offer dialog's Correlated tab redraws the page, so the slip's count on the phone dock reads the new slip at once.
+- Adding a leg from the offer dialog's Correlated tab redraws the page, so the slip's count on the phone dock reads the new slip at once; the dialog comes back on that tab.
 - Receipts' Edge captured reads the hit, model and book rates on the same legs, those a sportsbook priced; it set every leg's hit rate against the book rate of the priced ones.
 - A leg no sportsbook prices has no consensus edge: it is out of the strategy backtest's pool, where it passed as a coin flip at any payout over 2, and its Cons Edge cell on the Board reads a dash.
 - The astrolabe's Lift and Edge legend dots take the color of the arc and the bead they key, red below zero; Lift was always gold and Edge always green.

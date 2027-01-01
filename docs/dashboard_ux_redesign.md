@@ -115,7 +115,8 @@ The Board hides locked player stats across platforms, sides and alternate lines,
 by default. Another stat for the same player is available on another entry.
 
 The shelf's Edit and a game script's Load replace the builder's legs, so over legs not yet
-locked each takes a second press ("Press again to replace your slip"), as the shelf's Delete
+locked each takes a second press ("Press again to replace your slip"; the shelf's narrower
+button drops the last two words), as the shelf's Delete
 always does; a change to the slip stands an armed press down. A reopened slip says so beside
 its lock ("Editing a locked slip · locking replaces it").
 

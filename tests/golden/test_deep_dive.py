@@ -939,6 +939,47 @@ def test_a_partners_add_button_reports_what_it_did(monkeypatch, tmp_path):
     assert at.button(key="corr_same_slip_0").disabled
 
 
+def _detail_among():  # an AppTest script body: it runs without this module's imports
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
+    from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+    init_detail_state()
+    init_slip_state()
+    show_detail(st.session_state["offer"], st.session_state["offers"])
+
+
+def test_the_dialog_reopens_on_the_correlated_tab_after_an_add_there(monkeypatch, tmp_path):
+    """The add reruns the whole page, which builds the dialog anew; it opened on its first
+    tab, so a second partner meant finding the Correlated tab again."""
+    for name in ("CURRENT_GAME_CORR_PATH", "CURRENT_PAIR_MODIFIERS_PATH"):
+        monkeypatch.setattr(f"sportstradamus.dashboard.data.{name}", tmp_path / "absent")
+    for snapshot in ("line_movement", "sim_legs", "offer_details"):
+        monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_{snapshot}", pd.DataFrame)
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_game_context", lambda: _CONTEXT)
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: pd.DataFrame())
+    offers, _leg, _rho = _corr_fixture()
+    # The whole dialog reads more of a row than the tab does.
+    rest = {col: value for col, value in _PLAYER.items() if col not in offers.columns}
+    offers = offers.assign(**rest)
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_offers", lambda: offers)
+    offer = pd.concat([offers.loc[10], pd.Series({"Corr Same": [_YOUNG], "Corr Opp": None})])
+    at = AppTest.from_function(_detail_among, default_timeout=15)
+    at.session_state["offer"], at.session_state["offers"] = offer, offers
+
+    def opens_on() -> str:
+        assert not at.exception
+        [tabs] = at.get("tab_container")
+        return at.tabs[tabs.proto.tab_container.default_tab_index].label
+
+    at.run()
+    assert opens_on() == ":material/history:"
+    at.button(key="corr_same_slip_0").click().run()
+    assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
+    assert opens_on() == ":material/hub:"
+
+
 def _extract_corr_items(raw):
     """Mirrors ``render_corr_tab``'s ``Corr Same``/``Corr Opp`` extraction."""
     return [] if raw is None else list(raw)

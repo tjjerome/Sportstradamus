@@ -25,7 +25,6 @@ from sportstradamus.dashboard.components.hero import Stat, empty_mark, section, 
 from sportstradamus.dashboard.components.slip_float_component import render_slip_float
 from sportstradamus.dashboard.components.slip_readout import ev_metrics, ev_text
 from sportstradamus.dashboard.components.slip_state import (
-    REPLACE_ARMED_LABEL,
     armed,
     bankroll_input,
     disarm,
@@ -42,6 +41,9 @@ from sportstradamus.leg_schema import leg_label
 
 # Headline characters shown before truncation in the narrow sidebar.
 _SHELF_HEADLINE_CHARS = 48
+# An armed Edit's words: the sidebar cut the Games page's "Press again to replace your slip"
+# to an ellipsis, and Delete's armed words, a letter shorter than these, fit.
+_EDIT_ARMED_LABEL = "Press again to replace"
 
 
 def render_locked_shelf() -> None:
@@ -100,7 +102,7 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
             )
             edit, delete = f"edit {slip_id}", f"delete {slip_id}"
             st.button(
-                REPLACE_ARMED_LABEL if armed(edit) else "Edit",
+                _EDIT_ARMED_LABEL if armed(edit) else "Edit",
                 icon=":material/edit:",
                 key=f"shelf_confirm_edit_{slip_id}" if armed(edit) else f"shelf_edit_{slip_id}",
                 help="Edit",
