@@ -63,7 +63,6 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The offer dialog's charts draw the offer's line, the projection point and its label in the text token, not pure white.
 - Games hero and forecast panel, the phone slip dock and the Receipts ticket rail keep to the 4/8/12/16/24 spacing steps, and the ticket rail's corners to the 4px radius.
 - Tooling and plain libraries move to their current releases (pytest 9.2, pytest-xdist 3.9, mypy 2.5, playwright 1.66.1, pyyaml 6.0.5, idna 3.22, urllib3 2.8.1, matplotlib 3.11.2, altair 6.4, optuna-dashboard 0.21, nba-api 1.12, click 8.5); playwright's hand tools need `poetry run playwright install chromium` once.
-- Streamlit 1.69: no call the dashboard makes changed; colours `.streamlit/config.toml` does not pin and the divider's spacing take Streamlit's new defaults.
 - numba 0.68.1 and optuna 5.1: simulated games and the seeded searches reproduce exactly, the search now naming the independent TPE that optuna 5 stopped defaulting to. lightgbm stays at 4.6.0 and nflreadpy at 0.1.5; the reasons sit beside their pins.
 - ruff 0.17.8, its one new rule (`PLR0917`, positional parameters) ignored beside `PLR0913`; the lock drops cvxpy and its solvers; CI's secret scan is gitleaks-action v3. pyarrow stays at 23.0.1: 26 will not import under NumPy 1.
 

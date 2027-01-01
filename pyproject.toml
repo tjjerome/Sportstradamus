@@ -71,8 +71,11 @@ polars = "^1.33.1"
 # requires NumPy 2.0 or newer") and numpy is held below 2. It declares no numpy requirement,
 # so neither poetry nor Dependabot sees the clash. 24 and 25 import; neither has been compared.
 pyarrow = "^23.0.1"
-# 1.66.1 is the first release that allows Pillow 13 and its security fixes.
-streamlit = ">=1.66.1"
+# 1.66.1 is the first release that allows Pillow 13 and its security fixes. Not 1.69: after
+# a game pick on the Games page it reloads the star map's frame without registering it
+# again, and every star press is dropped until a reload ("Received component message for
+# unregistered ComponentInstance"). 1.67 and 1.68 have not been tried.
+streamlit = ">=1.66.1,<1.67.0"
 plotly = ">=5.18"
 # The offer-detail charts build altair specs themselves (dashboard/components/deep_dive_*).
 altair = ">=5.0"
