@@ -25,6 +25,7 @@ Each test pins a production incident or a leakage rule:
 
 import warnings
 from datetime import date, timedelta
+from http.client import IncompleteRead
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
@@ -431,9 +432,13 @@ def test_a_season_aggregate_download_that_breaks_on_our_side_raises(monkeypatch)
     def failed_pbp_download(*args, **kwargs):
         raise NameError("name 'Error' is not defined")
 
+    def cut_off_download(*args, **kwargs):
+        raise IncompleteRead(b"half a file")
+
     monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
-    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", failed_download)
-    assert nfl_pbp_agg.compute_pbp_season_aggregates(2025).empty
+    for download in (failed_download, cut_off_download):
+        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", download)
+        assert nfl_pbp_agg.compute_pbp_season_aggregates(2025).empty
 
     for broken in ("import_pbp_data", "import_ngs_data"):
         monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)

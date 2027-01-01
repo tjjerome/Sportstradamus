@@ -26,7 +26,7 @@ import pandas as pd
 from sportstradamus import data
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.stats.nfl_pbp_agg import compute_pbp_season_aggregates
+from sportstradamus.stats.nfl_pbp_agg import DOWNLOAD_ERRORS, compute_pbp_season_aggregates
 
 # Per-file column-name prefix scheme. Many FP files publish the same short
 # headers (``RTE``, ``YPRR``, ``FP/G``); prefixing on read keeps them
@@ -426,7 +426,7 @@ def join_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
     """Join nfl.import_ids() age/height/bmi onto a player-name-indexed profile."""
     try:
         nfl_players = nfl.import_ids()
-    except OSError as exc:
+    except DOWNLOAD_ERRORS as exc:
         logger.warning("nfl.import_ids() failed: %s", exc)
         return profile
 
@@ -574,7 +574,7 @@ def load_pbp_named_by_player(year: int) -> pd.DataFrame | None:
 
     try:
         ids = nfl.import_ids()
-    except OSError as exc:
+    except DOWNLOAD_ERRORS as exc:
         logger.warning("import_ids() failed: %s", exc)
         return None
 
