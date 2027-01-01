@@ -387,9 +387,10 @@ def apply_rung_book_leg(
         # has cv exactly 1.0 and such a cell serves no model.
         r = 1 / cv
         zero_base = (r / (r + base)) ** r
-        offer_df.loc[priced, "Book Gate"] = np.clip(
-            (1 - p_over - zero_base) / (1 - zero_base), 0, 1
-        )
+        # A base mean of 0 has no mass above 0 for a gate to scale: that row keeps the cell's.
+        book_gate = np.full_like(p_over, hist_gate)
+        np.divide(1 - p_over - zero_base, 1 - zero_base, out=book_gate, where=zero_base < 1)
+        offer_df.loc[priced, "Book Gate"] = np.clip(book_gate, 0, 1)
         offer_df.loc[priced, "Market Projection"] = base
     else:
         lines = offer_df.loc[priced, "Line"].to_numpy(float)
