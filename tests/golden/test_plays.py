@@ -60,6 +60,22 @@ def test_posted_sides_grades_the_other_side_at_its_own_payout():
     assert other["Win Prob"] == pytest.approx(0.4)
 
 
+def test_posted_sides_grades_a_game_line_at_its_own_price(subtests):
+    # History keeps a game line's decimal price in Boost, a prop's app multiplier.
+    for platform, kind in [("Underdog", "underdog_cut"), ("Sleeper", "sleeper")]:
+        with subtests.test(platform=platform):
+            line = _offer(
+                Platform=platform,
+                Boost=1.2,
+                **{"Game Market": "moneyline", "Payout Over": 1.2, "Payout Under": 0.0},
+            )
+            (side,) = plays.posted_sides(pd.DataFrame([line])).to_dict("records")
+
+            assert side["Payout"] == pytest.approx(1.2)
+            assert side["Unit"] == pytest.approx(0.2)
+            assert side["Kind"] == kind
+
+
 def test_posted_sides_leaves_out_a_side_the_app_never_posted(subtests):
     for unposted in [0.0, np.nan]:
         with subtests.test(unposted=unposted):

@@ -154,16 +154,22 @@ def posted_sides(offers: pd.DataFrame) -> pd.DataFrame:
     payout_chosen = offers["Payout Over"].where(over, offers["Payout Under"])
     payout_other = offers["Payout Under"].where(over, offers["Payout Over"])
     on_board = offers["Board Bet"].fillna(offers["Bet"]).eq(offers["Bet"])
+    # A game line's Boost is its decimal price (``realized.settled_offers``), a prop's the
+    # app's multiplier: put on one scale, both read their payout and kind the same way.
+    game = offers.reindex(columns=["Game Market"])["Game Market"].notna()
+    multiplier = offers["Boost"].mask(
+        game, offers["Boost"] / platform_payout(1.0, offers["Platform"])
+    )
     chosen = offers.assign(
         Side=offers["Bet"],
-        Multiplier=offers["Boost"],
+        Multiplier=multiplier,
         Pick=offers["Pick"].where(on_board, False),
         **offers[live_fit.SCORE_COLS].where(on_board),
     )
     # history_schema: a side's raw multiplier is its payout over the chosen side's, times Boost.
     other = offers.assign(
         Side=np.where(over, "Under", "Over"),
-        Multiplier=payout_other * offers["Boost"] / payout_chosen,
+        Multiplier=payout_other * multiplier / payout_chosen,
         Recommended=False,
         Pick=offers["Pick"].mask(on_board, False),
         **{"Win Prob": 1 - offers["Win Prob"]},
