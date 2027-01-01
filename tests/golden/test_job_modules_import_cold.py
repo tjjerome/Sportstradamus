@@ -86,15 +86,19 @@ def test_importing_the_training_command_silences_nothing():
 
 
 def test_every_job_gets_a_stack_when_a_native_library_kills_it():
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import faulthandler, sportstradamus.cli; print(faulthandler.is_enabled())",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    """Also where something has swapped ``sys.stderr`` for a stream with no file descriptor (a
+    test runner's capture, a notebook) before the first import: the stack goes to the real one."""
+    for before_import in ("", "import io, sys; sys.stderr = io.StringIO(); "):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                f"{before_import}import faulthandler, sportstradamus.cli;"
+                " print(faulthandler.is_enabled())",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
 
-    assert result.stdout.splitlines()[-1] == "True"
+        assert result.stdout.splitlines()[-1] == "True"

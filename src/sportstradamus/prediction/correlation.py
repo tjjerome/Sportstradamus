@@ -516,16 +516,17 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
         for key in ("Game ID", "Game Option ID"):
             if pd.notna(offer.get(key)) and offer[key]:
                 rows = rows[df[key].iloc[rows].eq(offer[key]).to_numpy()]
-        # A later leg of the same rows has the last word, as it did writing them in turn.
+        # A later leg of the same rows has the last word.
         pair = corr_partners(same, market_map), corr_partners(other, market_map)
         partners.update(dict.fromkeys(rows.tolist(), pair))
-    # Every matched row gets its list in a same-length Series: a bare list is cast to a 2D
-    # array, which mis-shapes on an empty partner list.
-    matched = df.index[list(partners)]
+    # Rows were found by position and are written by position, a cell at a time: a label
+    # can repeat on a frame stacked from two platforms, and a list assigned to several cells
+    # at once is cast to a 2D array, which mis-shapes on an empty partner list.
     for column, side in (("Corr Same", 0), ("Corr Opp", 1)):
-        df.loc[matched, column] = pd.Series(
-            [pair[side] for pair in partners.values()], index=matched
-        )
+        cells = df[column].to_numpy(dtype=object, copy=True)
+        for row, pair in partners.items():
+            cells[row] = pair[side]
+        df[column] = cells
 
 
 def _collect_game_corr(game_df, C, M, platform, league, date, game_label, market_map):

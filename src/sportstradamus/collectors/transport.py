@@ -7,8 +7,7 @@ endpoints directly. This client receives already-resolved credentials —
 resolution from env / keys.json lives in :mod:`collectors.auth` — plus the
 source's ``Referer`` / ``Origin`` (the app's own origin).
 
-Both GET and POST are supported; POST carries the per-tool query as a JSON
-body. Inter-request sleep keeps a catalog walk well under any natural
+Every request is a GET. Inter-request sleep keeps a catalog walk well under any natural
 browsing rate; retries on 429 and 5xx use exponential backoff; 401/403
 raise :class:`CollectorAuthError` so the caller can prompt for a fresh
 token.
