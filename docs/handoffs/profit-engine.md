@@ -207,7 +207,17 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   (7 %, −0.69 [−1.62, +0.25]), and every other source against the model, the app's price
   among them (3.4 %, +0.17 [−0.87, +1.21], −4.1 on the rows turned). A vote weighed by the
   fit's weights is no vote: one pillar holds over half the earned weight on 99.6 % of
-  two-sided offers, so it sets the side alone. On a board with every league simulated the
+  two-sided offers, so it sets the side alone. An equal pool of the three chances, where all
+  three priced the offer, turns 3.2 % and is the one rule whose turned rows returned more
+  with an interval clear of zero (+6.8 [+0.2, +13.1]; NBA +9.1 [+2.0, +15.8], NFL −4.5
+  [−19.2, +8.0]), but the picks did not (−0.22 [−1.07, +0.60]), and it is one of twelve rules
+  read. Its turns beyond the count of three are the simulation alone against the other two,
+  and the simulation alone against the model, at any strength, returned +1.5 [−2.5, +5.6]
+  over its 45 NBA, 25 NFL and 10 NHL dates: read again as its dates accrue. The pillars'
+  three projections pooled against the line turn 8.5 % (+1.0 [−3.5, +5.7]; picks +0.33
+  [−1.03, +1.78]). What the record does show is a side not to take: the books' against the
+  model's returned less (−3.9 [−8.0, −0.2] on 11,474 rows; −6.7 [−12.2, −1.8] where no
+  simulation priced the offer). On a board with every league simulated the
   rule turns more rows than over that history, 155 of Underdog's 4,310 two-sided rows and 167
   of Sleeper's 2,261 (2026-12-31): none reached an EV of 1 and no other row's price moved.
   Gate 2 still scores the model on the side it favoured (`realized.on_model_sides`).
