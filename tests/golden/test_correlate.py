@@ -23,8 +23,8 @@ from sportstradamus import data
 from sportstradamus.dashboard.data import load_corr_market_summary
 from sportstradamus.training.cli import meditate
 from sportstradamus.training.correlate import (
-    _TRACKED_STATS,
     ROLLING_WINDOW_GAMES,
+    TRACKED_STATS,
     correlate,
     residualize_gamelog,
 )
@@ -180,7 +180,7 @@ class _GameStats(_StubStats):
 
     def __init__(self, days: list[str]) -> None:
         super().__init__()
-        stats = sorted({stat for cols in _TRACKED_STATS["NHL"].values() for stat in cols})
+        stats = sorted({stat for cols in TRACKED_STATS["NHL"].values() for stat in cols})
         players = [("BOS", "G"), ("BOS", "C"), ("NYR", "G"), ("NYR", "C")]
         rows = [
             {

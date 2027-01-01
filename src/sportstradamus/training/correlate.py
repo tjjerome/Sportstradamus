@@ -75,7 +75,7 @@ _SUMMARY_COLUMNS = ["market_a", "market_b", "rho_mean", "n_teams", "scope", "n_t
 _TEAMS_PER_GAME: int = 2
 _MIN_CORR_DIMENSIONS: int = 2
 
-# _TRACKED_STATS lists a league's markets by position (positions that track the
+# TRACKED_STATS lists a league's markets by position (positions that track the
 # same markets share one list) -- a different concept from
 # training.markets.ALL_MARKETS (the flat per-league model-training list). The
 # two deliberately share only incidental scoring-stat windows; DRY-merging them
@@ -132,7 +132,7 @@ _NFL_RECEIVER_STATS = [
     "first downs",
     "fumbles lost",
 ]
-_TRACKED_STATS: dict[str, dict] = {
+TRACKED_STATS: dict[str, dict] = {
     "NFL": {
         "QB": [
             "passing yards",
@@ -234,7 +234,7 @@ def _build_cache_key(league: str, stat_data) -> dict:
         gamelog_max_date = max_date.date().isoformat() if pd.notna(max_date) else None
     else:
         gamelog_max_date = None
-    tracked = _TRACKED_STATS.get(league, {})
+    tracked = TRACKED_STATS.get(league, {})
     tracked_blob = json.dumps(tracked, sort_keys=True).encode("utf-8")
     return {
         "gamelog_max_date": gamelog_max_date,
@@ -345,7 +345,7 @@ def _build_team_game_records(
     """Iterate the gamelog and emit one record per (team, game) with residualized stats.
 
     Args:
-        league: League key into ``_TRACKED_STATS``.
+        league: League key into ``TRACKED_STATS``.
         log: ``Stats``-shaped instance with ``gamelog``, ``log_strings``,
             ``profile_market``, and ``playerProfile``.
         latest_date: Floor on game dates — earlier games are skipped.
@@ -355,7 +355,7 @@ def _build_team_game_records(
         ``TEAM``, ``GAME``, ``DATE``, plus position-keyed stat values for the team and
         ``_OPP_``-prefixed values for the opposing team.
     """
-    stats = _TRACKED_STATS[league]
+    stats = TRACKED_STATS[league]
     log_str = log.log_strings
 
     flat_stats = sorted({s for col_lists in stats.values() for s in col_lists})
