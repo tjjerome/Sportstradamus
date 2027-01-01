@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.hero import empty_mark, section
 from sportstradamus.dashboard.data import load_game_replay, sport_filtered
 from sportstradamus.game_lines import WINDOW_LABELS
@@ -49,11 +50,10 @@ def render_game_replay() -> None:
     table[counts] = table[counts].fillna(0).astype(int)
     table["Game Window"] = table["Game Window"].map(WINDOW_LABELS)
     table["Game Market"] = table["Game Market"].str.title()
-    # The Styler prints the cells, a blank as a dash; a number format in a column's own config
-    # would print over it.
     formats = {"Brier": "{:.4f}", "ROI": "{:.2%}", **dict.fromkeys(counts, "{:,}")}
     st.dataframe(
-        table.style.format(formats, na_rep="—"),
+        table.style.format(formats),
+        placeholder=BLANK_CELL,
         hide_index=True,
         width="stretch",
         column_config={

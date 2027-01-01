@@ -8,6 +8,7 @@ trailing window (``plays.play_record``). This page shows both tables as the job 
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.hero import (
     desk_only_notice,
     empty_mark,
@@ -68,12 +69,14 @@ for _size in POWER_ENTRY_SIZES:
         f"power{_size}_roi_lo": (f"Power {_size} lo", "95% low bound.", False),
         f"power{_size}_roi_hi": (f"Power {_size} hi", "95% high bound.", False),
     }
-# The record's least-read columns: the dates its legs span and every bound.
-_RECORD_FOLDED = [
-    "first_date",
-    "last_date",
-    *(col for col in _RECORD_COLS if col.endswith(("_lo", "_hi"))),
-]
+# The record's least-read columns, an expander each: the dates its legs span with the single
+# leg's bounds, and the entries' bounds. All fifteen in one ran off the expander's right edge.
+_RECORD_FOLDS = {
+    "Dates and bounds": ["first_date", "last_date", "cs_lo", "cs_hi", "roi_lo", "roi_hi"],
+    "Power entry bounds": [
+        f"power{size}_roi_{end}" for size in POWER_ENTRY_SIZES for end in ("lo", "hi")
+    ],
+}
 
 
 def _show(frame: pd.DataFrame, labels: dict) -> None:
@@ -86,12 +89,12 @@ def _show(frame: pd.DataFrame, labels: dict) -> None:
     config, formats = {}, {}
     for col in frame.columns:
         label, hint, is_rate = labels.get(col, (col, None, False))
-        # No number format here: Streamlit would print it over the Styler's dash.
         config[label] = st.column_config.Column(help=hint)
         if pd.api.types.is_float_dtype(frame[col]):
-            formats[label] = "{:.2%}" if is_rate else "{:.3f}"
+            formats[label] = "{:,.2%}" if is_rate else "{:.3f}"
     st.dataframe(
-        shown.style.format(formats, na_rep="—"),
+        shown.style.format(formats),
+        placeholder=BLANK_CELL,
         hide_index=True,
         width="stretch",
         column_config=config,
@@ -99,15 +102,17 @@ def _show(frame: pd.DataFrame, labels: dict) -> None:
 
 
 def _show_folded(
-    frame: pd.DataFrame, labels: dict, keys: list[str], folded: list[str], name: str
+    frame: pd.DataFrame, labels: dict, keys: list[str], folds: dict[str, list[str]]
 ) -> None:
-    """Draw ``frame`` less its ``folded`` columns, then those beside ``keys`` in expander ``name``.
+    """Draw ``frame`` less its folded columns, then each of ``folds`` (expander name to columns)
+    beside ``keys`` in its expander.
 
     Every column at once ran a table off its right edge with no sign that it scrolled.
     """
-    _show(frame.drop(columns=folded), labels)
-    with st.expander(name):
-        _show(frame[[*keys, *folded]], labels)
+    _show(frame.drop(columns=[col for cols in folds.values() for col in cols]), labels)
+    for name, cols in folds.items():
+        with st.expander(name):
+            _show(frame[[*keys, *cols]], labels)
 
 
 page_hero("EV FIT")
@@ -133,8 +138,7 @@ else:
         fit.reindex(columns=list(labels)),
         labels,
         ["league", "kind", "book_class", "level"],
-        [f"se_{term}" for term in _TERMS],
-        "Standard errors",
+        {"Standard errors": [f"se_{term}" for term in _TERMS]},
     )
 
 section(
@@ -146,6 +150,4 @@ record = sport_filtered(load_play_record())
 if record.empty:
     empty_mark("No play record yet: the nightly job writes it.")
 else:
-    _show_folded(
-        record, _RECORD_COLS, ["play", "league", "kind"], _RECORD_FOLDED, "Dates and bounds"
-    )
+    _show_folded(record, _RECORD_COLS, ["play", "league", "kind"], _RECORD_FOLDS)

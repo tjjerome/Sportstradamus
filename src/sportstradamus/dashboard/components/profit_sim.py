@@ -19,6 +19,7 @@ import streamlit as st
 
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.hero import empty_mark, section
 from sportstradamus.dashboard.data import get_filtered_history
 from sportstradamus.helpers.config import OWNER_ZONE
@@ -328,15 +329,17 @@ def render_entry_results(results: pd.DataFrame) -> None:
     st.dataframe(
         table[list(names)]
         .rename(columns=names)
-        .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
+        .style.format({names[k]: v for k, v in formats.items()}),
         width="stretch",
+        placeholder=BLANK_CELL,
     )
     # The entry mix is the table's least-read part; beside the rest it ran off the right edge.
     mix = {"flex": "Flex", "sleeper": "Sleeper", "estimated": "Estimated payouts"}
     with st.expander("Flex, Sleeper and estimated payouts"):
         st.dataframe(
-            table[list(mix)].rename(columns=mix).style.format("{:.1f}", na_rep="—"),
+            table[list(mix)].rename(columns=mix).style.format("{:.1f}"),
             width="stretch",
+            placeholder=BLANK_CELL,
         )
     with st.expander("Cumulative"):
         daily = (

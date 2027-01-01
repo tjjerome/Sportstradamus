@@ -215,16 +215,18 @@ def test_lifecycle_funnel_stage_values_in_order_monotonic_case():
 
 
 def test_the_funnel_and_the_pair_matrix_keep_no_title_band(subtests):
-    """Neither chart has a title, and each kept plotly's room for one above it and under it."""
+    """Neither chart has a title, and each kept plotly's room for one above it and under it.
+    Above, what stays is the height of plotly's hover toolbar, which otherwise sits on the
+    first bar and the matrix's top corner."""
     figures = {
         "funnel": lifecycle_funnel(trained=40, g1_pass=30, all_gates=10, graduated=5),
         "pair matrix": corr_heatmap(_SUMMARY, "NBA", "same_team"),
     }
     for name, fig in figures.items():
         with subtests.test(name):
-            assert (fig.layout.margin.t, fig.layout.margin.b) == (16, 16)
+            assert (fig.layout.margin.t, fig.layout.margin.b) == (32, 16)
     # The funnel's stages keep their height: the figure lost the bands alone.
-    assert figures["funnel"].layout.height == 4 * 36 + 2 * 16
+    assert figures["funnel"].layout.height == 4 * 36 + 32 + 16
 
 
 _META = pd.DataFrame(
@@ -400,15 +402,20 @@ def test_lab_shows_each_weight_its_standard_error_a_fold_below_and_the_whole_rec
     monkeypatch, tmp_path
 ):
     """Beside one another the weights and their standard errors, and the record and its bounds,
-    ran each table off its right edge with no sign that it scrolled."""
+    ran each table off its right edge with no sign that it scrolled; so did the record's dates
+    and all ten bounds in one expander."""
     fit = [_FIT[0] | {"level": "game", "w_sim": 0.12, "se_w_sim": 0.04}]
     at = _lab(monkeypatch, tmp_path, fit=fit, record=_RECORD)
-    weights, errors, record, bounds = (frame.value for frame in at.dataframe)
+    weights, errors, record, bounds, entry_bounds = (frame.value for frame in at.dataframe)
     cell = ["League", "Pick kind", "Class", "Level"]
     terms = ["App price", "Books", "Model", "Book stand-in", "Simulation"]
     assert weights.columns.tolist() == [*cell, "Legs", *terms]
     assert errors.columns.tolist() == [*cell, *(f"{term} SE" for term in terms)]
-    assert [fold.label for fold in at.expander] == ["Standard errors", "Dates and bounds"]
+    assert [fold.label for fold in at.expander] == [
+        "Standard errors",
+        "Dates and bounds",
+        "Power entry bounds",
+    ]
     assert weights.loc[0, ["Level", "Books", "Simulation"]].tolist() == ["game", 0.31, 0.12]
     assert errors.loc[0, ["Level", "Books SE", "Simulation SE"]].tolist() == ["game", 0.05, 0.04]
     assert record[["Play", "Legs"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
@@ -437,6 +444,11 @@ def test_lab_shows_each_weight_its_standard_error_a_fold_below_and_the_whole_rec
         "Excess hi",
         "ROI lo",
         "ROI hi",
+    ]
+    assert entry_bounds.columns.tolist() == [
+        "Play",
+        "League",
+        "Pick kind",
         "Power 2 lo",
         "Power 2 hi",
         "Power 3 lo",
@@ -449,7 +461,7 @@ def test_lab_shows_each_weight_its_standard_error_a_fold_below_and_the_whole_rec
 def test_lab_prints_a_blank_weight_or_rate_as_a_dash(monkeypatch, tmp_path, printed_cells):
     """A weight a fit has no term for, and a rate no leg settled, printed "None"."""
     at = _lab(monkeypatch, tmp_path, fit=_FIT, record=_RECORD)
-    weights, errors, record, _ = map(printed_cells, at.dataframe)
+    weights, errors, record, *_ = map(printed_cells, at.dataframe)
     assert weights.loc[0, ["App price", "Books", "Simulation"]].tolist() == ["—", "0.310", "—"]
     assert errors.loc[0, ["App price SE", "Books SE"]].tolist() == ["—", "0.050"]
     assert record.loc[0, ["Legs", "Claim", "ROI"]].tolist() == ["900", "—", "-0.081"]

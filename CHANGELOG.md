@@ -28,10 +28,10 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `prophecize` reads the board's consensus and reference lines in one archive read a slate (`Archive.get_slate_lines`) and matches a game's legs to their board rows once a game; the board is the same, the line read about a sixth of its time and the partner lists under half.
 - Receipts' Edge captured header tip says what the number is, the share of the claimed edge that came true on the legs a sportsbook priced; its formula no longer reproduced from the Hit and Model columns beside it, which count every leg.
 - Lab Diagnostics' Simulation health checks show Status, Check and Detail alone on a phone; seven columns left each word a letter or two a line.
-- Receipts' entry simulator keeps Flex, Sleeper and Estimated payouts in an expander under its table, and Lab EV Fit keeps the weights' standard errors and the play record's dates and bounds in one under each; every column at once ran each table off its right edge.
+- Receipts' entry simulator keeps Flex, Sleeper and Estimated payouts in an expander under its table, and Lab EV Fit keeps the weights' standard errors in one under its table and the play record's dates and bounds in two; every column at once ran each table off its right edge.
 - A blank cell prints a dash, as the Board's does, in Lab EV Fit's two tables, Lab Training's tabs and Diagnostics' Game line replay; each printed "None". Their rates now show two decimals throughout (37.50%, once 37.5%).
 - Lab Training's Ship gates tab shows Gate 4's statistic and its bar (`g4_pit_ks`, `g4_pit_ks_max`), which `model_stats.parquet` held and the tab left out.
-- Lab Training's lifecycle funnel and Lab Correlations' pair matrix drop the empty band above and under each, plotly's room for a title and an axis neither has.
+- Lab Training's lifecycle funnel and Lab Correlations' pair matrix drop the empty band above and under each, plotly's room for a title and an axis neither has; above, each keeps the height of the chart toolbar.
 - Receipts' backtest chart draws its four strategies in the chart palette (slots 6, 1, 5 and 3); one line was the brand gold, which is never a data mark.
 - Nine reference lines on Receipts' and the Lab's charts take the gray token; they were plotly's keyword `gray` (#808080).
 - Lab Diagnostics' Skill bars keep a red or blue step at zero skill; the ramp's cream middle read as a missing value.

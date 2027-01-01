@@ -13,6 +13,7 @@ import datetime as dt
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.gate_matrix import gate_matrix_frame, render_gate_matrix
 from sportstradamus.dashboard.components.hero import (
     Stat,
@@ -296,13 +297,11 @@ def _render_tab(tab_name: str, metric_cols: list[str], view: pd.DataFrame) -> No
     cols = [c for c in ID_COLS + metric_cols if c in view.columns]
     floats = [c for c in cols if pd.api.types.is_float_dtype(view[c])]
     st.dataframe(
-        view[cols]
-        .sort_values(["league", "market"])
-        .style.format(dict.fromkeys(floats, "{:.3f}"), na_rep="—"),
+        view[cols].sort_values(["league", "market"]).style.format(dict.fromkeys(floats, "{:.3f}")),
+        placeholder=BLANK_CELL,
         width="stretch",
         height=560,
         hide_index=True,
-        # No number format here: Streamlit would print it over the Styler's dash.
         column_config={c: st.column_config.Column(_label(c), help=DIRECTIONS.get(c)) for c in cols},
     )
 
