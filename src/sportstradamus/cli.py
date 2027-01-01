@@ -10,16 +10,15 @@ from __future__ import annotations
 
 import faulthandler
 import importlib
-import sys
 
 import click
 
 # A native extension can abort the interpreter outright (LightGBM's cv corrupted the heap and
 # took both NFL carries confirm nominees with it), leaving no traceback in a log that captures
 # stderr, which reads as a swallowed exception. The fault stack is the only evidence there is,
-# and every job starts here. The process's own stderr, not whatever stream a test runner or
-# notebook has put in its place: that one may have no file descriptor to write a stack to.
-faulthandler.enable(file=sys.__stderr__)
+# and every job starts here. Descriptor 2 is the process's own stderr, not whatever stream a
+# test runner or notebook has put in its place: that one may have no descriptor to write to.
+faulthandler.enable(file=2)
 
 
 class LazyGroup(click.Group):
