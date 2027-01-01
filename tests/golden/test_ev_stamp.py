@@ -194,41 +194,43 @@ def test_every_record_carries_the_simulations_price_nan_in_a_league_it_does_not_
     assert "Sim Prob" in HISTORY_COLS
 
 
-def test_a_two_sided_row_takes_the_side_the_books_and_the_simulation_both_read(monkeypatch):
-    ladder = _Ladder(
-        {
-            ("NHL", "shots", DAY): _rungs(
-                [(name, "dk", 2.5, 0.40, 10) for name in ("Ann", "Bob", "Cy")]
-            )
-        }
-    )
-    simulated = {"Ann": 0.30, "Bob": 0.60, "Cy": 0.30}
-    monkeypatch.setattr(
-        simulation,
-        "stamp",
-        lambda offers, *_: pd.DataFrame(
-            {"Sim Prob": offers["Player"].map(simulated), "Sim Mean": np.nan}, index=offers.index
-        ),
-    )
-    # The model reads each Over at 0.55. Ann: the books and the simulation both read it under
-    # a half. Bob: the books alone do. Cy: both do, and the app sells no Under.
+def test_a_two_sided_row_names_the_side_the_fit_prices_higher(fit_path):
+    fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
+        "league": "NHL",
+        "kind": "underdog_modified",
+        "book_class": "C",
+        "level": "player",
+        "w_model": 1.0,
+        "cov": [0.04],
+    }
+    pd.DataFrame([fitted]).to_parquet(fit_path)
+    # The model reads each Over at 0.55, and the fit prices each offer at the model's chance.
+    # Ann: the Under pays 2.3, so its 0.45 is worth more than the Over's 0.55 at 1.7. Bob: it
+    # pays 2.0 and is worth less. Cy: the app sells no Under.
     records = [
-        _record("Ann", "Over", boost_over=1.7, boost_under=2.0, win_prob=0.55),
-        _record("Bob", "Over", boost_over=1.7, boost_under=2.0, win_prob=0.55),
-        _record("Cy", "Over", boost_over=1.7, boost_under=0, win_prob=0.55),
+        _record("Ann", "Over", boost_over=1.7, boost_under=2.3, win_prob=0.55) | {"Team": "EDM"},
+        _record("Bob", "Over", boost_over=1.7, boost_under=2.0, win_prob=0.55) | {"Team": "CGY"},
+        _record("Cy", "Over", boost_over=1.7, boost_under=0, win_prob=0.55) | {"Team": "VAN"},
     ]
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+    gap = logit(records[0]["Fit Prob Low"]) - logit(records[0]["Fit Prob"])
 
-    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
+    price_curves({"Underdog": records}, SCORED_AT)
 
     ann, bob, cy = records
-    assert (ann["Bet"], ann["Boost"]) == ("Under", 2.0)
-    assert [ann[column] for column in ("Win Prob", "Book Prob", "Sim Prob")] == pytest.approx(
-        [0.45, 0.60, 0.70]
-    )
-    assert (ann["Model EV"], ann["Kelly"]) == pytest.approx((0.90, -0.10))
+    assert (ann["Bet"], ann["Boost"]) == ("Under", 2.3)
+    assert (ann["Win Prob"], ann["Offer Fit Prob"]) == pytest.approx((0.45, 0.45))
+    assert ann["Model EV"] == pytest.approx(0.45 * 2.3)
+    assert ann["Kelly"] == pytest.approx((0.45 * 2.3 - 1) / 1.3)
+    # The curve's price of the Under, worth more than its price of the Over.
+    assert ann["Fit Prob"] == pytest.approx(0.45, abs=0.02)
+    assert ann["EV"] == pytest.approx(ann["Fit Prob"] * 2.3)
+    assert ann["EV"] > (1 - ann["Fit Prob"]) * 1.7
+    # The bound sits as far under the new side's price as it sat under the old one's.
+    assert logit(ann["Fit Prob Low"]) - logit(ann["Fit Prob"]) == pytest.approx(gap)
     for record in (bob, cy):
         assert (record["Bet"], record["Boost"], record["Win Prob"]) == ("Over", 1.7, 0.55)
-        assert record["Book Prob"] == pytest.approx(0.40)
+        assert record["Fit Prob"] == pytest.approx(0.55, abs=0.02)
 
 
 @pytest.mark.parametrize("players", [[], ["Ann"]], ids=["alone", "beside_a_players_line"])
@@ -355,7 +357,11 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
         for curve, line, bet in zip(curves, after["Line"], after["Bet"], strict=True)
     ]
     assert after["Fit Prob"].tolist() == pytest.approx(reads, abs=1e-12)
-    assert after["Offer Fit Prob"].tolist() == before["Fit Prob"].tolist()
+    # The curve prices Ann's Under on Underdog over her Over: the row that named the Over
+    # turns, its own offer's price with it.
+    assert after["Bet"].tolist() == ["Under", "Under", "Over", "Over"]
+    own = before["Fit Prob"].where(after["Bet"].eq(before["Bet"]), 1 - before["Fit Prob"])
+    assert after["Offer Fit Prob"].tolist() == pytest.approx(own.tolist(), abs=1e-12)
     # The lower bound keeps its log-odds gap to the price; EV is the price times the payout.
     np.testing.assert_allclose(
         logit(after["Fit Prob Low"]) - logit(after["Fit Prob"]),
@@ -366,9 +372,10 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
     np.testing.assert_allclose(after["EV"], after["Fit Prob"] * payouts, rtol=1e-12)
     for column, read in (("Fit Mean", "mean"), ("Fit Median", "median")):
         assert after[column].tolist() == [getattr(curve, read) for curve in curves]
-    # The curve favours Ann's Under on Underdog, so her pick moves to it.
+    # Both of Ann's Underdog rows now name her Under at one price: one of them is the pick.
     assert before["Pick"].tolist() == [True, False, True, True]
-    assert after["Pick"].tolist() == [False, True, True, True]
+    assert after["Pick"].sum() == 3
+    assert after["Pick"].tolist()[2:] == [True, True]
 
 
 def test_the_board_snapshot_keeps_the_stamp(tmp_path, monkeypatch):

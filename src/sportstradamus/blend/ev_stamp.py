@@ -7,13 +7,14 @@ records, then flags each slate's picks by that EV. Once every platform is stampe
 ``price_curves`` draws each player-market's one fit distribution over every line both apps post
 of it (``fit_curve``): the model's, the books' and the simulation's distributions pooled by the
 shares of the weight they earned in the fit, and tilted to its offers' fitted chances. Each
-offer's price is then read off its curve and the picks drawn again; the curve's median,
-``Fit Median``, is the board's Projection. The records carry all of it to the board snapshot
+offer's price is then read off its curve, a two-sided offer named at the side that price
+values higher, and the picks drawn again; the curve's median, ``Fit Median``, is the board's
+Projection. The records carry all of it to the board snapshot
 and to history (docs/handoffs/profit-engine.md 5.1, 5.3).
 """
 
 from collections.abc import Mapping
-from itertools import chain, compress
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -62,49 +63,45 @@ def _offers(records: list[dict], platform: str) -> pd.DataFrame:
     return offers.assign(Platform=platform, Stat=stat)
 
 
-def _outvoted(offers: pd.DataFrame) -> pd.Series:
-    """Which two-sided player offers name the model's side against both other pillars.
+def _name_higher_ev(offers: pd.DataFrame) -> pd.DataFrame:
+    """Turn each two-sided player offer to its other side where that side's EV is the higher.
 
-    ``finalize_records`` names the model's side where an app sells both, and the model is one
-    pillar of three. Where the books and the simulation both priced the offer and both read
-    that side under a half, the row takes theirs; with either silent, or the two apart, the
-    model's side stands (docs/handoffs/profit-engine.md 5.1).
+    ``finalize_records`` names the model's side where an app sells both. The fit's chance of
+    the other side is the complement, at that side's own payout, so the row names whichever
+    the fit values higher (docs/handoffs/profit-engine.md 5.1). ``offers`` is changed in
+    place: a turned row's side, payout, every source's chance of it, the model's EVs and
+    Kelly, and the fit's price and bound.
+
+    Returns:
+        The turned rows' new values of those columns, on their index.
     """
-    sold_both = offers[["Payout Over", "Payout Under"]].gt(0).all(axis=1)
-    models_side = offers["Market Level"].eq("player") & offers["Win Prob"].ge(0.5)
-    against = offers["Book Prob"].lt(0.5) & offers["Sim Prob"].lt(0.5)
-    return sold_both & models_side & against
-
-
-def _name_outvoted(records: list[dict], offers: pd.DataFrame) -> pd.DataFrame:
-    """Name each outvoted offer (``_outvoted``) at its other side and price it there.
-
-    Both ``records``, in place, and the frame returned carry the turn: the side's chances
-    from every source, its payout, and the EVs and Kelly at that payout.
-    """
-    turn = _outvoted(offers)
+    other_payout = offers["Payout Under"].where(offers["Bet"].eq("Over"), offers["Payout Over"])
+    prob, ev = offers["Fit Prob"].astype(float), offers["EV"].astype(float)
+    other_ev = (1 - prob) * other_payout
+    # Where nothing moves the price off the app's the two sides are worth the same, one over
+    # the offer's overround: rounding alone turns no row.
+    turn = offers["Market Level"].eq("player") & other_ev.gt(ev) & ~np.isclose(other_ev, ev)
     if not turn.any():
-        return offers
-    rows = offers.loc[turn]
-    to_over = rows["Bet"].eq("Under")
-    payout = rows["Payout Over"].where(to_over, rows["Payout Under"])
+        return pd.DataFrame()
+    rows, payout = offers.loc[turn], other_payout[turn]
     # A record built without a value holds None, which a frame of records types as object.
-    chances = 1 - rows[_SIDE_CHANCES].astype(float)
+    chances = 1 - rows[[*_SIDE_CHANCES, "Offer Fit Prob", "Fit Prob"]].astype(float)
     model_ev = chances["Win Prob"] * payout
+    # The bound stays as far under the price in log odds: the fit's error is the offer's.
+    low = expit(logit(rows["Fit Prob Low"].astype(float)) - 2 * logit(prob[turn]))
     sides = chances.assign(
-        Bet=np.where(to_over, "Over", "Under"),
+        Bet=np.where(rows["Bet"].eq("Over"), "Under", "Over"),
         Boost=payout,
+        EV=chances["Fit Prob"] * payout,
         **{
+            "Fit Prob Low": low,
             "Model EV": model_ev,
             "Market EV": chances["Market Prob"] * payout,
             "Kelly": leg_kelly(model_ev, payout),
         },
     )
-    for record, side in zip(compress(records, turn), sides.to_dict("records"), strict=True):
-        record.update(side)
-    turned = offers.copy()
-    turned.loc[turn, sides.columns] = sides
-    return turned
+    offers.loc[turn, sides.columns] = sides
+    return sides
 
 
 def stamp_records(
@@ -116,9 +113,7 @@ def stamp_records(
 ) -> None:
     """Add ``EV_STAMP_COLS`` to each of one platform's scored records, in place.
 
-    A two-sided player offer the books and the simulation both read against the model's side
-    (``_outvoted``) is first named at the other side, its chances, payout, EVs and Kelly with
-    it. The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
+    The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
     record's own line, for the side its ``Bet`` names. ``Sim Prob`` and ``Sim Mean`` are
     ``simulation.stamp``'s: the simulation's chance of that side at the same line and its mean
     of the market, NaN in a league it does not simulate. ``Fit Prob``, ``Fit Prob Low`` and
@@ -155,7 +150,6 @@ def stamp_records(
     simulated = offers.join(book_stamp.stamp(named, archive, scored_at)).join(
         simulation.stamp(named, scored_at, stats, archive)
     )
-    simulated = _name_outvoted(records, simulated)
     table = read_parquet_safe(LIVE_FIT_PATH)
     priced = simulated.join(live_fit.score(simulated, table))
     players = priced.loc[priced["Market Level"].eq("player")]
@@ -182,8 +176,10 @@ def price_curves(
     ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
     row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. Where no
     curve fits, only ``Offer Fit Prob`` keeps the preliminary price. A posted side that
-    steers no curve (``fit_curve.steers``) keeps its preliminary price whole. ``Pick`` is drawn
-    again off the new ``EV``. A scoring exception leaves the records unchanged.
+    steers no curve (``fit_curve.steers``) keeps its preliminary price whole. A two-sided
+    player offer is then named at the side the new price values higher
+    (``_name_higher_ev``), and ``Pick`` is drawn again off the new ``EV``. A scoring
+    exception leaves the records unchanged.
 
     Args:
         records_by_platform: Each platform's stamped records, by the platform that posted
@@ -221,6 +217,7 @@ def price_curves(
     if games.any():
         offers["Game Validated"] = False
         offers.loc[games, game_prices.columns] = game_prices
+    sides = _name_higher_ev(offers).to_dict("index")
     offers["Pick"] = live_fit.picks(offers)
     if games.any():
         offers.loc[games & ~(offers["Game Validated"] & offers["EV"].gt(1)), "Pick"] = False
@@ -228,7 +225,7 @@ def price_curves(
     for index, (record, stamp) in enumerate(
         zip(records, offers[fields].to_dict("records"), strict=True)
     ):
-        record.update(stamp)
+        record.update(stamp | sides.get(index, {}))
         if games.iat[index]:
             record.update(
                 {

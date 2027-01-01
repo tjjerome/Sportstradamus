@@ -726,12 +726,12 @@ def test_the_dashboard_draws_each_player_markets_curve_again_from_the_snapshot_a
     # The game lists no kicker: he has no leg, and the simulation no share of his curve.
     unlisted = board.loc[~np.array(found), ["Player", "Sim Share"]]
     assert unlisted.to_numpy().tolist() == [["home kicker", 0.0]]
-    # An offer's two sides are read off one curve, so their chances are complements.
-    sides = board.pivot_table(
-        values="Fit Prob", index=["Player", "Market", "Line", "Platform"], columns="Bet"
-    ).dropna()
-    assert len(sides) == 1
-    assert sides.sum(axis=1).tolist() == pytest.approx([1.0], abs=1e-12)
+    # The offer listed on both its sides is read off one curve: each row names the side that
+    # curve values higher, at one chance.
+    twice = board[board["Player"].eq("home back") & board["Line"].eq(72.5)]
+    assert len(twice) == 2
+    assert twice["Bet"].nunique() == 1
+    assert twice["Fit Prob"].iat[0] == pytest.approx(twice["Fit Prob"].iat[1], abs=1e-12)
 
 
 @pytest.mark.parametrize(

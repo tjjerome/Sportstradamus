@@ -430,12 +430,12 @@ def test_a_sold_side_the_model_read_under_a_half_is_no_bet_of_its_own():
     assert with_long_shots["predicted_over_rate"] == pytest.approx(0.5)
 
 
-def test_a_row_the_other_pillars_turned_counts_as_the_models_bet_on_the_side_it_favoured():
+def test_a_row_the_fit_turned_counts_as_the_models_bet_on_the_side_it_favoured():
     picks = [_settled_bet("Under", "Under")] * 20 + [_settled_bet("Under", "Over")] * 20
-    # The model read these Unders at 0.6 too; the books and the simulation named the Over, and
-    # the Under came in.
-    outvoted = {"Win Prob": 0.4, "Market Prob": 0.55, "Boost": 0.9, "Payout Over": 1.647}
-    turned = [_settled_bet("Over", "Under", **outvoted)] * 40
+    # The model read these Unders at 0.6 too; the fit valued the Over higher, and the Under
+    # came in.
+    against = {"Win Prob": 0.4, "Market Prob": 0.55, "Boost": 0.9, "Payout Over": 1.647}
+    turned = [_settled_bet("Over", "Under", **against)] * 40
 
     cell = _cell_metrics(picks + turned)
 

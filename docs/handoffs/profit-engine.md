@@ -197,13 +197,19 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   turned the stored rows whose other payout history kept (from 2026-10-05), for the fit to
   train on, and dropped the rest, at the first `reflect` under the code (the copy before it:
   `history.pre_sold_sides.parquet`).
-- Where the app sells both sides the model names the row's, unless the books and the
-  simulation both priced the offer and both read the model's side under a half: then the row
-  takes theirs (`ev_stamp._outvoted`; owner, 2027-01-01: "One pillar shouldn't set the side
-  indiscriminately"). On 258,398 held-out two-sided offers over 69 game dates, prices as
-  served and only the named side changed, that turned 2,837 rows (1.1 %): they returned +3.5
-  points more a unit [−4.5, +12.0] and the picks +0.36 [−0.18, +0.94]. Every wider rule read
-  returned less on the picks: the fit's likelier side (14 % of rows, −1.74 [−3.82, +0.11]),
+- Where the app sells both sides the row names the side the fit values higher: the model's,
+  or the other where its chance times its payout is the greater, on the price the board
+  serves (`ev_stamp._name_higher_ev`, in `price_curves` once the curve has priced the offer;
+  the numbers are two bullets down). An offer nothing moved off the app's price is worth the
+  same on both sides and stays on the model's. Gate 2 still scores the model on the side it
+  favoured (`realized.on_model_sides`). Before the fit was corrected the rule was a count of
+  three, the model's side unless the books and the simulation both priced the offer and both
+  read that side under a half (owner, 2027-01-01: "One pillar shouldn't set the side
+  indiscriminately"), and these are the rules read on that earlier fit. On 258,398 held-out
+  two-sided offers over 69 game dates, prices as served and only the named side changed, the
+  count of three turned 2,837 rows (1.1 %): they returned +3.5 points more a unit
+  [−4.5, +12.0] and the picks +0.36 [−0.18, +0.94]. Every wider rule read returned less on
+  the picks: the fit's likelier side (14 % of rows, −1.74 [−3.82, +0.11]),
   its higher-EV side (22 %, −1.32 [−3.41, +0.80]), the pillars' pool by their earned shares
   (7 %, −0.69 [−1.62, +0.25]), and every other source against the model, the app's price
   among them (3.4 %, +0.17 [−0.87, +1.21], −4.1 on the rows turned). A vote weighed by the
@@ -218,10 +224,7 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   three projections pooled against the line turn 8.5 % (+1.0 [−3.5, +5.7]; picks +0.33
   [−1.03, +1.78]). What the record does show is a side not to take: the books' against the
   model's returned less (−3.9 [−8.0, −0.2] on 11,474 rows; −6.7 [−12.2, −1.8] where no
-  simulation priced the offer). On a board with every league simulated the
-  rule turns more rows than over that history, 155 of Underdog's 4,310 two-sided rows and 167
-  of Sleeper's 2,261 (2026-12-31): none reached an EV of 1 and no other row's price moved.
-  Gate 2 still scores the model on the side it favoured (`realized.on_model_sides`).
+  simulation priced the offer).
 - The test of a side rule is the picks it surfaces: how high their EV, and how honest (owner,
   2027-01-01). The fit's EV is honest on the model's side and not on the other. Both sides of
   the same 258,398 offers, claimed against paid: the model's side says 0.895 and pays 0.903,
@@ -283,7 +286,19 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   ten of each slate claim 0.952 and paid 0.953, +0.2 points [−1.1, +1.6] on the model's side.
   The model's side alone gives 285 paying 0.990, the count of three 289 paying 0.977, the
   equal pool 303 paying 0.974: no rule's picks are proven better than another's, and none
-  now claims more than it pays.
+  now claims more than it pays. So the row names the higher EV (owner, 2027-01-01: "I only
+  care about surfacing the most honestly high EV picks"), read off the curve's price, which
+  is the one served. That walk priced each offer alone; with the log-odds step the live
+  curve gave each offer added (99,092 offers over the 26 dates since curves went live), the
+  rule turns 16.5 %, the turned sides say 0.907 and paid 0.900 [0.881, 0.920] (+2.1 points
+  [−1.7, +5.8] on the model's side), the 369 valued at 1 or more say 1.023 and paid 1.007
+  [0.894, 1.112], and the top ten of each slate say 0.980 and paid 0.953 [0.891, 1.016]
+  (0.977 and 0.956 on the model's side). On the board of 2026-12-31 it names the side the
+  model is against on 656 of Underdog's 4,243 two-sided rows and 552 of Sleeper's 2,258;
+  legs valued at 1 or more go from 17 to 20 on Underdog and stay at 1 on Sleeper, and 10 of
+  the 114 picks are such sides. No row's price moves, the entry search builds 1,479 entries
+  where it built 1,477 (706 valued at 1 or more against 679), and turned back to the model's
+  side the run's rows are the ones the count of three gave Gate 2.
 - One model weight per league, app and class, not one a market. Read on the same held-out
   offers (owner, 2027-01-01: each market's weight "should be fit for the model's
   performance"), 19 ways of letting a market or a player or line property move the weight

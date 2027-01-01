@@ -196,9 +196,9 @@ def _empty_live_metrics_frame() -> pd.DataFrame:
 def _not_models_side(group: pd.DataFrame) -> pd.Series:
     """Which player rows name a side the model read under a half.
 
-    A row names a side its app sold: the one side for sale, or the side the books and the
-    simulation both read against the model's. A game line's row names one outcome of several,
-    and its chance under a half is an ordinary priced side.
+    A row names a side its app sold: the one side for sale, or the side the fit valued
+    higher than the model's. A game line's row names one outcome of several, and its chance
+    under a half is an ordinary priced side.
     """
     return group["Market Level"].eq("player") & group["Win Prob"].lt(0.5)
 

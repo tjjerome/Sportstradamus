@@ -548,7 +548,8 @@ def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
 ):
     """Both apps post Ann's Over 2.5 on shots, at different payouts. The run draws her one
     curve over both apps' lines before either app's entry search, so both searches read one
-    chance of the Over, and each app's EV is that chance times its own payout."""
+    chance of the Over, and each app's row names the side that chance values higher at its own
+    payouts."""
     monkeypatch.setattr(ev_stamp, "LIVE_FIT_PATH", tmp_path / "live_fit.parquet")
     _model_led_fit(ev_stamp.LIVE_FIT_PATH)
     scored = {
@@ -570,9 +571,11 @@ def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
     assert result.exit_code == 0
     searched = dict(call.args for call in writers.searched.call_args_list)
     (underdog,), (sleeper,) = searched["Underdog"], searched["Sleeper"]
-    # Priced alone, the two offers disagree; the curve gives them one chance.
-    assert underdog["Offer Fit Prob"] != pytest.approx(sleeper["Offer Fit Prob"])
-    assert underdog["Fit Prob"] == sleeper["Fit Prob"]
+    # Priced alone, the two offers disagree; the curve gives them one chance of the Over, under
+    # a half. At Underdog's even payouts the Under is worth more; at 2.1 Sleeper's Over is.
+    assert (underdog["Bet"], sleeper["Bet"]) == ("Under", "Over")
+    assert 1 - underdog["Offer Fit Prob"] != pytest.approx(sleeper["Offer Fit Prob"])
+    assert 1 - underdog["Fit Prob"] == pytest.approx(sleeper["Fit Prob"], abs=1e-12)
     assert underdog["EV"] == pytest.approx(underdog["Fit Prob"] * UNDERDOG_BOOST_BASELINE)
     assert sleeper["EV"] == pytest.approx(sleeper["Fit Prob"] * 2.1)
     # The ledger searches the records again later: the pool holds them as these searches read them.

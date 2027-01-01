@@ -167,16 +167,16 @@ def on_sold_sides(history: pd.DataFrame) -> pd.DataFrame:
 def on_model_sides(offers: pd.DataFrame) -> pd.DataFrame:
     """Player rows at the side the model favoured, wherever the app sold that side too.
 
-    A two-sided row names the other side where the books and the simulation outvoted the
-    model (``ev_stamp``); the model's own bet there is the side it read over a half, at that
-    side's payout. A row whose app sold no other side is left as it is.
+    A two-sided row names the other side where the fit valued it higher (``ev_stamp``); the
+    model's own bet there is the side it read over a half, at that side's payout. A row whose
+    app sold no other side is left as it is.
     """
-    outvoted = (
+    against = (
         offers["Market Level"].eq("player")
         & offers["Win Prob"].lt(0.5)
         & _other_payout(offers).gt(0)
     )
-    return _at_other_side(offers, outvoted)
+    return _at_other_side(offers, against)
 
 
 def last_scored_lines(history: pd.DataFrame) -> pd.Series:
