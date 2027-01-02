@@ -7,14 +7,14 @@ Each test pins a production incident or a leakage rule:
   404 backfills without the missing source; any other HTTP error, or a 404 past the
   window, still raises. A team-week parsed before its game reached FTN or PFR goes back
   through the backfill once that source holds the game.
-* ``nfl_data_py.import_pbp_data``'s 404 handler for the unpublished participation file
-  names an undefined ``Error``, so a ``NameError`` escaped after a whole season downloaded.
+* nflverse publishes a season's participation file only after it ends; asking for it earlier
+  cost the comp profile the season's plays.
 * ``_update`` dates a new row by its own gameday (90 of 96 2026 W1-3 team-games had been
   stored at the no-quote default), and a run whose schedule fetch fails (2026-09-07,
   10-27) leaves new rows for the next run instead of crashing the update.
 * PFR snap counts label the Bengals' running backs ``HB``; the ``RB``-only filter dropped
   Chase Brown and Samaje Perine from every game after 2024.
-* nfl-data-py advanced stats arrive as numeric strings and crashed ``tail(5).mean()``.
+* nflverse advanced stats arrive as numeric strings and crashed ``tail(5).mean()``.
 * The FP team aggregate pools the legacy numeric and 2026 abbreviation id spaces; an empty
   current season took NFL out of prophecize for four days on 2026-09-15.
 * FP ``line_matchups`` holds the target week's realized totals: same-game leakage that
@@ -25,13 +25,14 @@ Each test pins a production incident or a leakage rule:
 
 import warnings
 from datetime import date, timedelta
-from http.client import IncompleteRead
 from types import SimpleNamespace
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 
 import numpy as np
 import pandas as pd
 import pytest
+import requests
+from nflreadpy.downloader import NflverseDownloader
 
 from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.stats import (
@@ -111,8 +112,13 @@ def _pbp() -> pd.DataFrame:
     )
 
 
-def _ftn(years) -> pd.DataFrame:
-    return pd.DataFrame(
+def _served(frame: pd.DataFrame):
+    """An nflreadpy loader that hands back ``frame`` whatever it is asked."""
+    return lambda *args, **kwargs: SimpleNamespace(to_pandas=frame.copy)
+
+
+def _ftn(year) -> SimpleNamespace:
+    charting = pd.DataFrame(
         {
             "nflverse_game_id": "2026_01_NE_SEA",
             "nflverse_play_id": [1, 3],
@@ -124,13 +130,25 @@ def _ftn(years) -> pd.DataFrame:
             "n_blitzers": [2, 0],
         }
     )
+    return SimpleNamespace(to_pandas=lambda: charting)
 
 
-def _http_error(code: int):
-    def fetch(*args, **kwargs):
-        raise HTTPError("https://github.com/nflverse/nflverse-data", code, "stub", None, None)
+def _failed_download(code: int | None):
+    """An nflreadpy loader whose request gets HTTP ``code``, or loses its connection at None."""
 
-    return fetch
+    def get(url, **kwargs):
+        if code is None:
+            raise requests.ConnectionError("connection reset")
+        response = requests.Response()
+        response.status_code, response.url = code, url
+        return response
+
+    def load(*args, **kwargs):
+        downloader = NflverseDownloader()
+        downloader.session.get = get
+        return downloader.download("nflverse-data", "stub")
+
+    return load
 
 
 def _stats(monkeypatch, ftn_fetch, season_age_days: int = 1) -> StatsNFL:
@@ -140,9 +158,9 @@ def _stats(monkeypatch, ftn_fetch, season_age_days: int = 1) -> StatsNFL:
         | {c: pd.Series(dtype=float) for c in NGS_NUMERIC_COLUMNS}
     )
     monkeypatch.setattr(nfl_module.nflr, "load_pbp", lambda year: SimpleNamespace(to_pandas=_pbp))
-    monkeypatch.setattr(nfl_module.nfl, "import_ftn_data", ftn_fetch)
-    monkeypatch.setattr(nfl_module.nfl, "import_ngs_data", lambda stat_type, years: ngs.copy())
-    monkeypatch.setattr(nfl_module.nfl, "import_weekly_pfr", _http_error(404))
+    monkeypatch.setattr(nfl_module.nflr, "load_ftn_charting", ftn_fetch)
+    monkeypatch.setattr(nfl_module.nflr, "load_nextgen_stats", _served(ngs))
+    monkeypatch.setattr(nfl_module.nflr, "load_pfr_advstats", _failed_download(404))
     s = StatsNFL()
     s.season_start = date.today() - timedelta(days=season_age_days)
     s.ids = {RECEIVER: "WR1"}
@@ -159,7 +177,7 @@ def _stats(monkeypatch, ftn_fetch, season_age_days: int = 1) -> StatsNFL:
 
 def test_backfill_through_unpublished_season_files(monkeypatch):
     for ftn_published in (False, True):
-        s = _stats(monkeypatch, _ftn if ftn_published else _http_error(404))
+        s = _stats(monkeypatch, _ftn if ftn_published else _failed_download(404))
         season = s.season_start.year
 
         team = s.parse_pbp(1, TEAM, season)
@@ -205,12 +223,12 @@ def test_a_gain_of_exactly_the_distance_is_a_first_down(monkeypatch):
     }
 
 
-def test_other_http_failures_still_raise(monkeypatch):
-    for code, past_grace in ((503, False), (404, True)):
+def test_other_download_failures_still_raise(monkeypatch):
+    for code, past_grace in ((503, False), (None, False), (404, True)):
         age = nfl_module.NFLVERSE_PUBLISH_GRACE_DAYS + 1 if past_grace else 1
-        s = _stats(monkeypatch, _http_error(code), age)
+        s = _stats(monkeypatch, _failed_download(code), age)
 
-        with pytest.raises(HTTPError):
+        with pytest.raises(ConnectionError):
             s.parse_pbp(1, TEAM, s.season_start.year)
 
 
@@ -232,7 +250,7 @@ def test_pfr_spells_the_rams_like_the_logs(monkeypatch):
         | {"pfr_player_name": ["Rams QB", "Seahawks QB"], "week": [1, 1]}
         | {"team": ["LA", TEAM], "opponent": [TEAM, "LA"]}
     )
-    monkeypatch.setattr(nfl_module.nfl, "import_weekly_pfr", lambda kind, years: pfr.copy())
+    monkeypatch.setattr(nfl_module.nflr, "load_pfr_advstats", _served(pfr))
 
     s.parse_pbp(1, TEAM, s.season_start.year)
 
@@ -282,14 +300,14 @@ _LATE_SOURCE_PLAYER_COLUMNS = [
 def test_reopen_sends_back_team_weeks_a_source_published_late(monkeypatch):
     held_last_season = "2025_01_SEA_DEN"
     monkeypatch.setattr(
-        nfl_module.nfl,
-        "import_ftn_data",
-        lambda years: pd.DataFrame({"nflverse_game_id": [*_FTN_HELD, held_last_season]}),
+        nfl_module.nflr,
+        "load_ftn_charting",
+        _served(pd.DataFrame({"nflverse_game_id": [*_FTN_HELD, held_last_season]})),
     )
     monkeypatch.setattr(
-        nfl_module.nfl,
-        "import_weekly_pfr",
-        lambda kind, years: pd.DataFrame({"game_id": [*_PFR_HELD, held_last_season]}),
+        nfl_module.nflr,
+        "load_pfr_advstats",
+        _served(pd.DataFrame({"game_id": [*_PFR_HELD, held_last_season]})),
     )
     weeks = [(2026, *w) for w in _WEEKS] + [(2025, 1, held_last_season, True, True)]
     s = StatsNFL()
@@ -365,22 +383,24 @@ def test_a_backfill_over_two_seasons_reads_each_from_its_own_files_and_leaves_th
         gained = year - this_season
         return SimpleNamespace(to_pandas=lambda: plays.assign(receiving_yards=12.0 + gained))
 
-    ngs = nfl_module.nfl.import_ngs_data("passing", [this_season])
+    ngs = nfl_module.nflr.load_nextgen_stats(this_season)
     monkeypatch.setattr(nfl_module.nflr, "load_pbp", pbp_of)
     monkeypatch.setattr(
-        nfl_module.nfl,
-        "import_ftn_data",
-        lambda years: asked.append(("ftn", *years)) or _ftn(years),
+        nfl_module.nflr,
+        "load_ftn_charting",
+        lambda year: asked.append(("ftn", year)) or _ftn(year),
     )
     monkeypatch.setattr(
-        nfl_module.nfl,
-        "import_ngs_data",
-        lambda stat_type, years: asked.append((stat_type, *years)) or ngs.copy(),
+        nfl_module.nflr,
+        "load_nextgen_stats",
+        lambda year, stat_type: asked.append((stat_type, year)) or ngs,
     )
     monkeypatch.setattr(
-        nfl_module.nfl,
-        "import_weekly_pfr",
-        lambda kind, years: asked.append((kind, *years)) or pfr.copy(),
+        nfl_module.nflr,
+        "load_pfr_advstats",
+        lambda year, stat_type, summary_level: (
+            asked.append((stat_type, year)) or SimpleNamespace(to_pandas=pfr.copy)
+        ),
     )
     seasons = [this_season - 1, this_season, this_season]
     s.gamelog = pd.DataFrame(
@@ -409,12 +429,14 @@ def test_a_backfill_over_two_seasons_reads_each_from_its_own_files_and_leaves_th
     assert s.gamelog["longest reception"].tolist() == [11.0, 12.0, 0.0]
 
 
-def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch):
+def test_only_a_past_seasons_pbp_asks_for_the_participation_file(monkeypatch):
     roster_season = 2026
-    calls: list[dict] = []
+    asked = []
     # One target and no qualifying passer or rusher: the receiver's cpoe is the whole table.
     frame = pd.DataFrame(
         {
+            "play_id": [1],
+            "old_game_id": ["2026091000"],
             "passer_player_id": [None],
             "rusher_player_id": [None],
             "play_type": ["pass"],
@@ -425,27 +447,27 @@ def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch
         }
     )
 
-    def import_pbp_data(years, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("include_participation", True):
-            raise NameError("name 'Error' is not defined")
-        return frame
+    participation = frame[["play_id", "old_game_id"]].assign(was_pressure=True)
 
     def get_current_season(roster=False):
         assert roster
         return roster_season
 
     monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", get_current_season)
-    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", import_pbp_data)
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "load_pbp", _served(frame))
     monkeypatch.setattr(
-        nfl_pbp_agg.nfl, "import_ngs_data", lambda kind, years: pd.DataFrame({"week": []})
+        nfl_pbp_agg.nflr,
+        "load_participation",
+        lambda year: asked.append(year) or SimpleNamespace(to_pandas=participation.copy),
     )
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "load_nextgen_stats", _served(pd.DataFrame({"week": []})))
     monkeypatch.setattr(nfl_pbp_agg, "_load_fp_te_inputs", lambda year: (None, None))
 
-    aggregates = nfl_pbp_agg.compute_pbp_season_aggregates(roster_season)
+    for season in (roster_season, roster_season - 1):
+        aggregates = nfl_pbp_agg.compute_pbp_season_aggregates(season)
+        assert aggregates.to_dict() == {"pbp_catch_rate_over_expected": {"00-1": 4.0}}
 
-    assert aggregates.to_dict() == {"pbp_catch_rate_over_expected": {"00-1": 4.0}}
-    assert calls == [{"include_participation": False}]
+    assert asked == [roster_season - 1]
 
 
 def test_a_season_aggregate_download_that_breaks_on_our_side_raises(monkeypatch):
@@ -453,27 +475,19 @@ def test_a_season_aggregate_download_that_breaks_on_our_side_raises(monkeypatch)
     monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", lambda roster=False: 2026)
     monkeypatch.setattr(nfl_pbp_agg, "_load_fp_te_inputs", lambda year: (None, None))
 
-    def failed_download(*args, **kwargs):
-        raise HTTPError("https://example.invalid", 503, "unavailable", None, None)
-
     def changed_column(*args, **kwargs):
         raise KeyError("season")
 
-    def failed_pbp_download(*args, **kwargs):
-        raise NameError("name 'Error' is not defined")
-
-    def cut_off_download(*args, **kwargs):
-        raise IncompleteRead(b"half a file")
-
-    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
-    for download in (failed_download, cut_off_download):
-        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", download)
+    loaders = ("load_pbp", "load_nextgen_stats")
+    for code in (404, 503, None):
+        for loader in loaders:
+            monkeypatch.setattr(nfl_pbp_agg.nflr, loader, _failed_download(code))
         assert nfl_pbp_agg.compute_pbp_season_aggregates(2025).empty
 
-    for broken in ("import_pbp_data", "import_ngs_data"):
-        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
-        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", failed_download)
-        monkeypatch.setattr(nfl_pbp_agg.nfl, broken, changed_column)
+    for broken in loaders:
+        for loader in loaders:
+            monkeypatch.setattr(nfl_pbp_agg.nflr, loader, _failed_download(503))
+        monkeypatch.setattr(nfl_pbp_agg.nflr, broken, changed_column)
         with pytest.raises(KeyError):
             nfl_pbp_agg.compute_pbp_season_aggregates(2025)
 
@@ -758,18 +772,17 @@ def test_the_fp_loader_reads_an_unreachable_or_unreadable_source_as_none_and_not
     )
     profile = pd.DataFrame({"routes": [30.0]}, index=[RECEIVER])
 
-    def served(compute=lambda year: aggregates, import_ids=ids.copy):
+    def served(
+        compute=lambda year: aggregates, load_ids=lambda: SimpleNamespace(to_pandas=ids.copy)
+    ):
         monkeypatch.setattr(nfl_fp_loader, "compute_pbp_season_aggregates", compute)
-        monkeypatch.setattr(nfl_fp_loader.nfl, "import_ids", import_ids)
+        monkeypatch.setattr(nfl_fp_loader.nflr, "load_ff_playerids", load_ids)
 
     def unreadable(year):
         raise PermissionError("offenseSnapsExport.csv")
 
     def changed(*args):
         raise KeyError("gsis_id")
-
-    def unreachable():
-        raise URLError("[Errno -3] Temporary failure in name resolution")
 
     served()
     assert nfl_fp_loader.load_pbp_named_by_player(2026).to_dict("index") == {
@@ -781,13 +794,13 @@ def test_the_fp_loader_reads_an_unreachable_or_unreadable_source_as_none_and_not
         "height": 72.0,
         "bmi": 200.0 / 72.0 / 72.0,
     }
-    served(import_ids=unreachable)
+    served(load_ids=_failed_download(None))
     assert nfl_fp_loader.load_pbp_named_by_player(2026) is None
     assert nfl_fp_loader.join_nfl_players(profile) is profile
     served(compute=unreadable)
     assert nfl_fp_loader.load_pbp_named_by_player(2026) is None
     # A column one of them has lost is no missing player.
-    for broken in ({"compute": changed}, {"import_ids": changed}):
+    for broken in ({"compute": changed}, {"load_ids": changed}):
         served(**broken)
         with pytest.raises(KeyError, match="gsis_id"):
             nfl_fp_loader.load_pbp_named_by_player(2026)

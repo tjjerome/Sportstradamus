@@ -19,14 +19,14 @@ import os
 from collections.abc import Iterable
 from importlib import resources as pkg_resources
 
-import nfl_data_py as nfl
+import nflreadpy as nflr
 import numpy as np
 import pandas as pd
 
 from sportstradamus import data
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-from sportstradamus.stats.nfl_pbp_agg import DOWNLOAD_ERRORS, compute_pbp_season_aggregates
+from sportstradamus.stats.nfl_pbp_agg import compute_pbp_season_aggregates
 
 # Per-file column-name prefix scheme. Many FP files publish the same short
 # headers (``RTE``, ``YPRR``, ``FP/G``); prefixing on read keeps them
@@ -69,7 +69,7 @@ _FP_KEY_COLUMNS: frozenset[str] = frozenset({"Name", "Team", "POS", "G", "Season
 
 # coverageMatrixOffense uses full team names (``Cleveland Browns``);
 # every other FP per-player file uses an abbreviation that does NOT match
-# the ``nfl_data_py`` / Sportstradamus convention (``CLV`` vs ``CLE``,
+# the nflverse / Sportstradamus convention (``CLV`` vs ``CLE``,
 # ``ARZ`` vs ``ARI``, ``BLT`` vs ``BAL``, ``HST`` vs ``HOU``). This map
 # bridges the team-grain coverage file to the per-player FP abbreviation
 # used everywhere else, so the broadcast join produces non-empty rows.
@@ -148,7 +148,7 @@ def load_one_year(year: int) -> pd.DataFrame:
     (e.g., both ``rec_adv_YPRR`` and ``rec_mz_YPRR`` survive the merge).
     PBP/NGS-derived columns from
     :func:`sportstradamus.stats.nfl_pbp_agg.compute_pbp_season_aggregates`
-    are joined on ``gsis_id`` -> player name via :func:`nfl.import_ids`.
+    are joined on ``gsis_id`` -> player name via nflreadpy's ``load_ff_playerids``.
 
     Missing FP files are skipped silently (file inventory varies by year);
     a player who appears in some files but not others simply carries NaNs
@@ -423,11 +423,11 @@ def apply_rolling_transforms(
 
 
 def join_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
-    """Join nfl.import_ids() age/height/bmi onto a player-name-indexed profile."""
+    """Join nflverse's age/height/bmi onto a player-name-indexed profile."""
     try:
-        nfl_players = nfl.import_ids()
-    except DOWNLOAD_ERRORS as exc:
-        logger.warning("nfl.import_ids() failed: %s", exc)
+        nfl_players = nflr.load_ff_playerids().to_pandas()
+    except OSError as exc:
+        logger.warning("load_ff_playerids() failed: %s", exc)
         return profile
 
     nfl_players = nfl_players.loc[nfl_players["position"].isin(COMP_POSITIONS)]
@@ -439,7 +439,7 @@ def join_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
 
 
 def join_local_nfl_players(profile: pd.DataFrame) -> pd.DataFrame:
-    """Join the packaged player snapshot without consulting ``nfl_data_py``.
+    """Join the packaged player snapshot without consulting nflverse.
 
     Full historical rebuilds use this path so player metadata is sourced from
     the same frozen repository snapshot as the weekly FantasyPoints inputs.
@@ -573,9 +573,9 @@ def load_pbp_named_by_player(year: int) -> pd.DataFrame | None:
         return None
 
     try:
-        ids = nfl.import_ids()
-    except DOWNLOAD_ERRORS as exc:
-        logger.warning("import_ids() failed: %s", exc)
+        ids = nflr.load_ff_playerids().to_pandas()
+    except OSError as exc:
+        logger.warning("load_ff_playerids() failed: %s", exc)
         return None
 
     ids = ids.loc[ids["position"].isin(COMP_POSITIONS), ["name", "gsis_id"]].copy()

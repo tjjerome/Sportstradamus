@@ -5,12 +5,11 @@ import json
 from datetime import date, datetime, timedelta
 from functools import cached_property
 from http import HTTPStatus
-from urllib.error import HTTPError
 
-import nfl_data_py as nfl
 import nflreadpy as nflr
 import numpy as np
 import pandas as pd
+import requests
 from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
@@ -132,7 +131,7 @@ NFL_FANTASY_FUMBLE_POINTS = {
 # row today's age, and the flag says what the row was built from.
 _AS_BUILT_ASOF = ["age_asof", "height_asof", "bmi_asof", "public_enrichment_available_asof"]
 
-# nfl-data-py delivers the advanced-stat columns (yards per carry, passer
+# nflverse delivers the advanced-stat columns (yards per carry, passer
 # rating, the target-share metrics, ...) as object-dtype numeric strings. Every
 # gamelog column EXCEPT these identifier / categorical / boolean ones is coerced
 # to numeric on load and update (see StatsNFL._coerce_numeric_gamelog); leaving
@@ -182,7 +181,7 @@ _PFR_WEEKLY_COLUMNS: list[str] = [
     "passing_drop_pct",
 ]
 
-# nflverse's FTN charting starts with 2022; import_ftn_data raises on any earlier season.
+# nflverse's FTN charting starts with 2022; load_ftn_charting refuses any earlier season.
 _FTN_FIRST_SEASON: int = 2022
 
 # Play-by-play 0/1 columns the per-game aggregates use as boolean masks.
@@ -291,7 +290,7 @@ class StatsNFL(Stats):
     def _coerce_numeric_gamelog(self):
         """Coerce numeric-as-string gamelog columns to numeric dtype in place.
 
-        The nfl-data-py advanced-stat columns arrive as object-dtype numeric
+        The nflverse advanced-stat columns arrive as object-dtype numeric
         strings. Uncoerced, they survive base_profile's numeric_only=True
         aggregate by being silently dropped, but crash the short-window
         tail(5).mean() aggregate (no numeric_only argument available). Coerce
@@ -681,11 +680,11 @@ class StatsNFL(Stats):
         self._enrich_team_markets(nfl_data, mask=new_mask)
 
     def _load_player_ids(self):
-        skill = nfl.import_ids()
+        skill = nflr.load_ff_playerids().to_pandas()
         skill = skill.loc[skill["position"].isin(["QB", "RB", "WR", "TE"])]
         skill.name = skill.name.apply(remove_accents)
         self.players = skill.loc[(skill["team"] != "FA") & (skill["team"] != "FA*")]
-        # import_ids() codes that differ from the gamelog's. Every current team must map:
+        # Player-id table codes that differ from the gamelog's. Every current team must map:
         # an unmapped code reaches _rescale_team_carries as a team the profiles never saw.
         self.players.team = self.players.team.replace(
             {
@@ -756,13 +755,14 @@ class StatsNFL(Stats):
         ftn: set[str] = set()
         if season >= _FTN_FIRST_SEASON:
             try:
-                ftn = set(nfl.import_ftn_data([season])["nflverse_game_id"])
-            except HTTPError as exc:
+                ftn = set(nflr.load_ftn_charting(season).to_pandas()["nflverse_game_id"])
+            except ConnectionError as exc:
                 self._raise_unless_unpublished(exc, season)
         try:
             # The rush and rec files publish with this one, and every game has a passer.
-            pfr = set(nfl.import_weekly_pfr("pass", [season])["game_id"])
-        except HTTPError as exc:
+            passing = nflr.load_pfr_advstats(season, stat_type="pass", summary_level="week")
+            pfr = set(passing.to_pandas()["game_id"])
+        except ConnectionError as exc:
             self._raise_unless_unpublished(exc, season)
             pfr = set()
         return ftn, pfr
@@ -897,8 +897,8 @@ class StatsNFL(Stats):
             ftn = None
             if year >= _FTN_FIRST_SEASON:
                 try:
-                    ftn = nfl.import_ftn_data([year])
-                except HTTPError as exc:
+                    ftn = nflr.load_ftn_charting(year).to_pandas()
+                except ConnectionError as exc:
                     self._raise_unless_unpublished(exc, year)
             if ftn is not None:
                 ftn["game_id"] = ftn["nflverse_game_id"]
@@ -914,15 +914,19 @@ class StatsNFL(Stats):
             self.pbp[_PBP_FLAG_COLUMNS] = self.pbp[_PBP_FLAG_COLUMNS].astype(bool)
             self.pbp["redzone"] = (self.pbp["yardline_100"] <= _REDZONE_YARDLINE).astype(bool)
             self.pbp[_PBP_TEAM_COLUMNS] = self.pbp[_PBP_TEAM_COLUMNS].replace(BOARD_TEAMS["NFL"])
-            self.ngs = nfl.import_ngs_data("passing", [year])
-            self.ngs = self.ngs.merge(nfl.import_ngs_data("receiving", [year]), how="outer")
-            self.ngs = self.ngs.merge(nfl.import_ngs_data("rushing", [year]), how="outer")
+            self.ngs = nflr.load_nextgen_stats(year, stat_type="passing").to_pandas()
+            for kind in ("receiving", "rushing"):
+                more = nflr.load_nextgen_stats(year, stat_type=kind).to_pandas()
+                self.ngs = self.ngs.merge(more, how="outer")
             self.ngs["player_display_name"] = self.ngs["player_display_name"].apply(remove_accents)
             try:
-                self.pfr = nfl.import_weekly_pfr("pass", [year])
-                self.pfr = self.pfr.merge(nfl.import_weekly_pfr("rush", [year]), how="outer")
-                self.pfr = self.pfr.merge(nfl.import_weekly_pfr("rec", [year]), how="outer")
-            except HTTPError as exc:
+                self.pfr = nflr.load_pfr_advstats(
+                    year, stat_type="pass", summary_level="week"
+                ).to_pandas()
+                for kind in ("rush", "rec"):
+                    more = nflr.load_pfr_advstats(year, stat_type=kind, summary_level="week")
+                    self.pfr = self.pfr.merge(more.to_pandas(), how="outer")
+            except ConnectionError as exc:
                 self._raise_unless_unpublished(exc, year)
                 # float dtype: an empty object column sums to int 0, which raises on 0/0
                 # where the real frame's numpy scalars give NaN.
@@ -932,7 +936,7 @@ class StatsNFL(Stats):
             self.pfr[["team", "opponent"]] = self.pfr[["team", "opponent"]].replace("LA", "LAR")
             self.pbp_season = year
 
-    def _raise_unless_unpublished(self, exc: HTTPError, season: int) -> None:
+    def _raise_unless_unpublished(self, exc: ConnectionError, season: int) -> None:
         """Re-raise ``exc`` unless it is a file of this season nflverse has not published yet.
 
         nflverse creates a season's FTN charting and weekly PFR files only after its
@@ -940,14 +944,18 @@ class StatsNFL(Stats):
         Past the grace window, or for a season before this one, a 404 means the release
         moved, so it fails loud.
         """
+        # nflreadpy raises one ConnectionError for every failed download; only its cause tells
+        # a missing file from a dropped connection.
+        cause = exc.__cause__
         season_age = datetime.today().date() - self.season_start
         if (
-            exc.code != HTTPStatus.NOT_FOUND
+            not isinstance(cause, requests.HTTPError)
+            or cause.response.status_code != HTTPStatus.NOT_FOUND
             or season != self.season_start.year
             or season_age > timedelta(days=NFLVERSE_PUBLISH_GRACE_DAYS)
         ):
             raise exc
-        logger.warning("nflverse file not published yet, backfilling without it: %s", exc.url)
+        logger.warning("nflverse file not published yet, backfilling without it: %s", exc)
 
     def build_comp_profile(self, target_game_date: date | None = None) -> pd.DataFrame:
         """Build the NFL player comp profile from per-game FP snapshots + PBP aggregates.
@@ -1088,7 +1096,7 @@ class StatsNFL(Stats):
 
         Returns ``(None, None)`` when the team-data fetcher hasn't
         backfilled any snapshots for the lookback windows -- the existing
-        nfl_data_py-derived teamlog aggregates carry the run alone, so
+        play-by-play-derived teamlog aggregates carry the run alone, so
         production stays live on mixed-fill data.
         """
         season, target_week = self._lookup_season_week(date)

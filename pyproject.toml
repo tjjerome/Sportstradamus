@@ -12,14 +12,6 @@ repository = "https://github.com/tjjerome/sportstradamus"
 python = ">=3.11,<3.12"
 mlb-statsapi = ">=1.6.1"
 nba-api = ">=1.11.4"
-# Upstream retired nfl-data-py in favour of nflreadpy. Four loaders still call it
-# (stats/nfl.py, nfl_pbp_agg.py, nfl_fp_loader.py, collectors/injury_history.py) for
-# import_ids, FTN charting, Next Gen Stats, weekly PFR, injury and play-by-play tables.
-# nflreadpy downloads the same files under the same column names, as polars frames; it
-# keeps the float64 that nfl-data-py narrows to float32 in the plays and FTN tables and
-# raises other errors for a missing file, so the move is a per-table port with a gamelog
-# comparison, not a rename.
-nfl-data-py = ">=0.3.2"
 # Held below 2.0 until served prices are compared across the move. The skew-normal overflow
 # that first held it back is fixed (docs/handoffs/skewnormal-hessian-float32.md, 2027-01-02).
 numpy = ">=1.24.3,<2.0.0"

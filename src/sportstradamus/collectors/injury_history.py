@@ -34,7 +34,6 @@ import re
 from datetime import date
 
 import click
-import nfl_data_py as nfl
 import nflreadpy as nflr
 import pandas as pd
 import requests
@@ -202,7 +201,9 @@ def injury_history(leagues: tuple[str, ...], seasons: tuple[int, ...]) -> None:
             # A per-game pull resumes from its own file, so it alone writes that file.
             written[f"{league}/{season}"] = game_absences.update_season(league, season, injuries)
         else:
-            frame = nfl.import_injuries([season]) if league == "NFL" else _mlb_injuries(season)
+            frame = (
+                nflr.load_injuries(season).to_pandas() if league == "NFL" else _mlb_injuries(season)
+            )
             atomic_write_parquet(frame, injuries)
             written[f"{league}/{season}"] = len(frame)
         if league == "NHL":

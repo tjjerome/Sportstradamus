@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -392,7 +393,9 @@ def test_nfl_roster_loader_keeps_unmapped_team_codes(monkeypatch):
             "weight": [237.0, 225.0, 185.0, 200.0, 225.0, 262.0],
         }
     )
-    monkeypatch.setattr(nfl_module.nfl, "import_ids", lambda: raw)
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_ff_playerids", lambda: SimpleNamespace(to_pandas=lambda: raw)
+    )
     stats = StatsNFL()
 
     stats._load_player_ids()

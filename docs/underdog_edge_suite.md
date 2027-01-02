@@ -118,7 +118,7 @@ This is the one area where you must tread carefully. Three approaches in increas
 
 | Sport | Library | What you get |
 |---|---|---|
-| NFL | `nfl_data_py`, `nflfastR` (R) | Full PBP, snap counts, NextGen Stats, schedules |
+| NFL | `nflreadpy`, `nflfastR` (R) | Full PBP, snap counts, NextGen Stats, schedules |
 | NBA | `nba_api` | PBP, box scores, advanced stats, lineups |
 | MLB | `pybaseball`, Baseball Savant | Statcast (exit velo, xwOBA), splits, game logs |
 | NHL | `MoneyPuck` (CSV downloads), Natural Stat Trick | xG, shot attempts, on-ice splits |

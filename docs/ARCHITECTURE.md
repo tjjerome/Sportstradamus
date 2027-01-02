@@ -147,7 +147,7 @@ Sportstradamus/
 | `nba.py` | `StatsNBA(Stats)` — NBA loading and features via `nba_api`; `nba_client.py` is its reliable transport wrapper for stats.nba.com / stats.wnba.com; `nba_season_tables.py` reads the NBA's and the WNBA's season-to-date bio and shot-location tables as of a day (stored per day in `data/leagues/<league>/season_tables/`), which the comp pool reads as of its date's eve |
 | `wnba.py` | `StatsWNBA(StatsNBA)` — WNBA, inherits from `StatsNBA` |
 | `mlb.py` | `StatsMLB(Stats)` — MLB via `statsapi`; `mlb_pitch.py` keeps per player-game pitch counts from Savant's game feed (`parse_game` going forward, `admin backfill-gamelog --league MLB` for history); `mlb_profile.py` turns them, with lineup spots and handedness, into profile and matchup inputs |
-| `nfl.py` | `StatsNFL(Stats)` — NFL via `nfl_data_py` / `nflreadpy` |
+| `nfl.py` | `StatsNFL(Stats)` — NFL via `nflreadpy` |
 | `nfl_columns.py` | The NFL gamelog's and teamlog's column lists and the stat groups a profile is built from, as constants `StatsNFL.__init__` copies |
 | `nfl_comp_profile.py` | The NFL comp lookback rule (`lookback_windows`: current season only after week 4, the prior season's back half blended in before) and the FantasyPoints frames read through it: `compute_comp_profile` for the comp pool, `compute_fp_asof_features` for the `_asof` feature columns. `StatsNFL` resolves the target week and caches them |
 | `nfl_pbp_game.py` | One game's play-by-play computed into a team's or a player's stat line (`team_pbp_stats`, `player_pbp_stats`); `StatsNFL.parse_pbp` loads the season's plays and calls it |
@@ -389,8 +389,8 @@ sportstradamus bet pickem  (strategies/underdog_pickem.py)
 
 **NFL comp data:** Player-comp aggregates for NFL come from FantasyPoints
 season exports (refreshed to `src/sportstradamus/data/player_data/NFL/{year}/`)
-plus PBP-derived aggregates from `nfl_data_py` via `stats/nfl_pbp_agg.py`.
-These are distinct from the `nfl_data_py` weekly logs that drive training
+plus PBP-derived aggregates from `nflreadpy` via `stats/nfl_pbp_agg.py`.
+These are distinct from the `nflreadpy` weekly logs that drive training
 features. `scripts/comp_feature_stability.py` validates year-over-year
 stability as a gate before `scripts/optimize_comp_weights.py --save`.
 

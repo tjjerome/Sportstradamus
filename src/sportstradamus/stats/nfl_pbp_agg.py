@@ -3,26 +3,20 @@
 Phase 1B of the PFF -> FantasyPoints migration. The Phase 1A loader builds
 per-player season profiles from FantasyPoints CSVs and then ``combine_first``-
 merges the rows returned here on ``gsis_id``. Everything in this module is
-sourced from ``nfl_data_py`` (PBP and Next Gen Stats) except the TE blocking
+sourced from ``nflreadpy`` (PBP and Next Gen Stats) except the TE blocking
 proxy, which crosses two FantasyPoints files and so lives with the derived
 metrics rather than the FP loader.
 """
 
-import http.client
 import os
 from importlib import resources as pkg_resources
 
-import nfl_data_py as nfl
 import nflreadpy as nflr
 import pandas as pd
 
 from sportstradamus import data
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import remove_accents
-
-# What an nfl_data_py read through pandas raises when the network fails: urllib's errors are
-# OSErrors, and a transfer cut off mid-body is http.client's IncompleteRead, which is not.
-DOWNLOAD_ERRORS = (OSError, http.client.HTTPException)
 
 # Minimum dropbacks/run plays required before a QB's mean qb_epa per play is
 # considered stable (rookies/spot starters with only a few plays produce wildly
@@ -94,32 +88,35 @@ def compute_pbp_season_aggregates(year: int) -> pd.DataFrame:
 
 
 def _safe_import_pbp(year: int) -> pd.DataFrame | None:
-    """Return the PBP frame for ``year``, or None if the import fails.
+    """Return the PBP frame for ``year``, or None if the download fails.
 
     nflverse publishes ``pbp_participation_{year}`` only once the season is over,
-    the cutoff ``nflreadpy.load_participation`` itself uses, so a season from the
-    current roster year on loads without it. Asking for it anyway downloads the
-    whole season, then ``nfl_data_py``'s handler for the 404 raises
-    ``NameError: name 'Error' is not defined``. ``pbp_epa_under_pressure`` falls
+    and ``nflreadpy.load_participation`` refuses a season from the current roster
+    year on, so that season loads without it. ``pbp_epa_under_pressure`` falls
     back to ``qb_hit`` without it.
     """
     try:
-        return nfl.import_pbp_data(
-            [year], include_participation=year < nflr.get_current_season(roster=True)
-        )
-    # nfl_data_py's handler for a failed read names an undefined ``Error``, so every download
-    # failure leaves it as a NameError.
-    except NameError as exc:
-        logger.warning("import_pbp_data(%s) failed: %s", year, exc)
+        pbp = nflr.load_pbp(year).to_pandas()
+        if year < nflr.get_current_season(roster=True):
+            participation = nflr.load_participation(year).to_pandas()
+            pbp = pbp.merge(participation, how="left", on=["play_id", "old_game_id"])
+        return pbp
+    # nflreadpy raises ConnectionError, an OSError, for whatever the network did.
+    except OSError as exc:
+        logger.warning("play-by-play of %s failed: %s", year, exc)
         return None
+    finally:
+        # nflreadpy holds what it loads in memory for a day, a season of plays at about
+        # 250 MB, and a comp build reads several.
+        nflr.clear_cache()
 
 
 def _safe_import_ngs(stat_type: str, year: int) -> pd.DataFrame | None:
     """Return the NGS frame for ``(stat_type, year)``, or None on failure."""
     try:
-        return nfl.import_ngs_data(stat_type, [year])
-    except DOWNLOAD_ERRORS as exc:
-        logger.warning("import_ngs_data(%s, %s) failed: %s", stat_type, year, exc)
+        return nflr.load_nextgen_stats(year, stat_type=stat_type).to_pandas()
+    except OSError as exc:
+        logger.warning("load_nextgen_stats(%s, %s) failed: %s", year, stat_type, exc)
         return None
 
 
@@ -222,7 +219,8 @@ def _te_block_pct_proxy(year: int) -> pd.DataFrame | None:
     """TE blocking-share proxy from FP offense snaps minus routes run.
 
     Reads the FP CSVs from the canonical ``data/player_data/NFL/{year}``
-    location. Resolves FP ``Name`` -> ``gsis_id`` via ``nfl.import_ids``.
+    location. Resolves FP ``Name`` -> ``gsis_id`` via
+    ``nflreadpy.load_ff_playerids``.
     """
     snaps_df, routes_df = _load_fp_te_inputs(year)
     if snaps_df is None or routes_df is None:
@@ -269,9 +267,9 @@ def _load_fp_te_inputs(year: int) -> tuple[pd.DataFrame | None, pd.DataFrame | N
 def _build_gsis_lookup(positions: tuple[str, ...]) -> pd.DataFrame | None:
     """Return a ``(key, gsis_id)`` table for accent-stripped names at ``positions``."""
     try:
-        ids = nfl.import_ids()
-    except DOWNLOAD_ERRORS as exc:
-        logger.warning("import_ids() failed: %s", exc)
+        ids = nflr.load_ff_playerids().to_pandas()
+    except OSError as exc:
+        logger.warning("load_ff_playerids() failed: %s", exc)
         return None
 
     ids = ids.loc[ids["position"].isin(positions), ["name", "gsis_id"]].copy()
