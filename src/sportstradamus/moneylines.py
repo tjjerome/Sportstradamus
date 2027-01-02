@@ -536,7 +536,7 @@ def _parse_market_books(game, spread):
                 totals[book["key"]] = game_line_spread.even_line(
                     over["point"], p_over, spread["total"]
                 )
-            elif market["key"] == "spreads" and market["outcomes"][0].get("point"):
+            elif market["key"] == "spreads":
                 away, home = sorted(
                     market["outcomes"], key=lambda side: side["name"] == game["home_team"]
                 )
@@ -574,8 +574,10 @@ def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
     )
     archive.set_team_books(league, "Moneyline", game_date, away_team, moneyline_away, observed_at)
     archive.set_team_books(league, "Moneyline", game_date, home_team, moneyline_home, observed_at)
+    # A book with no spread does not say how its total splits.
+    split = totals.keys() & margins.keys()
     for team, side in ((away_team, -1), (home_team, 1)):
-        books = {book: (total + side * margins.get(book, 0)) / 2 for book, total in totals.items()}
+        books = {book: (totals[book] + side * margins[book]) / 2 for book in sorted(split)}
         archive.set_team_books(league, "Totals", game_date, team, books, observed_at)
 
 

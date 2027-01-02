@@ -465,6 +465,30 @@ def test_a_juiced_line_moves_by_its_price_times_the_leagues_own_spread(monkeypat
     assert 18 * past_even == pytest.approx(1.0, abs=0.01)
 
 
+def test_a_book_without_a_spread_is_left_out_of_the_team_totals_and_a_pickem_is_kept(
+    monkeypatch,
+) -> None:
+    game = _game("Los Angeles Lakers", "Boston Celtics")
+    draftkings = game["bookmakers"][0]
+    moneyline, total, spread = draftkings["markets"]
+    even = {**spread, "outcomes": [{**side, "point": 0} for side in spread["outcomes"]]}
+    game["bookmakers"] += [
+        {"key": "betus", "markets": [moneyline, total]},
+        {"key": "fanduel", "markets": [moneyline, total, even]},
+    ]
+    monkeypatch.setattr(
+        moneylines, "get_with_retry", lambda url, params=None: _FakeResponse([game])
+    )
+    archive = _TeamArchive()
+
+    moneylines.get_moneylines(archive, _KEYS, date=_DATE, sport="NBA", key="basketball_nba")
+
+    written = {(market, team): books for _, market, _, team, books in archive.calls}
+    assert set(written["Moneyline", "LAL"]) == {"draftkings", "betus", "fanduel"}
+    assert written["Totals", "LAL"] == pytest.approx({"draftkings": 112, "fanduel": 110.25})
+    assert written["Totals", "BOS"] == pytest.approx({"draftkings": 108.5, "fanduel": 110.25})
+
+
 def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeypatch) -> None:
     """A backfill run days after the game still stamps the time its quotes were taken.
 
