@@ -107,6 +107,40 @@ _DATED_COMP_FIELDS = (
 )
 
 
+# The profile's shot zones: each one's attempt columns in the shot-location table and the points
+# a make is worth. Together they count every attempt but the backcourt's once.
+_SHOT_ZONES = {
+    "ITP": ([nba_season_tables.RESTRICTED_AREA, nba_season_tables.PAINT], 2),
+    "MR": ([nba_season_tables.MID_RANGE], 2),
+    "C3": ([nba_season_tables.CORNER_3], 3),
+    "B3": ([nba_season_tables.ABOVE_BREAK_3], 3),
+}
+# A zone's points per shot reads zero below half an attempt a game: too few shots to rate.
+_MIN_ZONE_ATTEMPTS = 0.5
+_THREE_ZONE_FIELDS = (("C3_PCT", "B3_PCT"), ("C3_PPP", "B3_PPP"))
+
+
+def _relabel_three_zones(rosters: dict) -> None:
+    """Swap a stored season's corner and above-the-break fields where they are crossed.
+
+    Seasons stored through release 5.1.0 hold each zone under the other's name. No season's
+    players take more of their shots from the corners than from above the break (at most 0.53
+    of it on any stored day, a season's first included), so a season whose corner shares sum
+    higher is one of those. The next update stores it relabelled, past seasons included, so
+    this goes once every box has run one.
+    """
+    entries = [entry for roster in rosters.values() for entry in roster.values()]
+    corner, above_break = (
+        sum(entry.get(field, 0) for entry in entries) for field in _THREE_ZONE_FIELDS[0]
+    )
+    if corner <= above_break:
+        return
+    for entry in entries:
+        for c3, b3 in _THREE_ZONE_FIELDS:
+            if c3 in entry:
+                entry[c3], entry[b3] = entry[b3], entry[c3]
+
+
 def roster_seed_path(season: str) -> Path:
     """The season's roster seed file, else the newest earlier season's."""
     wanted = _ROSTER_SEED_DIR / f"nba_players_{season}.csv"
@@ -722,6 +756,11 @@ class StatsNBA(Stats):
 
         self.comps = comps
 
+    def load(self):
+        super().load()
+        for rosters in self.players.values():
+            _relabel_three_zones(rosters)
+
     def _set_season_start(self, day):
         self.season_start = day
         self.season = f"{day.year}-{(day.year + 1) % 100:02d}"
@@ -961,21 +1000,14 @@ class StatsNBA(Stats):
                 how="outer",
             )
         shotData = shotData.fillna(0)
-        fga = shotData["FGA"].iloc[:, :3].sum(axis=1) + shotData["FGA"].iloc[:, 5::2].sum(axis=1)
-        shotData["ITP_PCT"] = shotData["FGA"].iloc[:, :2].sum(axis=1) / fga
-        shotData["ITP_PPP"] = (
-            shotData["FGM"].iloc[:, :2].sum(axis=1) / shotData["FGA"].iloc[:, :2].sum(axis=1) * 2
-        )
-        shotData.loc[shotData["FGA"].iloc[:, :2].sum(axis=1) < 0.5, "ITP_PPP"] = 0
-        shotData["MR_PCT"] = shotData["FGA"].iloc[:, 2] / fga
-        shotData["MR_PPP"] = shotData["FGM"].iloc[:, 2] / shotData["FGA"].iloc[:, 2] * 2
-        shotData.loc[shotData["FGA"].iloc[:, 7] < 0.5, "MR_PPP"] = 0
-        shotData["C3_PCT"] = shotData["FGA"].iloc[:, 5] / fga
-        shotData["C3_PPP"] = shotData["FGM"].iloc[:, 5] / shotData["FGA"].iloc[:, 5] * 3
-        shotData.loc[shotData["FGA"].iloc[:, 7] < 0.5, "C3_PPP"] = 0
-        shotData["B3_PCT"] = shotData["FGA"].iloc[:, 7] / fga
-        shotData["B3_PPP"] = shotData["FGM"].iloc[:, 7] / shotData["FGA"].iloc[:, 7] * 3
-        shotData.loc[shotData["FGA"].iloc[:, 7] < 0.5, "B3_PPP"] = 0
+        attempts, makes = shotData["FGA"], shotData["FGM"]
+        counted = [column for columns, _ in _SHOT_ZONES.values() for column in columns]
+        fga = attempts.iloc[:, counted].sum(axis=1)
+        for zone, (columns, points) in _SHOT_ZONES.items():
+            zone_fga = attempts.iloc[:, columns].sum(axis=1)
+            shotData[f"{zone}_PCT"] = zone_fga / fga
+            per_shot = makes.iloc[:, columns].sum(axis=1) / zone_fga * points
+            shotData[f"{zone}_PPP"] = per_shot.where(zone_fga >= _MIN_ZONE_ATTEMPTS, 0)
         return shotData.fillna(0)
 
     @staticmethod

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from sportstradamus.stats import StatsNBA, StatsWNBA, nba, nba_client, nba_season_tables
+from sportstradamus.stats import StatsNBA, StatsWNBA, base, nba, nba_client, nba_season_tables
 from sportstradamus.stats.nba_client import NBAStatsError
 
 D = date(2025, 12, 10)
@@ -25,9 +25,14 @@ W = date(2026, 7, 1)
 _ZONES = 8
 _SHOT_COLUMNS = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "AGE", "NICKNAME"]
 _SHOT_COLUMNS += ["FGM", "FGA", "FG_PCT"] * _ZONES
-# A's attempts per zone: restricted area, paint, mid-range, two corners, above the break,
-# backcourt and both corners; the profile counts the first three, the sixth and the last.
-_A_ATTEMPTS = (3.0, 1.0, 2.0, 0.5, 0.5, 1.0, 0.0, 1.0)
+# The zones in the order stats.nba.com names them in the shot table's SHOT_CATEGORY header.
+_ZONE_NAMES = ["Restricted Area", "In The Paint (Non-RA)", "Mid-Range", "Left Corner 3"]
+_ZONE_NAMES += ["Right Corner 3", "Above the Break 3", "Backcourt", "Corner 3"]
+# A's attempts per zone; the profile counts the first three, the sixth and the last. B takes
+# mid-range and above-the-break shots and next to none from the corners.
+_A_ATTEMPTS = (3.0, 1.0, 2.0, 0.5, 0.5, 2.0, 0.0, 1.0)
+_B_ATTEMPTS = (0.0, 0.0, 2.0, 0.1, 0.1, 4.0, 0.0, 0.2)
+_ATTEMPTS = {"A": _A_ATTEMPTS, "B": _B_ATTEMPTS}
 # The comp fields a season's bio and shot tables carry: the ones read as of a date.
 _DATED = ("USG_PCT", "TS_PCT", "ITP_PCT", "ITP_PPP", "MR_PCT", "MR_PPP")
 _DATED += ("C3_PCT", "C3_PPP", "B3_PCT", "B3_PPP")
@@ -54,10 +59,13 @@ class _FakeClient:
     def __call__(self, endpoint_cls, *, host=nba_client.NBA_HOST, **params):
         self.calls.append((endpoint_cls.__name__, host, params))
         bios = [{"PLAYER_NAME": name, "USG_PCT": 0.25, "TS_PCT": 0.55} for name in self.listed]
-        zones = [v for fga in _A_ATTEMPTS for v in (fga / 2, fga, 0.5)]
         shots = {
-            "headers": [{}, {"columnNames": _SHOT_COLUMNS}],
-            "rowSet": [[1, name, 2, "TTT", 25.0, name, *zones] for name in self.listed],
+            "headers": [{"columnNames": _ZONE_NAMES}, {"columnNames": _SHOT_COLUMNS}],
+            "rowSet": [
+                [1, name, 2, "TTT", 25.0, name]
+                + [v for fga in _ATTEMPTS[name] for v in (fga / 2, fga, 0.5)]
+                for name in self.listed
+            ],
         }
         synergy = {"resultSets": [{"headers": ["PLAYER_ID", "POSS_PCT", "PPP"], "rowSet": []}]}
         return SimpleNamespace(
@@ -115,7 +123,7 @@ def test_a_training_rows_pool_reads_the_running_season_through_the_day_before(cl
     assert client.dated() == _asked(D - timedelta(days=1))
     a = pool["TTT"]["A"]
     assert (a["USG_PCT"], a["TS_PCT"]) == (0.25, 0.55)
-    assert a["ITP_PCT"] == pytest.approx((3 + 1) / (3 + 1 + 2 + 1 + 1))
+    assert a["ITP_PCT"] == pytest.approx((3 + 1) / (3 + 1 + 2 + 2 + 1))
     assert (a["POS"], a["POST_PCT"]) == ("P", 0.3)
     assert pool["TTT"]["C"] == _PLAYERS["2024-25"]["TTT"]["C"]
     assert stats.players == _PLAYERS
@@ -153,6 +161,56 @@ def test_the_wnba_update_stores_the_tables_its_serving_reads(client, monkeypatch
     stats._player_seasons_through(W + timedelta(days=1))
 
     assert client.dated() == _asked(W - timedelta(days=1), 2026, nba_client.WNBA_HOST)
+
+
+def test_each_league_names_the_corner_and_above_the_break_threes_as_the_source_does(
+    monkeypatch, tmp_path, subtests
+):
+    monkeypatch.setattr(nba_season_tables, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(nba_client, "fetch", _FakeClient(listed=("A", "B")))
+    for cls, players, day in [(StatsNBA, _PLAYERS, D), (StatsWNBA, _WNBA_PLAYERS, W)]:
+        with subtests.test(league=cls.__name__):
+            season = max(players)
+            team = next(iter(players[season]))
+            both = players | {season: {team: players[season][team] | {"B": _STORED}}}
+
+            pool = _stats(cls, both)._player_seasons_through(day)[team]
+
+            assert pool["A"]["C3_PCT"] == pytest.approx(1 / 9)
+            assert pool["A"]["B3_PCT"] == pytest.approx(2 / 9)
+            assert pool["B"]["C3_PCT"] == pytest.approx(0.2 / 6.2)
+
+
+def test_an_nba_zones_points_per_shot_is_zeroed_on_its_own_attempts(client, monkeypatch):
+    monkeypatch.setattr(nba_client, "fetch", _FakeClient(listed=("A", "B")))
+    players = _PLAYERS | {"2025-26": {"TTT": _PLAYERS["2025-26"]["TTT"] | {"B": _STORED}}}
+
+    b = _stats(players=players)._player_seasons_through(D)["TTT"]["B"]
+
+    # Half of every zone's attempts fall: two points a mid-range make, three beyond the arc.
+    assert (b["MR_PPP"], b["B3_PPP"]) == (1.0, 1.5)
+    # A fifth of an attempt a game from the corners is too few to rate.
+    assert (b["C3_PPP"], b["ITP_PPP"]) == (0.0, 0.0)
+
+
+def test_a_season_stored_with_the_threes_under_each_others_names_loads_relabelled(monkeypatch):
+    stored = {"POS": "P", "C3_PCT": 0.3, "C3_PPP": 1.1, "B3_PCT": 0.1, "B3_PPP": 1.2}
+    right = {"POS": "P", "C3_PCT": 0.1, "C3_PPP": 1.2, "B3_PCT": 0.3, "B3_PPP": 1.1}
+    seed_only = {"POS": "C", "AGE": 30.0}
+    players = {"2024-25": {"TTT": {"A": stored, "C": seed_only}}, "2025-26": {"TTT": {"A": right}}}
+    monkeypatch.setattr(
+        base,
+        "read_gamelog",
+        lambda league: {"players": players, "gamelog": pd.DataFrame(), "teamlog": pd.DataFrame()},
+    )
+    stats = StatsNBA()
+
+    stats.load()
+
+    assert stats.players == {
+        "2024-25": {"TTT": {"A": right, "C": seed_only}},
+        "2025-26": {"TTT": {"A": right}},
+    }
 
 
 # One player's games, oldest first: (minutes, assists, opponent). The third has no minutes;
