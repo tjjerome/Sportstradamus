@@ -614,6 +614,10 @@ class Stats:
         df.loc[mask, "moneyline"] = [ml_map.get(k, 0.5) for k in keys]
         df.loc[mask, "totals"] = [tot_map.get(k, default_total) for k in keys]
 
+    def restate_stored_rows(self, matrix: pd.DataFrame) -> pd.DataFrame:
+        """League hook: a stored training matrix with the features its source can restate."""
+        return matrix
+
     def update_player_comps(self) -> None:
         """League hook: refresh external data the comp build reads. Default no-op.
 

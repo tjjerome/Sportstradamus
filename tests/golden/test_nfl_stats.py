@@ -44,7 +44,7 @@ from sportstradamus.stats import (
     nfl_pbp_agg,
 )
 from sportstradamus.stats import nfl as nfl_module
-from sportstradamus.stats.nfl_comp_profile import lookback_windows
+from sportstradamus.stats.nfl_comp_profile import compute_fp_asof_features, lookback_windows
 
 TEAM = "SEA"
 RECEIVER = "Test Receiver"
@@ -1006,6 +1006,80 @@ def test_lookback_windows_legacy_fallback_caps_at_regular_season() -> None:
     for _, start_week, end_week in windows:
         assert start_week == 1
         assert end_week == NFL_REGULAR_SEASON_WEEKS
+
+
+def _fp_player_week(season: int, week: int, **stats) -> dict:
+    return {
+        "playerPlayerId": 7,
+        "playerFirstName": "Test",
+        "playerLastName": "Receiver",
+        "playerPosition": "WR",
+        "teamAbbreviation": TEAM,
+        "gameSeason": season,
+        "gameWeek": week,
+    } | stats
+
+
+def _serve_fp_player_weeks(monkeypatch, kinds: dict[str, pd.DataFrame]) -> None:
+    def load_window_or_empty(season, start, end, file_kind):
+        rows = kinds.get(file_kind, pd.DataFrame(columns=["gameSeason", "gameWeek"]))
+        return rows[rows["gameSeason"].eq(season) & rows["gameWeek"].between(start, end)].copy()
+
+    monkeypatch.setattr(nfl_fp_weekly, "load_window_or_empty", load_window_or_empty)
+    monkeypatch.setattr(nfl_fp_team_weekly, "load_window_or_empty", lambda *_: pd.DataFrame())
+    monkeypatch.setattr(nfl_fp_team_weekly, "load_snapshot", lambda *_: None)
+
+
+def test_man_and_zone_yards_per_route_are_read_against_the_receivers_own_rate(monkeypatch):
+    # 20 yards on 10 man routes, then none on 10 more: 1.0 a man route, where a mean of the
+    # games with a catch would read 2.0. Zone pays 60 on 30, so 80 on 50 overall.
+    routes = pd.DataFrame(
+        [
+            _fp_player_week(2025, 1, man_yprr=2.0, man_routes=10, zone_yprr=2.0, zone_routes=15),
+            _fp_player_week(2025, 2, man_yprr=0.0, man_routes=10, zone_yprr=2.0, zone_routes=15),
+        ]
+    ).assign(playerStatsReceivingYardsTotal=[50, 30], playerStatsReceivingRoutesTotal=25)
+    snaps = routes.drop(columns=["man_yprr", "zone_yprr"])
+    _serve_fp_player_weeks(
+        monkeypatch,
+        {
+            "receiving_man_vs_zone": routes,
+            "receiving_advanced": snaps,
+            "offense_snaps": snaps,
+        },
+    )
+
+    features = compute_fp_asof_features(2025, 3, snapshot_only=True, player_col="player").iloc[0]
+
+    assert features["man_yprr_diff_asof"] == pytest.approx(1.0 - 1.6)
+    assert features["zone_yprr_diff_asof"] == pytest.approx(2.0 - 1.6)
+
+    # A training row stored with last year's definition reads today's, as of its own week.
+    stats = nfl_module.StatsNFL()
+    stats.gamelog = pd.DataFrame(
+        {
+            "gameday": ["2024-09-15", "2025-09-14", "2025-09-21"],
+            "season": [2024, 2025, 2025],
+            "week": [2, 2, 3],
+        }
+    )
+    stored = pd.DataFrame(
+        {
+            "Player": ["Test Receiver", "Test Receiver", "Nobody", "Test Receiver"],
+            "Date": ["2025-09-21", "2025-09-14", "2025-09-21", "2024-09-15"],
+            "Player man_yprr_diff_asof": [0.0, 0.0, 0.0, 0.25],
+            "Player age_asof": 24.0,
+        },
+        index=[5, 3, 8, 9],
+    )
+    restated = stats.restate_stored_rows(stored)
+    # The box holds no 2024 tables, so that season's row stays as it was stored.
+    assert restated["Player man_yprr_diff_asof"].to_dict() == pytest.approx(
+        {5: -0.6, 3: 0.0, 8: 0, 9: 0.25}
+    )
+    assert restated.drop(columns="Player man_yprr_diff_asof").equals(
+        stored.drop(columns="Player man_yprr_diff_asof")
+    )
 
 
 def test_an_old_training_row_reads_the_weeks_before_its_own_season(monkeypatch):

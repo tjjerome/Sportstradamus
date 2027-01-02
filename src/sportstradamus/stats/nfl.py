@@ -3,6 +3,7 @@
 import importlib.resources as pkg_resources
 import json
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from http import HTTPStatus
 from urllib.error import HTTPError
 
@@ -26,7 +27,11 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import BOARD_TEAMS
-from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_team_weekly_aggregate
+from sportstradamus.stats import (
+    nfl_fp_team_weekly,
+    nfl_fp_team_weekly_aggregate,
+    nfl_fp_weekly,
+)
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
@@ -122,6 +127,10 @@ NFL_FANTASY_FUMBLE_POINTS = {
     "fantasy points prizepicks": -1.0,
     "fantasy points underdog": -2.0,
 }
+
+# As-of columns a stored row keeps as it was built: today's player table would give an old
+# row today's age, and the flag says what the row was built from.
+_AS_BUILT_ASOF = ["age_asof", "height_asof", "bmi_asof", "public_enrichment_available_asof"]
 
 # nfl-data-py delivers the advanced-stat columns (yards per carry, passer
 # rating, the target-share metrics, ...) as object-dtype numeric strings. Every
@@ -1127,6 +1136,48 @@ class StatsNFL(Stats):
         )
         self._fp_asof_cache[key] = frame
         return frame
+
+    @cached_property
+    def _fp_features_by_week(self) -> pd.DataFrame:
+        """Every logged week's ``{col}_asof`` columns, a row per season, week and player."""
+        nfl_fp_weekly.enable_snapshot_cache()
+        nfl_fp_team_weekly.enable_snapshot_cache()
+        weeks = self.gamelog[["season", "week"]].drop_duplicates().astype(int)
+        frames = {
+            (season, week): compute_fp_asof_features(
+                season, week, snapshot_only=True, player_col="Player"
+            )
+            for season, week in tqdm(
+                weeks.itertuples(index=False), total=len(weeks), desc="Restating weeks"
+            )
+        }
+        return pd.concat(
+            {week: frame for week, frame in frames.items() if frame is not None},
+            names=["season", "week"],
+        )
+
+    def restate_stored_rows(self, matrix: pd.DataFrame) -> pd.DataFrame:
+        """Read a stored matrix's FantasyPoints columns again, each row as of its own week.
+
+        A matrix only gains rows, so without this a change in how a column is computed
+        reaches the new weeks alone and the model trains on two meanings of it. A row
+        whose week's tables this box does not hold stays as it was stored.
+        """
+        days = self.gamelog[["gameday", "season", "week"]].drop_duplicates("gameday")
+        keys = matrix[["Player"]].assign(gameday=pd.to_datetime(matrix["Date"]))
+        keys = keys.merge(days.assign(gameday=pd.to_datetime(days["gameday"])), how="left")
+        now = self._fp_features_by_week.drop(columns=_AS_BUILT_ASOF, errors="ignore")
+        now = now.add_prefix("Player ")
+        now = now[now.columns.intersection(matrix.columns)]
+        rows = keys.join(now, on=["season", "week", "Player"])[now.columns].fillna(0)
+        held = pd.MultiIndex.from_frame(keys[["season", "week"]]).isin(
+            now.index.droplevel("Player")
+        )
+        return matrix.assign(
+            **rows.set_axis(matrix.index).where(
+                pd.Series(held, index=matrix.index), matrix[now.columns]
+            )
+        )
 
     def _compute_comps(self, target_game_date: date | None = None) -> None:
         """Build comps from loaded data at runtime (no JSON I/O).

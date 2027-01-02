@@ -580,9 +580,9 @@ AGGREGATE_RECIPES: tuple[_Recipe, ...] = (
             "playerStatsReceivingRoutesTotal",
         ),
     ),
-    # receiving_man_vs_zone -- the ``YPRR.1`` (man) and ``.2`` (zone)
-    # season-CSV columns; man/zone routes split via the ``bucket`` field
-    # in the weekly parquet rather than separate columns.
+    # receiving_man_vs_zone -- ``YPRR.1`` (man) and ``.2`` (zone) are the season-CSV
+    # names. They read the tool's own columns, not the JSON ``bucket``: that leaves out
+    # every game whose split gained no yards.
     _Recipe(
         "rec_mz_YPRR_overall",
         "receiving_man_vs_zone",
@@ -591,6 +591,18 @@ AGGREGATE_RECIPES: tuple[_Recipe, ...] = (
             "playerStatsReceivingYardsTotal",
             "playerStatsReceivingRoutesTotal",
         ),
+    ),
+    _Recipe(
+        "rec_mz_YPRR.1",
+        "receiving_man_vs_zone",
+        "weighted_mean",
+        ("man_yprr", "man_routes"),
+    ),
+    _Recipe(
+        "rec_mz_YPRR.2",
+        "receiving_man_vs_zone",
+        "weighted_mean",
+        ("zone_yprr", "zone_routes"),
     ),
     # receiving_separation_by_alignment -- overall row
     _Recipe(
@@ -1594,11 +1606,9 @@ def _aggregate_man_vs_zone_bucket(
     helpers above. ``Overall`` is intentionally not in
     :data:`_MZ_BUCKETS` -- duplicates the top-level recipe.
 
-    Independent from the ``rec_mz_YPRR.1`` / ``rec_mz_YPRR.2`` placeholder
-    pair that :func:`_derive_aggregate_metrics` still emits: those placeholders
-    prevent ``derive_comp_metrics`` from short-circuiting on a missing
-    ``man_yprr_diff`` / ``zone_yprr_diff`` input when per-bucket data is sparse;
-    this helper adds the real per-shell rates alongside them.
+    The bucket leaves out a game whose split gained no yards, so MAN and ZONE
+    read above the whole-route rates ``rec_mz_YPRR.1`` / ``.2`` the recipe
+    table takes from the tool's own columns.
     """
     df = _load_kind_multi(windows, _MZ_BUCKET_KIND)
     if df.empty or "bucket" not in df.columns or PLAYER_GROUP_COL not in df.columns:
@@ -1674,15 +1684,11 @@ def _project_to_name_index(by_player_id: pd.DataFrame) -> pd.DataFrame:
 def _derive_aggregate_metrics(profile: pd.DataFrame) -> pd.DataFrame:
     """Compute season-CSV columns that need a multi-input formula.
 
-    Three reconstructions land here -- the rest of the recipe table maps
+    Two reconstructions land here -- the rest of the recipe table maps
     1:1 to a single aggregation pattern:
 
     * ``pass_adv_ANY_A`` -- Adjusted Net Yards per Attempt, standard
       pro-football-reference formula over season sums.
-    * ``rec_mz_YPRR.1`` / ``.2`` -- both take the overall
-      ``rec_mz_YPRR_overall``, so ``derive_comp_metrics`` reads
-      ``man_yprr_diff`` / ``zone_yprr_diff`` as 0. Neither is in the
-      current ``playerCompStats.json`` config.
     * ``qb_cov_COV_GRADE`` -- FP doesn't expose a coverage-grade
       equivalent at game grain; left NaN.
 
@@ -1705,17 +1711,6 @@ def _derive_aggregate_metrics(profile: pd.DataFrame) -> pd.DataFrame:
         num = yards - sack_yards + _ANY_A_TD_BONUS * tds - _ANY_A_INT_PENALTY * ints
         den = attempts + sacks
         profile["pass_adv_ANY_A"] = num.divide(den).where(den > 0, other=np.nan)
-
-    overall_yprr = profile.get("rec_mz_YPRR_overall")
-    if overall_yprr is not None:
-        # Without per-bucket split, ``YPRR.1`` (man) and ``.2`` (zone)
-        # fall back to the overall as a non-informative placeholder so
-        # downstream ``man_yprr_diff`` / ``zone_yprr_diff`` evaluate to
-        # zero rather than NaN. They aren't in the current comp
-        # config; the placeholder keeps derive_comp_metrics from
-        # short-circuiting on a missing input.
-        profile["rec_mz_YPRR.1"] = overall_yprr
-        profile["rec_mz_YPRR.2"] = overall_yprr
 
     if "rec_sep_align_overall_SEP_SCORE" in profile.columns:
         profile["rec_sep_align_SEP_SCORE"] = profile["rec_sep_align_overall_SEP_SCORE"]

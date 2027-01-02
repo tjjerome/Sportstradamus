@@ -96,6 +96,8 @@ def _step_load_matrix(
             (pd.to_datetime(M.Date).dt.date <= cutoff_date)
             & (pd.to_datetime(M.Date).dt.date > league_start_date)
         ]
+        if not deterministic:
+            M = stat_data.restate_stored_rows(M)
     else:
         filepath = canonical_path
         cutoff_date = league_start_date
