@@ -35,6 +35,7 @@ from http import HTTPStatus
 
 import pytest
 import requests
+from scipy.stats import norm
 
 from sportstradamus import moneylines
 from sportstradamus.helpers import (
@@ -423,8 +424,8 @@ def test_get_moneylines_writes_team_books(monkeypatch) -> None:
     assert archive.calls == [
         ("NBA", "Moneyline", _GAME_DATE, "BOS", {"draftkings": 0.41025641025641024}),
         ("NBA", "Moneyline", _GAME_DATE, "LAL", {"draftkings": 0.5897435897435896}),
-        ("NBA", "Totals", _GAME_DATE, "BOS", {"draftkings": 108.49999999999997}),
-        ("NBA", "Totals", _GAME_DATE, "LAL", {"draftkings": 111.99999999999997}),
+        ("NBA", "Totals", _GAME_DATE, "BOS", {"draftkings": 108.5}),
+        ("NBA", "Totals", _GAME_DATE, "LAL", {"draftkings": 112.0}),
     ]
     # A live run passes no stamp, so the archive stamps each row with now.
     assert archive.stamps == [None] * 4
@@ -438,6 +439,30 @@ def test_get_moneylines_writes_team_books(monkeypatch) -> None:
         (moneylines.ODDS_API_ODDS_URL.format(sport="icehockey_nhl"), "kp"),
         (moneylines.ODDS_API_ODDS_URL.format(sport="basketball_wnba"), "kp"),
     ]
+
+
+def test_a_juiced_line_moves_by_its_price_times_the_leagues_own_spread(monkeypatch) -> None:
+    """Over 52.2 % on 220.5 is an even bet a point higher, not thirteen."""
+    game = _game("Los Angeles Lakers", "Boston Celtics")
+    _, total, spread = game["bookmakers"][0]["markets"]
+    for side, price in zip(total["outcomes"] + spread["outcomes"], (1.83, 2.0) * 2, strict=True):
+        side["price"] = price
+    monkeypatch.setattr(
+        moneylines, "get_with_retry", lambda url, params=None: _FakeResponse([game])
+    )
+    monkeypatch.setattr(
+        moneylines.game_line_spread, "spreads", lambda: {"NBA": {"total": 18, "margin": 14}}
+    )
+    archive = _TeamArchive()
+
+    moneylines.get_moneylines(archive, _KEYS, date=_DATE, sport="NBA", key="basketball_nba")
+
+    written = {team: books["draftkings"] for _, market, _, team, books in archive.calls[2:]}
+    # The over and the home side, laying 3.5, are each priced at 2.00 / 3.83.
+    past_even = norm.ppf(2.0 / 3.83)
+    assert written["LAL"] + written["BOS"] == pytest.approx(220.5 + 18 * past_even)
+    assert written["LAL"] - written["BOS"] == pytest.approx(3.5 + 14 * past_even)
+    assert 18 * past_even == pytest.approx(1.0, abs=0.01)
 
 
 def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeypatch) -> None:

@@ -55,7 +55,7 @@ from sportstradamus.blend.game_validation import (
     game_replay_starts,
     pregame_game_forecasts,
 )
-from sportstradamus.consensus import book_consensus
+from sportstradamus.consensus import book_consensus, game_line_spread
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
@@ -65,6 +65,7 @@ from sportstradamus.helpers.io import (
     DEFAULT_TOTALS_PATH,
     GAME_APP_REPLAY_DIR,
     GAME_APP_REPLAY_SCORECARD_PATH,
+    GAME_LINE_SPREAD_PATH,
     HISTORY_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
@@ -533,6 +534,10 @@ def refit_default_totals(stats):
     logger.info(f"Default totals: wrote {len(fitted)} leagues to {DEFAULT_TOTALS_PATH.name}")
 
 
+def refit_game_line_spread(stats):
+    atomic_write_json(game_line_spread.refit(stats), GAME_LINE_SPREAD_PATH)
+
+
 def _fold_overrides():
     folded = fold_overlay()
     if folded["pairs"] or folded["rakes"]:
@@ -605,6 +610,7 @@ def run(league, skip_update, history_only, log_level):
     stages.run("game app replay", _precompute_game_app_replay, stats, history)
     stages.run("book weights", refit_book_consensus, stats)
     stages.run("default totals", refit_default_totals, stats)
+    stages.run("game line spread", refit_game_line_spread, stats)
     if not skip_update:
         stages.run("pair links", pair_links.update, stats)
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)

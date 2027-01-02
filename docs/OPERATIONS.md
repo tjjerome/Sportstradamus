@@ -84,7 +84,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 |---|---|---|---|
 | `prophecize` | hourly, 8am–8pm | 25 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
-| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
+| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the game-line spreads, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
 | `vigil` | every 10 min, game hours | 5 min | each game's lines once, 66 to 94 min before its start: ahead of the last `prophecize` run that can record it and of its training read; no-op tick when nothing is due or spooled |
 
@@ -316,7 +316,7 @@ ride existing jobs: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`, and the NFL simulation's weekly refit tops up its
 weather history inside `reflect` (below).
 
-Five fitted tables refit inside the recurring jobs, with no step of their own:
+Six fitted tables refit inside the recurring jobs, with no step of their own:
 
 - **The book weights** behind the EV stamp's `Book Prob` refit nightly in `reflect`, after
   the EV fit's table (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
@@ -332,6 +332,11 @@ Five fitted tables refit inside the recurring jobs, with no step of their own:
   history's `O/U` ratio, MLB's market anchor and a short slate's game shape are taken over it.
   A league the file does not name reads the total typed in `helpers/archive.py`
   (`DEFAULT_TEAM_TOTALS`).
+- **The game-line spreads**, how far each league's totals and home margins scatter about the
+  gamelog's own pregame lines over three years, refit nightly in `reflect`
+  (`game_line_spread.refit`) into `data/runtime/game_line_spread.json`. `confer` turns a posted
+  total or spread and its no-vig price into an expected score with them. No sync carries the
+  file to prod; `sync_from_prod.sh` brings it back with `data/runtime/`.
 - **The pair model's tables** refit weekly inside `meditate`: a pass with no `--market`
   ends, once every league has trained, by refitting each league's table on the matrices it
   just refreshed (`training/pair_fit.py`; about 10 minutes for the five leagues, 7 of them
@@ -363,12 +368,13 @@ Five fitted tables refit inside the recurring jobs, with no step of their own:
   includes the public pregame boards and their forecast timestamps. Both full and
   league-scoped sends include the `<LEAGUE>_game*` models and calibration history.
 
-The consensus and pair fits have a committed file under `data/config/` of the same name as their first
-table (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own
-job-written file exists, so a league's first pair table ships by commit and every refit
-after it by the sync. The simulation has none: a box without a table logs a warning on each
-platform's stamp and prices no `Sim Prob` for that league until `reflect`, which finds the
-missing table due, fits it. A box new to the NFL also wants a copy of another box's
+The consensus, spread and pair fits have a committed file under `data/config/` of the same
+name as their first table (`book_consensus.json`, `game_line_spread.json`,
+`pair_correlation.json`): a box reads it until its own job-written file exists, so a
+league's first pair table ships by commit and every refit after it by the sync. The
+simulation has none: a box without a table logs a warning on each platform's stamp and
+prices no `Sim Prob` for that league until `reflect`, which finds the missing table due,
+fits it. A box new to the NFL also wants a copy of another box's
 `data/leagues/nfl/weather_history.parquet`: a refit tops up only 200 calls a night and fits
 the weather on whatever the file holds, none of it where there is no file. A box new to the
 WNBA wants its store backfilled before its first table: the fit reads four years of games

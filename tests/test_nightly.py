@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -12,6 +13,7 @@ import pytest
 
 from sportstradamus import nightly, plays
 from sportstradamus.blend import live_fit, pillar_scores
+from sportstradamus.consensus import game_line_spread
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, io
 from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
@@ -726,6 +728,50 @@ def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, 
 
     assert asked == [{"NHL": "the league's stats"}]
     assert json.loads(path.read_text()) == refitted
+
+
+def test_refit_game_line_spread_measures_results_about_the_lines_confer_will_read(
+    tmp_path, monkeypatch
+):
+    """Three lined games, one no book quoted and one older than the window."""
+    path = tmp_path / "game_line_spread.json"
+    monkeypatch.setattr(nightly, "GAME_LINE_SPREAD_PATH", path)
+    monkeypatch.setattr(game_line_spread, "GAME_LINE_SPREAD_PATH", path)
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2021-12-04"]
+    # Home and away score over their own lines of 112 and 108; the fourth game's are the default.
+    errors = [(10, 2), (0, 0), (-10, -2), (90, 0), (90, 0)]
+    sides = pd.DataFrame(
+        [
+            {"game": n, "day": day, "team": team, "home": home, "totals": line, "pts": line + miss}
+            for n, (day, misses) in enumerate(zip(days, errors, strict=True))
+            for team, home, line, miss in (
+                ("LAL", True, 111.667 if n == 3 else 112, misses[0]),
+                ("BOS", False, 111.667 if n == 3 else 108, misses[1]),
+            )
+        ]
+    )
+    keys = {"game": "game", "date": "day", "team": "team", "home": "home", "score": "pts"}
+    stats = SimpleNamespace(
+        log_strings=keys,
+        # One row a player: both of a team's hold its line.
+        # A log joined to a season fetched without ``home`` carries the flag as an object.
+        gamelog=pd.concat([sides.drop(columns="pts")] * 2, ignore_index=True).astype(
+            {"home": object}
+        ),
+        teamlog=sides[["day", "team", "pts"]],
+    )
+    thin = SimpleNamespace(log_strings=keys, gamelog=stats.gamelog[:2], teamlog=stats.teamlog[:2])
+    monkeypatch.setattr(game_line_spread, "MIN_GAMES", 3)
+    committed = game_line_spread.stored()
+
+    nightly.refit_game_line_spread({"NBA": stats, "NHL": thin})
+
+    game_line_spread.spreads.cache_clear()
+    fitted = game_line_spread.spreads()
+    game_line_spread.spreads.cache_clear()
+    assert fitted["NBA"] == {"total": 12.0, "margin": 8.0}
+    # A league with too few games, or none loaded, keeps the spreads it had.
+    assert fitted == committed | {"NBA": fitted["NBA"]}
 
 
 def test_grading_moves_settled_and_stale_slips_to_the_archive_and_keeps_a_slip_locked_mid_run(

@@ -149,14 +149,17 @@ the time. The margin stays at its mean: played margins lie as far to one side of
 as to the other (skewness +0.005 ± 0.089). The book weight is fitted on totals lifted the
 same way.
 
-**A hockey margin is read off the moneyline.** The archive's NHL team totals split a game's
-total by the 1.5-goal puck line, and that margin is a poor one: over four seasons it ran at
-0.56 of a goal played for each goal quoted, where the moneyline tracks margins better
-(correlation 0.29 against 0.23). So for a league in `inputs.WIN_PRICED`, `book_totals` keeps
-the sum of the two totals and parts it by the margin at which the home team wins as often as
-the moneyline says, `sqrt(total) · Φ⁻¹(chance)`: goals come one by one at steady rates, so a
-margin spreads by the square root of the goals expected, and the engine's own games hold to
-that within 0.02 of a goal. Everything past the quote reader still meets two team totals.
+**A hockey margin is read off the moneyline.** The archive's NHL team totals split a game's total
+by the 1.5-goal puck line, and in the rows stored before 2027 that margin is a poor one: over
+four seasons it ran at 0.56 of a goal played for each goal quoted, where the moneyline tracks
+margins better (correlation 0.29 against 0.23). Rows stored since read the puck line at the
+league's own spread (`consensus/game_line_spread.py`), as good a margin as the moneyline's (0.28
+against 0.27 over 5,644 games); the quote reader keeps one rule for both. So for a league in
+`inputs.WIN_PRICED`, `book_totals` keeps the sum of the two totals and parts it by the margin at
+which the home team wins as often as the moneyline says, `sqrt(total) · Φ⁻¹(chance)`: goals come
+one by one at steady rates, so a margin spreads by the square root of the goals expected, and the
+engine's own games hold to that within 0.02 of a goal. Everything past the quote reader still
+meets two team totals.
 
 **A baseball margin is read the same way, with two numbers of its own.** The archive's MLB
 team totals split a game's total by the 1.5-run line as the NHL's do. But runs come in bunches

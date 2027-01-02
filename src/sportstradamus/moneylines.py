@@ -55,6 +55,7 @@ from sportstradamus.books.odds_game import (
     event_game_markets,
     game_market_key,
 )
+from sportstradamus.consensus import game_line_spread
 from sportstradamus.helpers import (
     Archive,
     abbreviations,
@@ -148,12 +149,13 @@ US2_ONLY_MARKETS = {
     "NBA": ("player_turnovers",),
 }
 
-# Game lines (totals, spreads) are symmetric: the no-vig median price IS the
-# implied value, so their EV must invert under a symmetric distribution. Pin the
-# family explicitly rather than lean on get_ev's default — a 2026-03 default flip
-# to "Gamma" silently inflated every archived NBA total by 1/ln(2) (Gamma at cv=1
-# is exponential, mean = median/ln(2)) before it was caught. "Normal" forces
-# alpha=0 and is immune to any future change of get_ev's default.
+# A period's line is symmetric: the no-vig median price IS the implied value, so its EV must
+# invert under a symmetric distribution. Pin the family explicitly rather than lean on
+# get_ev's default — a 2026-03 default flip to "Gamma" silently inflated every archived NBA
+# total by 1/ln(2) (Gamma at cv=1 is exponential, mean = median/ln(2)) before it was caught.
+# "Normal" forces alpha=0 and is immune to any future change of get_ev's default. Its
+# spread is as wide as the line, too wide for a short period; full-game lines read their
+# league's own (game_line_spread.even_line).
 _GAME_LINE_DIST = "Normal"
 
 
@@ -509,16 +511,15 @@ def _moneyline_request(apikey, date, historical):
     )
 
 
-def _parse_market_books(game):
+def _parse_market_books(game, spread):
     """Parse one game's bookmakers into per-book no-vig EV dicts.
 
-    Returns ``(moneyline_home, moneyline_away, totals, spread_home,
-    spread_away)``, each keyed by book; the caller blends ``totals`` with the
-    spreads into the archive's ``Totals`` bucket.
+    ``spread`` is the league's ``game_line_spread.Spread``. Returns ``(moneyline_home,
+    moneyline_away, totals, margins)``, each keyed by book; ``margins`` holds the points the
+    home team is expected to win by.
     """
     moneyline_home, moneyline_away = {}, {}
-    totals = {}
-    spread_home, spread_away = {}, {}
+    totals, margins = {}, {}
     for book in game["bookmakers"]:
         for market in book["markets"]:
             if market["key"] == "h2h":
@@ -530,20 +531,20 @@ def _parse_market_books(game):
                     moneyline_home[book["key"]] = odds[1]
                     moneyline_away[book["key"]] = odds[0]
             elif market["key"] == "totals":
-                outcomes = sorted(market["outcomes"], key=itemgetter("name"))
-                odds = no_vig_odds(outcomes[0]["price"], outcomes[1]["price"])
-                totals[book["key"]] = get_ev(outcomes[1]["point"], odds[1], dist=_GAME_LINE_DIST)
+                over, under = sorted(market["outcomes"], key=itemgetter("name"))
+                p_over = no_vig_odds(over["price"], under["price"])[0]
+                totals[book["key"]] = game_line_spread.even_line(
+                    over["point"], p_over, spread["total"]
+                )
             elif market["key"] == "spreads" and market["outcomes"][0].get("point"):
-                outcomes = sorted(market["outcomes"], key=itemgetter("point"))
-                odds = no_vig_odds(outcomes[0]["price"], outcomes[1]["price"])
-                spread = get_ev(outcomes[1]["point"], odds[1], dist=_GAME_LINE_DIST)
-                if outcomes[0]["name"] == game["home_team"]:
-                    spread_home[book["key"]] = spread
-                    spread_away[book["key"]] = -spread
-                else:
-                    spread_home[book["key"]] = -spread
-                    spread_away[book["key"]] = spread
-    return moneyline_home, moneyline_away, totals, spread_home, spread_away
+                away, home = sorted(
+                    market["outcomes"], key=lambda side: side["name"] == game["home_team"]
+                )
+                p_home = no_vig_odds(home["price"], away["price"])[0]
+                margins[book["key"]] = game_line_spread.even_line(
+                    -home["point"], p_home, spread["margin"]
+                )
+    return moneyline_home, moneyline_away, totals, margins
 
 
 def _window_end(start: datetime, days: int) -> datetime:
@@ -568,25 +569,14 @@ def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
         return
 
     archive_game_quotes(archive, game, league, game_date, home_team, away_team, observed_at)
-    moneyline_home, moneyline_away, totals, spread_home, spread_away = _parse_market_books(game)
+    moneyline_home, moneyline_away, totals, margins = _parse_market_books(
+        game, game_line_spread.spreads()[league]
+    )
     archive.set_team_books(league, "Moneyline", game_date, away_team, moneyline_away, observed_at)
     archive.set_team_books(league, "Moneyline", game_date, home_team, moneyline_home, observed_at)
-    archive.set_team_books(
-        league,
-        "Totals",
-        game_date,
-        away_team,
-        {k: (v + spread_away.get(k, 0)) / 2 for k, v in totals.items()},
-        observed_at,
-    )
-    archive.set_team_books(
-        league,
-        "Totals",
-        game_date,
-        home_team,
-        {k: (v + spread_home.get(k, 0)) / 2 for k, v in totals.items()},
-        observed_at,
-    )
+    for team, side in ((away_team, -1), (home_team, 1)):
+        books = {book: (total + side * margins.get(book, 0)) / 2 for book, total in totals.items()}
+        archive.set_team_books(league, "Totals", game_date, team, books, observed_at)
 
 
 def get_moneylines(
