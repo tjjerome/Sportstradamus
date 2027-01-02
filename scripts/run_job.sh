@@ -5,7 +5,7 @@
 #   run_job.sh <job> [extra args passed through to the underlying command]
 #
 # Jobs, one per cadence, each with a time limit (all dispatch through `python -m sportstradamus`):
-#   prophecize   hourly: the board                          20 min
+#   prophecize   hourly: the board                          25 min
 #   confer       a few times a day: odds, props, ledger     10 min
 #   reflect      nightly: grading, refits, due upkeep        3 h
 #   meditate     weekly, by hand on dev: training            8 h
@@ -70,7 +70,7 @@ shift
 # fires mid-`poetry install` can't hit a half-written entry point.
 UMBRELLA=(poetry run python -m sportstradamus)
 case "$JOB" in
-    prophecize)   CMD=("${UMBRELLA[@]}" prophecize); LIMIT_S=1200 ;;
+    prophecize)   CMD=("${UMBRELLA[@]}" prophecize); LIMIT_S=1500 ;;
     confer)       CMD=("${UMBRELLA[@]}" confer); LIMIT_S=600 ;;
     reflect)      CMD=("${UMBRELLA[@]}" reflect); LIMIT_S=10800 ;;
     meditate)     CMD=("${UMBRELLA[@]}" meditate); LIMIT_S=28800 ;;

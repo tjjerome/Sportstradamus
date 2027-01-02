@@ -82,7 +82,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 
 | Job | Cadence | Limit | Purpose |
 |---|---|---|---|
-| `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
+| `prophecize` | hourly, 8am–8pm | 25 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
 | `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
