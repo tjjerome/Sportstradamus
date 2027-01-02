@@ -44,6 +44,8 @@ def _build_offer(line: float, bet: str, model_p: float, books_p: float) -> dict:
         "Model CLV": float("nan"),
         "Alt Line": False,
         "Market Level": "player",
+        "Market Projection": line,
+        "Model Version": "test",
         "Payout Over": UNDERDOG_BOOST_BASELINE,
         "Payout Under": UNDERDOG_BOOST_BASELINE,
     }
@@ -78,7 +80,6 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
                     "Date": date,
                     "Market": market,
                     "Projection": line,
-                    "Market Projection": line,
                     "Dist": "SkewNormal",
                     "CV": 0.3,
                     "Model Param": line,
@@ -86,7 +87,6 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
                     "Temperature": 1.0,
                     "Disp Cal": 1.0,
                     "Step": "test",
-                    "Model Version": "test",
                     **_build_offer(line, bet, model_p, books_p),
                     "Actual": actual,
                 }
@@ -135,7 +135,6 @@ def test_compute_live_metrics_handles_empty_window():
                 "Date": date,
                 "Market": "PTS",
                 "Projection": line,
-                "Market Projection": line,
                 "Dist": "SkewNormal",
                 "CV": 0.3,
                 "Model Param": line,
@@ -225,6 +224,26 @@ def test_settled_offers_excludes_legacy_and_push_rows():
     assert row_30d["profit_sim_yield"] == pytest.approx(1 / 3)
     # A leaked NaN Win Prob row would NaN the whole cell's Kelly yield.
     assert row_30d["profit_sim_kelly_yield"] == pytest.approx(1 / 3)
+
+
+def test_live_metrics_count_a_prop_once_at_the_line_it_last_held():
+    """Gate 2 counts the offers Receipts counts: a line the app moved off is not a second bet."""
+    now = datetime(2026, 12, 20, 12)
+    day = {"Date": "2026-12-18", "Game Market": None, "Game ID": None, "Game Option ID": None}
+    moved = [
+        _settled_bet("Over", "Over", Line=line, **day, **{"Scored At": pd.Timestamp(scored)})
+        for line, scored in [(9.0, "2026-12-18 15:00"), (11.0, "2026-12-18 21:00")]
+    ]
+    # A game line no model priced is an offer Receipts prices and no measure of the model.
+    unpriced = {"Player": "NYK", "Market Level": "game", "Win Prob": np.nan, "Line": 220.5}
+    option = {"Game Market": "total", "Game ID": "g", "Game Option ID": "o"}
+    history = pd.DataFrame([*moved, moved[1] | unpriced | option | {"Game Result": "win"}])
+
+    metrics = compute_live_metrics(history, now=now)
+
+    cell = metrics[metrics["window_days"] == 30].iloc[0]
+    assert cell["n_settled"] == 1
+    assert cell["profit_sim_kelly_yield"] == pytest.approx(1.0)
 
 
 def test_compute_live_metrics_profit_sim_yield_signs():
@@ -341,8 +360,9 @@ def _settled_bet(bet: str, result: str, **offer) -> dict:
 
 
 def _cell_metrics(rows: list[dict]) -> pd.Series:
-    """The 30-day live-metrics row of a history that holds one (league, market) cell."""
-    metrics = compute_live_metrics(pd.DataFrame(rows), now=NOW)
+    """The 30-day live-metrics row of one (league, market) cell, each row its own player's."""
+    history = pd.DataFrame(rows).assign(Player=[f"P{i}" for i in range(len(rows))])
+    metrics = compute_live_metrics(history, now=NOW)
     ((_, cell),) = metrics[metrics["window_days"] == 30].iterrows()
     return cell
 
@@ -360,7 +380,7 @@ def test_profit_sim_yields_skip_unoffered_rows():
     posted = _settled_bet("Under", "Under", **{"Market Prob": 0.55, "Win Prob": 0.62})
     both = _cell_metrics([posted, {**posted, "Boost": 0.0}])
     alone = _cell_metrics([posted])
-    assert both["n_settled"] == 2
+    assert both["n_settled"] == 1
     assert alone["profit_sim_yield"] == pytest.approx(1 / 0.55 - 1)
     assert both["profit_sim_yield"] == alone["profit_sim_yield"]
     assert both["profit_sim_kelly_yield"] == alone["profit_sim_kelly_yield"]

@@ -188,11 +188,6 @@ _CAL_DIVERGENCE_MIN_N = 150
 _CAL_DIVERGENCE_WARN_GAP = 0.08
 
 
-def _empty_live_metrics_frame() -> pd.DataFrame:
-    """Empty parquet-bound frame with the locked dtype layout for downstream joins."""
-    return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
-
-
 def _not_models_side(group: pd.DataFrame) -> pd.Series:
     """Which player rows name a side the model read under a half.
 
@@ -204,25 +199,20 @@ def _not_models_side(group: pd.DataFrame) -> pd.Series:
 
 
 def _bettable(group: pd.DataFrame) -> pd.DataFrame:
-    """The model's own bets: each row at the side it favoured, where the platform sold it.
+    """The model's own bets: each settled offer at the side it favoured.
 
     A row naming the one side for sale, which the model read under a half, is no bet the
-    model made and belongs in neither precision nor the profit sims. Nor does a row a board
-    wrote before rows named the sold side, its ``Boost`` 0 for a side never offered. A legacy
-    NaN ``Boost`` reads as the flat 1.0.
+    model made and belongs in neither precision nor the profit sims.
     """
-    bets = group.assign(Boost=group["Boost"].fillna(1.0))
-    return bets[(bets["Boost"] > 0) & ~_not_models_side(bets)]
+    return group[~_not_models_side(group)]
 
 
 def _side_precision(group: pd.DataFrame, side: str) -> float:
-    """Hit rate among posted ``Bet == side`` rows (i.e. precision of side recommendations).
+    """Hit rate among the model's ``Bet == side`` rows (i.e. precision of side recommendations).
 
-    Unposted rows (``Boost == 0``) are excluded because they hit ~83% and would mask every
-    Under failure now that Gate 2 demotes on either side's precision. ``side`` is
-    ``"Over"`` or ``"Under"``. Returns NaN when fewer than :data:`MIN_BETS_FOR_PRECISION`
-    posted rows recommended that side — the conditional hit rate is too noisy at small n
-    to gate a graduation decision.
+    ``side`` is ``"Over"`` or ``"Under"``. Returns NaN when fewer than
+    :data:`MIN_BETS_FOR_PRECISION` rows recommended that side — the conditional hit rate is
+    too noisy at small n to gate a graduation decision.
     """
     bets = _bettable(group)
     bets = bets[bets["Bet"] == side]
@@ -260,23 +250,22 @@ def _profit_sim_yield(group: pd.DataFrame) -> float:
 
     ``Market Prob`` on the history frame is already the bet side's book probability,
     Over or Under alike, so every winning row pays :func:`_fair_payout` — no Under
-    inversion. Rows with ``Boost == 0`` are excluded: the platform never posted that side,
-    so there was no bet. ``yield`` = (sum(payout * Hit) - n) / n over the bettable rows;
-    NaN when the window has none.
+    inversion. ``yield`` = (sum(payout * Hit) - n) / n over the bettable rows; NaN when the
+    window has none.
     """
     bets = _bettable(group)
     n = len(bets)
     if n == 0:
         return float("nan")
     payout = _fair_payout(bets)
-    hit = bets["Hit"].fillna(0).to_numpy()
+    hit = bets["Hit"].to_numpy()
     return float((np.sum(payout * hit) - n) / n)
 
 
 def _profit_sim_kelly_yield(group: pd.DataFrame) -> float:
     """Kelly-sized realized ROI, for display: realized money is never a ship gate.
 
-    Per bettable offer (``Boost > 0``, see :func:`_bettable`): ``d`` is :func:`_fair_payout`
+    Per bettable offer (see :func:`_bettable`): ``d`` is :func:`_fair_payout`
     and ``p`` is ``Win Prob``, both for the bet side whichever side it is (same convention
     as :func:`_profit_sim_yield`); Kelly fraction = ``clip((p * d - 1) / (d - 1), 0, 0.05)``.
     ROI is the dollar-weighted realized return — ``sum(stake * (b * hit - (1 - hit))) /
@@ -284,7 +273,7 @@ def _profit_sim_kelly_yield(group: pd.DataFrame) -> float:
     offer attracted a positive Kelly stake (no +EV bets in the window).
     """
     bets = _bettable(group)
-    hit = bets["Hit"].fillna(0).to_numpy()
+    hit = bets["Hit"].to_numpy()
     model_p = bets["Win Prob"].clip(_BOOKS_P_CLIP, 1.0 - _BOOKS_P_CLIP).to_numpy()
     decimal_odds = _fair_payout(bets)
     b = decimal_odds - 1.0
@@ -325,63 +314,30 @@ def _build_cell_row(
     }
 
 
-def _settled_offers(history: pd.DataFrame):
-    """Annotate history with per-offer outcomes and parse ``_date``; None if none settled.
-
-    Only decided offers survive: ``Result`` in Over/Under (needs Actual and
-    Line; drops pushes, which the platforms void) plus non-null ``Bet`` and
-    ``Win Prob``. ~13k legacy pre-flat-schema rows carry Actual with NaN
-    Line/Bet/Win Prob — their outcome is underivable, deflating both over
-    rates and NaN-poisoning the Kelly profit sim.
-    """
-    if history.empty:
-        return None
-    exploded = annotate_offer_outcomes(history)
-    if exploded.empty or "Actual" not in exploded.columns:
-        return None
-    settled = exploded[
-        exploded["Result"].isin(("Over", "Under"))
-        & exploded["Bet"].notna()
-        & exploded["Win Prob"].notna()
-    ].copy()
-    if settled.empty:
-        return None
-    settled["_date"] = pd.to_datetime(settled["Date"], errors="coerce")
-    settled = settled[settled["_date"].notna()]
-    if settled.empty:
-        return None
-    return settled
-
-
 def compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) -> pd.DataFrame:
     """Per-(league, market) Gate 2 metrics over 7- and 30-day rolling windows.
 
+    Over the offers Receipts counts (``realized.settled_offers``) that a model read.
     Stage 0 deliverable 0.2. Writes are owned by the reflect pipeline; the
     backfill CLI reuses this helper. Returns a frame with
     ``LIVE_METRICS_COLUMNS`` exactly — two rows per cell (one per window in
     ``LIVE_METRICS_WINDOWS``). Cells with no offers in the 7-day window still
     emit a row with ``n_settled=0`` so downstream joins find every active cell.
     """
-    settled = _settled_offers(history)
-    if settled is None:
-        return _empty_live_metrics_frame()
-
-    now_ts = pd.Timestamp(now or datetime.now(UTC))
-    if now_ts.tz is not None:
-        now_ts = now_ts.tz_localize(None)
-
-    catalog_cut = now_ts - pd.Timedelta(days=max(LIVE_METRICS_WINDOWS))
-    catalog = settled[settled["_date"] >= catalog_cut]
-    if catalog.empty:
-        return _empty_live_metrics_frame()
+    now_ts = pd.Timestamp(now or datetime.now(UTC)).tz_localize(None)
+    if history.empty:
+        return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
+    settled = settled_offers(history)
+    # Receipts prices a game line no model read; it says nothing of the model.
+    settled = settled[settled["Win Prob"].notna()]
+    windows = {days: realized.window(settled, days, now_ts) for days in LIVE_METRICS_WINDOWS}
+    catalog = windows[max(LIVE_METRICS_WINDOWS)]
     cells = list(catalog[["League", "Market"]].drop_duplicates().itertuples(index=False, name=None))
 
     rows: list[dict] = []
-    for window_days in LIVE_METRICS_WINDOWS:
-        cutoff = now_ts - pd.Timedelta(days=window_days)
-        window = settled[settled["_date"] >= cutoff]
+    for window_days, offers in windows.items():
         for cell in cells:
-            grp = window[(window["League"] == cell[0]) & (window["Market"] == cell[1])]
+            grp = offers[(offers["League"] == cell[0]) & (offers["Market"] == cell[1])]
             rows.append(_build_cell_row(cell, grp, now=now_ts, window_days=window_days))
 
     return pd.DataFrame(rows, columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
