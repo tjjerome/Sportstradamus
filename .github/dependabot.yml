@@ -10,6 +10,18 @@ updates:
     groups:
       python-minor-patch:
         update-types: [minor, patch]
+    # Held on purpose; pyproject.toml says why beside each cap. An advisory still shows as an alert.
+    ignore:
+      - dependency-name: numpy
+        versions: [">=2"]
+      - dependency-name: pyarrow
+        versions: [">=26"]
+      - dependency-name: lightgbm
+        versions: [">=4.7"]
+      - dependency-name: nflreadpy
+        versions: [">=0.2"]
+      - dependency-name: streamlit
+        versions: [">=1.67"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
