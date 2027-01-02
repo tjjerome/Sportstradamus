@@ -165,7 +165,7 @@ def _fit_nonsn_weight(out, decoded, splits, base_dist, dist, cv, hist_gate, blen
     authentic_val = split_quote_authenticity_mask(splits, "validation")
 
     _zi_kwargs = {}
-    if dist in ("ZINB", "ZAGamma") and hist_gate > 0:
+    if dist in ("ZINB", "ZAGamma"):
         _zi_kwargs = {"gate_model": decoded["gate_validation"], "gate_book": hist_gate}
     if blend_fit_supported(splits, authentic_val):
         model_weight = calibration.fit_blend_weight(

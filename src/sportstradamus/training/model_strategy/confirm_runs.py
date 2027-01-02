@@ -12,6 +12,7 @@ import pathlib
 import shutil
 import subprocess
 import time
+from datetime import UTC, datetime
 from typing import NamedTuple
 
 import click
@@ -235,7 +236,7 @@ def _record_ledger_row(candidate: dict, gates: dict, eval_split: str) -> bool:
     ledger = pd.DataFrame(
         [
             {
-                "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "elapsed_s": candidate.get("elapsed_s"),
                 "strategy_slug": candidate["strategy_slug"],
                 "source": candidate["source"],

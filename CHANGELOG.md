@@ -47,6 +47,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The play record grades a game line at its own price: it multiplied an Underdog game line's decimal price by the pick'em baseline again, so `ev_edge` read 6,690 legs at +75 % a leg over the trailing 90 days where 432 legs at −3 % is right (`ev_rank` +7 % against −4 %, `model_edge` −7.5 % against −9.2 %).
 - A combined market reads a fitted dispersion where the cell's stored CV is exactly 1: it priced such a player as Poisson (0.423 under where 0.485 is right). No fitted cell holds a CV of 1, so no price moves today.
 - The skew-normal's log-CDF comes from `torch.special.log_ndtr`: its second derivative was infinite in float32 9 to 11.5 deviations into the left tail, and a fit that met one could stop early, and past 11.5 the value was flat at -69.8 with no slope. Two refitted cells price the same, so no model is retrained for it.
+- Small training records read true: a model file's `Over%` is a share of the confident rows (6 of 67 files held more than 1, one 169) and its empty `r_book` key is gone, a file without a spread or zero rate no longer writes zeros over the stored ones, the nominee ledger stamps UTC, and a zero-inflated cell that never saw a zero fits its blend weight on the gate it applies. No price moves.
 
 ## [5.1.0] - 2026-12-31
 

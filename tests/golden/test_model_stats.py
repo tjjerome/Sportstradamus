@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import pickle
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +24,7 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
+from sportstradamus.training import config
 from sportstradamus.training import report as report_module
 from sportstradamus.training.report import write_model_stats
 
@@ -163,6 +165,34 @@ def test_writes_one_row_per_cell(patched_paths):
     csv_df = pd.read_csv(csv)
     assert len(csv_df) == 1
     assert csv_df.iloc[0]["brier_skill_score"] == pytest.approx(1 - 0.197 / 0.218)
+
+
+def test_report_keeps_the_stored_calibration_a_legacy_pickle_lacks(
+    patched_paths, tmp_path, monkeypatch
+):
+    models = tmp_path / "models"
+    models.mkdir()
+    legacy = _make_model()
+    del legacy["std"], legacy["hist_gate"]
+    for market in ("AST", "BLK"):
+        (models / f"NBA_{market}.mdl").write_bytes(pickle.dumps(legacy))
+    calibration = tmp_path / "config" / "stat_calibration.json"
+    calibration.parent.mkdir()
+    stored = {"cv": 0.5, "std": 2.5, "zi": 0.15}
+    calibration.write_text(json.dumps({"NBA": {"AST": stored}}))
+    monkeypatch.setattr(report_module.pkg_resources, "files", lambda _package: tmp_path)
+    monkeypatch.setattr(config, "_STAT_CAL_PATH", calibration)
+
+    report_module.report()
+
+    assert json.loads(calibration.read_text())["NBA"] == {
+        "AST": stored,
+        "BLK": {"cv": 0.5, "std": None, "zi": None},
+    }
+    rows = pd.read_parquet(patched_paths[0]).set_index("market")
+    assert rows.loc["AST", "std"] == 2.5
+    assert math.isnan(rows.loc["BLK", "std"])
+    assert rows["historical_zero_rate"].isna().all()
 
 
 def test_missing_book_baseline_nans(patched_paths):

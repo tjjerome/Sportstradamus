@@ -147,15 +147,16 @@ def report() -> None:
 
         name = model_str.split("_")
         cv = model["cv"]
-        std = model.get("std", 0)
         league = name[0]
         market = name[1].replace("-", " ").replace(".mdl", "")
-        h_gate = model.get("hist_gate", 0)
 
         league_models.setdefault(league, {})[market] = model
         stat_cv.setdefault(league, {})[market] = float(cv)
-        stat_std.setdefault(league, {})[market] = float(std)
-        stat_zi_local.setdefault(league, {})[market] = h_gate
+        # A legacy pickle lacks these two; the stored calibration stands for it.
+        if "std" in model:
+            stat_std.setdefault(league, {})[market] = float(model["std"])
+        if "hist_gate" in model:
+            stat_zi_local.setdefault(league, {})[market] = model["hist_gate"]
 
     save_cv_std_config(stat_cv, stat_std)
     save_zi_config(stat_zi_local)
@@ -335,7 +336,7 @@ def _wide_row(
         "refit_rounds": _safe_float((model.get("refit_rounds") or {}).get("model")),
         # Per-cell calibration
         "cv": float(stat_cv.get(league, {}).get(market, float("nan"))),
-        "std": float(stat_std.get(league, {}).get(market, float("nan"))),
+        "std": _safe_float(stat_std.get(league, {}).get(market)),
     }
     return row, strategy_identity
 
