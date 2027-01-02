@@ -264,7 +264,7 @@ def test_region_split_is_credit_neutral() -> None:
     The Odds API charges markets x regions, so the guard against cron spend rising is
     that every market appears in exactly one region's request. NBA TOV went dark for
     months because its last book (fliff) sits in us2 and we only ever asked us.
-    MLB's inning markets ride the us request.
+    MLB's first-inning total rides the us request; the early-window buys hold its spread.
     """
     props = {"NBA": {"player_points": "PTS", "player_turnovers": "TOV"}}
 
@@ -275,7 +275,7 @@ def test_region_split_is_credit_neutral() -> None:
     assert billed == len(props["NBA"])
 
     us, us2 = moneylines.region_market_calls("MLB", {"MLB": {"batter_hits": "hits"}})
-    assert us == ("us", ["batter_hits", "totals_1st_1_innings", "spreads_1st_1_innings"])
+    assert us == ("us", ["batter_hits", "totals_1st_1_innings"])
     assert us2 == ("us2", [])
 
 

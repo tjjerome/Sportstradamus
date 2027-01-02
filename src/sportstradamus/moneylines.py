@@ -686,7 +686,7 @@ def region_market_calls(league, props, *, extra=()):
     """
     markets = list(props[league])
     if league == "MLB":
-        markets += ["totals_1st_1_innings", "spreads_1st_1_innings"]
+        markets.append("totals_1st_1_innings")
     markets = list(dict.fromkeys([*markets, *extra]))
     us2 = US2_ONLY_MARKETS.get(league, ())
     return (
@@ -1003,73 +1003,34 @@ def _event_totals_book(market, book, totals):
     )
 
 
-def _event_spread_book(market, book, game, spread_home, spread_away):
-    """Accumulate one book's spread sub-market into the spread dicts (mutated)."""
-    spread_name = " ".join(market["key"].split("_")[1:])
-    outcomes = sorted(market["outcomes"], key=itemgetter("point"))
-    sub_odds = no_vig_odds(outcomes[0]["price"], outcomes[1]["price"])
-    spread = get_ev(outcomes[1]["point"], sub_odds[1], dist=_GAME_LINE_DIST)
-    spread_home.setdefault(spread_name, {})
-    spread_away.setdefault(spread_name, {})
-    if outcomes[0]["name"] == game["home_team"]:
-        spread_home[spread_name][book["key"]] = spread
-        spread_away[spread_name][book["key"]] = -spread
-    else:
-        spread_home[spread_name][book["key"]] = -spread
-        spread_away[spread_name][book["key"]] = spread
-
-
-def _write_event_game_markets(
-    archive, game, league, game_date, totals, spread_home, spread_away, observed_at=None
-):
-    """Write game ladders and the legacy implied team-total buckets."""
+def _write_event_game_markets(archive, game, league, game_date, totals, observed_at=None):
+    """Write game ladders, and each first-inning total as half to either team."""
     home_team = _TEAM_ABBR[league].get(remove_accents(game["home_team"]))
     away_team = _TEAM_ABBR[league].get(remove_accents(game["away_team"]))
     if home_team is None or away_team is None:
         return
     archive_game_quotes(archive, game, league, game_date, home_team, away_team, observed_at)
-    for market in totals:
-        # spread_home/away are keyed by spread-name; totals is keyed by book.
-        # The .get(k, 0) always falls through to 0, so the written value is
-        # simply total / 2. Intentional: preserve the archived behavior.
-        archive.set_team_books(
-            league,
-            market,
-            game_date,
-            home_team,
-            {k: (v + spread_home.get(k, 0)) / 2 for k, v in totals[market].items()},
-            observed_at,
-        )
-        archive.set_team_books(
-            league,
-            market,
-            game_date,
-            away_team,
-            {k: (v + spread_away.get(k, 0)) / 2 for k, v in totals[market].items()},
-            observed_at,
-        )
+    for market, by_book in totals.items():
+        half = {book: total / 2 for book, total in by_book.items()}
+        for team in (home_team, away_team):
+            archive.set_team_books(league, market, game_date, team, half, observed_at)
 
 
 def archive_event_props(archive, game, league, props, game_date, observed_at=None):
     """Parse one Odds API event response and write its odds into ``archive``.
 
-    Splits markets into player props (per-player EV and consensus lines),
-    totals (game-total team buckets), and spreads (used to fold home/away
-    team-total adjustments back into the totals write). ``observed_at`` stamps every
-    row written, team totals included; ``None`` lets the archive stamp the current time.
+    Splits markets into player props (per-player EV and consensus lines), game ladders
+    and the first-inning total's team buckets. ``observed_at`` stamps every row written,
+    team totals included; ``None`` lets the archive stamp the current time.
     """
     odds = {}
     totals = {}
-    spread_home = {}
-    spread_away = {}
 
     for book in game["bookmakers"]:
         for market in book["markets"]:
             key = market["key"]
             if key == "totals_1st_1_innings":
                 _event_totals_book(market, book, totals)
-            elif key == "spreads_1st_1_innings":
-                _event_spread_book(market, book, game, spread_home, spread_away)
             elif game_market_key(key) is None:
                 _event_player_props(book, market, league, props, odds)
 
@@ -1092,9 +1053,7 @@ def archive_event_props(archive, game, league, props, game_date, observed_at=Non
                     league, market, game_date, player, book, rungs, observed_at=observed_at
                 )
 
-    _write_event_game_markets(
-        archive, game, league, game_date, totals, spread_home, spread_away, observed_at
-    )
+    _write_event_game_markets(archive, game, league, game_date, totals, observed_at)
 
 
 def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
