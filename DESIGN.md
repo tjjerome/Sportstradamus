@@ -264,9 +264,9 @@ are the canonical detail; a designer needs the shape:
 - The skin is injected through st-aggrid's `custom_css` on `.ag-root-wrapper`, not a page-level
   wrapper — CSS on the parent document can't reach inside the iframe, so the frame lives on the
   grid's own DOM.
-- The app's `Cinzel` `@import` is in the parent document and **does not cross into the iframe**, so
-  the engraved header degrades to a generic serif; small-caps + tracking + the engrave text-shadow
-  carry it. Numerals still render mono and right-aligned (§4).
+- The page's fonts **do not cross into the iframe**, so the skin's sheet loads its own: `Cinzel`
+  headers, `Spectral` text, `IBM Plex Mono` numerals, right-aligned (§4). Until they land the
+  header is a generic serif that small-caps, tracking and the engrave text-shadow carry.
 - An SVG cellRenderer must be a **class exposing `getGui()`** — a plain-function renderer's SVG
   renders as escaped text in AG-Grid 34. Row hover drives AG-Grid's own `--ag-row-hover-color`
   variable (plus a gold first-cell rail), not `.ag-row-hover { background }` (v34's `::before`

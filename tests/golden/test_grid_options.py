@@ -138,9 +138,9 @@ def test_glow_col_adds_the_row_class_beside_the_rail() -> None:
     assert ".ag-row.row-corr" in drawn["custom_css"]
 
 
-def test_the_grids_own_stylesheet_loads_the_body_face() -> None:
-    """The grid draws in an iframe the page's fonts do not reach, so its text cells fell back
-    to the system serif. st-aggrid writes each key as a rule's selector into one sheet, and
+def test_the_grids_own_stylesheet_loads_its_three_faces() -> None:
+    """The grid draws in an iframe the page's fonts do not reach, so its headers, text cells
+    and numerals fell back to the system's faces. st-aggrid writes each key as a rule's selector into one sheet, and
     an ``@import`` counts only ahead of every rule, so it leads the first key."""
     with patch("sportstradamus.dashboard.components.grid.AgGrid") as ag_grid:
         render_themed_grid(_GRID_DF, numeric_cols=_NUMERIC)
@@ -149,7 +149,8 @@ def test_the_grids_own_stylesheet_loads_the_body_face() -> None:
         for selector, rules in ag_grid.call_args.kwargs["custom_css"].items()
     )
     assert sheet.startswith(
-        "@import url('https://fonts.googleapis.com/css2?family=Spectral:wght@400;600&display=swap');"
+        "@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600"
+        "&family=IBM+Plex+Mono:wght@400;600&family=Spectral:wght@400;600&display=swap');"
         " .ag-root-wrapper {"
     )
     assert ".ag-cell {font-family: 'Spectral', Georgia, serif;}" in sheet

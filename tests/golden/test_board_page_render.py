@@ -465,7 +465,7 @@ def test_the_grid_spends_no_column_on_what_a_row_already_says(monkeypatch, tmp_p
     assert lines.sum() == len(_LINES) and rows.loc[lines, "Market"].eq("").all()
     assert rows.loc[~lines, "Market"].eq("Points").all()
     assert "hide" not in _grid_defs(at)["League"]
-    assert _grid_defs(at)["Move"]["width"] == _grid_defs(at)["Move"]["minWidth"] == 120
+    assert _grid_defs(at)["Move"]["width"] == _grid_defs(at)["Move"]["minWidth"] == 108
     drawn = json.loads(_grids(at)[0].proto.json_args)
     assert drawn["custom_css"][".spark svg"] == {"width": "48px"}
     assert "this.eGui.className='spark'" in _grid_defs(at)["Move"]["cellRenderer"]
@@ -475,6 +475,16 @@ def test_the_grid_spends_no_column_on_what_a_row_already_says(monkeypatch, tmp_p
     assert "hide" not in _grid_defs(at)["League"]
     at.segmented_control(key="_sport_widget").set_value("NBA").run()
     assert _grid_defs(at)["League"]["hide"] is True
+
+
+def test_every_column_fits_the_page_at_1440px(monkeypatch, tmp_path):
+    """With every league shown the grid is 1011px wide at 1440 beside a classic scrollbar (read
+    in a browser), and AG Grid scrolls sideways once its columns' least widths pass that. A
+    line's label can outrun its column, so its tooltip is the label, not the team code under it."""
+    at = _board(monkeypatch, tmp_path, [row | {"Game Fair Prob": 0.5} for row in _MIXED])
+    shown = [c for c in _grid_defs(at).values() if not c.get("hide")]
+    assert len(shown) == 14 and sum(c["minWidth"] for c in shown) <= 1011
+    assert _grid_defs(at)["Player"]["tooltipField"] == "Subject"
 
 
 def test_a_closed_offer_stays_closed_while_its_row_is_still_selected(monkeypatch, tmp_path):
