@@ -772,13 +772,11 @@ def test_the_fp_loader_reads_an_unreachable_or_unreadable_source_as_none_and_not
     )
     profile = pd.DataFrame({"routes": [30.0]}, index=[RECEIVER])
 
-    def served(
-        compute=lambda year: aggregates, load_ids=lambda: SimpleNamespace(to_pandas=ids.copy)
-    ):
+    def served(compute=lambda *_: aggregates, load_ids=lambda: SimpleNamespace(to_pandas=ids.copy)):
         monkeypatch.setattr(nfl_fp_loader, "compute_pbp_season_aggregates", compute)
         monkeypatch.setattr(nfl_fp_loader.nflr, "load_ff_playerids", load_ids)
 
-    def unreadable(year):
+    def unreadable(*args):
         raise PermissionError("offenseSnapsExport.csv")
 
     def changed(*args):
@@ -1041,6 +1039,41 @@ def _serve_fp_player_weeks(monkeypatch, kinds: dict[str, pd.DataFrame]) -> None:
     monkeypatch.setattr(nfl_fp_weekly, "load_window_or_empty", load_window_or_empty)
     monkeypatch.setattr(nfl_fp_team_weekly, "load_window_or_empty", lambda *_: pd.DataFrame())
     monkeypatch.setattr(nfl_fp_team_weekly, "load_snapshot", lambda *_: None)
+
+
+def test_an_as_of_profile_reads_no_play_or_throw_of_its_own_week(monkeypatch):
+    receiver, passer = "Test Receiver", "Test Passer"
+    snaps = pd.DataFrame(
+        [
+            _fp_player_week(2026, 1),
+            _fp_player_week(2026, 1, playerPlayerId=8, playerLastName="Passer")
+            | {"playerPosition": "QB"},
+        ]
+    ).assign(playerStatsReceivingRoutesTotal=25)
+    _serve_fp_player_weeks(monkeypatch, {"offense_snaps": snaps, "receiving_advanced": snaps})
+    plays = pd.DataFrame(
+        {"week": [1, 2], "receiver_player_id": "00-1", "cpoe": [4.0, 40.0]}
+        | {"passer_player_id": None, "rusher_player_id": None, "play_type": "pass"}
+        | {"qb_epa": np.nan, "success": np.nan}
+    )
+    throws = pd.DataFrame(
+        {"week": [0, 1, 2], "player_gsis_id": "00-2"}
+        | {"avg_time_to_throw": [3.1, 2.5, 3.7], "avg_intended_air_yards": [9.0, 7.0, 11.0]}
+    )
+    ids = pd.DataFrame(
+        {"name": [receiver, passer], "gsis_id": ["00-1", "00-2"], "position": ["WR", "QB"]}
+        | {"age": 25.0, "height": 72.0, "weight": 200.0}
+    )
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", lambda roster=False: 2026)
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "load_pbp", _served(plays))
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "load_nextgen_stats", _served(throws))
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "load_ff_playerids", _served(ids))
+
+    features = compute_fp_asof_features(2026, 2, snapshot_only=False, player_col="player")
+
+    assert features.loc[receiver, "pbp_catch_rate_over_expected_asof"] == 4.0
+    assert features.loc[passer, "pbp_ttt_p75_asof"] == 2.5
+    assert features.loc[passer, "pbp_intended_air_yards_asof"] == 7.0
 
 
 def test_man_and_zone_yards_per_route_are_read_against_the_receivers_own_rate(monkeypatch):

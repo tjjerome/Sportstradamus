@@ -531,3 +531,34 @@ def test_a_listed_teams_targets_stand_as_their_models_read_them(monkeypatch):
     assert stats.playerProfile["proj targets mean"].tolist() == targets
     # The rushing budget still squeezes a team whose listed backs read more than it can run.
     assert stats.playerProfile["proj carries mean"].sum() == pytest.approx(62.0 - 33.5 - 6)
+
+
+def test_a_teams_carries_budget_counts_one_passer_whoever_is_listed(monkeypatch):
+    """A team lists no quarterback, or a starter and his backup: one of them throws its passes."""
+    plays, pass_rate, reserve = 62.0, 0.55, 6
+    attempts = {"NONE": [0.0, 0.0, 0.0], "ONE": [33.0, 0.0, 0.0], "TWO": [33.0, 21.0, 0.0]}
+    teams = [team for team in attempts for _ in range(3)]
+    read = {
+        "attempts": [mean for means in attempts.values() for mean in means],
+        "carries": [15.0, 12.0, 9.0] * 3,
+        "targets": [1.0] * 9,
+    }
+    stats = StatsNFL()
+    stats.playerProfile = pd.DataFrame({"team": teams}, index=[f"P{i}" for i in range(9)])
+    stats.teamProfile = pd.DataFrame(
+        {"plays_per_game": [plays] * 3, "pass_rate": [pass_rate] * 3}, index=list(attempts)
+    )
+
+    def project(stat_data, offers, market, date, position_filter):
+        stat_data.playerProfile[f"proj {market} mean"] = read[market]
+        stat_data.playerProfile[f"proj {market} std"] = [0.4 * mean for mean in read[market]]
+        return True
+
+    monkeypatch.setattr(nfl, "load_volume_model_params", project)
+
+    stats.get_volume_stats({}, date(2026, 12, 28))
+
+    carries = stats.playerProfile.groupby("team")["proj carries mean"].sum()
+    assert carries["ONE"] == pytest.approx(plays - 33.0 - reserve)
+    assert carries["TWO"] == pytest.approx(carries["ONE"])
+    assert carries["NONE"] == pytest.approx(plays * (1 - pass_rate) - reserve)

@@ -1292,11 +1292,15 @@ class StatsNFL(Stats):
         self.playerProfile = self.playerProfile.copy()
 
     def _rescale_team_carries(self, team, team_df):
-        """Redistribute one team's carries onto the plays it does not pass on."""
+        """Redistribute one team's carries onto the plays it does not pass on.
+
+        One quarterback plays a game, so the most any listed passer throws is the team's
+        passing; where the board lists none, the team's own pass rate stands for it.
+        """
         plays = self.teamProfile.loc[team, "plays_per_game"]
-        proj_attempts = self.playerProfile.loc[
-            self.playerProfile["team"] == team, "proj attempts mean"
-        ].sum()
+        proj_attempts = team_df["proj attempts mean"].max()
+        if not proj_attempts:
+            proj_attempts = plays * self.teamProfile.loc[team, "pass_rate"]
         apply_volume_budget(
             self.playerProfile,
             "carries",

@@ -43,7 +43,7 @@ TTT_PERCENTILE = 0.75
 QB_PLAY_TYPES = ("pass", "run")
 
 
-def compute_pbp_season_aggregates(year: int) -> pd.DataFrame:
+def compute_pbp_season_aggregates(year: int, through_week: int | None = None) -> pd.DataFrame:
     """Compute PBP- and NGS-derived season aggregates for NFL comp profiles.
 
     All returned columns are prefixed ``pbp_`` so the FantasyPoints loader can
@@ -52,6 +52,9 @@ def compute_pbp_season_aggregates(year: int) -> pd.DataFrame:
 
     Args:
         year: NFL season (e.g., 2024).
+        through_week: Last week read, so a profile of an earlier date holds nothing
+            of its own game or a later one. ``None`` reads the whole season, and with it
+            the FP season files the blocking proxy comes from, which carry no week.
 
     Returns:
         DataFrame indexed by ``gsis_id`` with one row per player who clears
@@ -65,16 +68,19 @@ def compute_pbp_season_aggregates(year: int) -> pd.DataFrame:
     frames: list[pd.DataFrame] = []
 
     if pbp is not None:
+        if through_week is not None:
+            pbp = pbp.loc[pbp["week"] <= through_week]
         frames.append(_qb_epa_aggregates(pbp))
         frames.append(_rb_success_aggregate(pbp))
         frames.append(_receiver_cpoe_aggregate(pbp))
 
     if ngs_passing is not None:
+        if through_week is not None:
+            ngs_passing = ngs_passing.loc[ngs_passing["week"] <= through_week]
         frames.append(_ngs_passing_aggregates(ngs_passing))
 
-    block_proxy = _te_block_pct_proxy(year)
-    if block_proxy is not None:
-        frames.append(block_proxy)
+    if through_week is None:
+        frames.append(_te_block_pct_proxy(year))
 
     frames = [f for f in frames if f is not None and not f.empty]
     if not frames:
