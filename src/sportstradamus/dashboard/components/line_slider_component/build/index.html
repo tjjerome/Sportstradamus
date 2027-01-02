@@ -68,12 +68,12 @@
         stroke-width: 2;
       }
       #chart .app-line {
-        stroke: #ffffff;
+        stroke: var(--text);
         stroke-width: 1.5;
         stroke-dasharray: 6 3;
       }
       #chart .knob {
-        fill: #ffffff;
+        fill: var(--text);
         stroke: var(--bg);
         stroke-width: 2;
         cursor: grab;
@@ -85,12 +85,12 @@
         stroke: var(--gold);
       }
       #chart .knob-label {
-        fill: #ffffff;
+        fill: var(--text);
         font-size: 12px;
         font-weight: 600;
       }
       #chart .proj {
-        fill: #ffffff;
+        fill: var(--text);
       }
       .readout {
         display: grid;
@@ -101,7 +101,7 @@
       }
       .side .k {
         font-family: "Cinzel", serif;
-        font-size: 10px;
+        font-size: 11px;
         letter-spacing: 0.12em;
         text-transform: uppercase;
         color: var(--gray);
@@ -121,12 +121,10 @@
       .win {
         font-size: 24px;
         font-weight: 600;
-        margin: 2px 0;
       }
       .mid .lv {
         font-size: 18px;
         font-weight: 600;
-        margin: 2px 0;
       }
       .sub {
         font-size: 12px;
@@ -153,7 +151,7 @@
         opacity: 0.35;
       }
       .gauge .notch {
-        stroke: #ffffff;
+        stroke: var(--text);
         stroke-width: 2;
       }
       .gauge .need {
@@ -191,8 +189,9 @@
         scroll-snap-align: center;
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 6px 10px;
+        gap: 4px;
+        /* On the scale's larger step, so the press target does not shrink. */
+        padding: 8px 12px;
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 4px;
@@ -217,7 +216,6 @@
       .gem {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
         font-size: 10px;
         color: var(--gray);
       }

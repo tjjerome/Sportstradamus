@@ -5,16 +5,14 @@
 the total it can share out.
 """
 
-import importlib.resources as pkg_resources
-import os.path
 import pickle
 
 import numpy as np
 import pandas as pd
 
-from sportstradamus import data
 from sportstradamus.helpers import predictive_std, set_model_start_values
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.io import market_file_slug, model_pickle_path
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.stats.model_dependencies import load_model_dependency
 
 # Clip bounds for per-player projection scale ratios in get_volume_stats.
@@ -211,8 +209,7 @@ def load_volume_model_params(stat_data, offers, market, date, position_filter=No
     for c in categories:
         playerStats[c] = playerStats[c].astype("category")
 
-    # training/__init__ imports training.cli, which imports this package, so the
-    # decode registry can only be reached once sportstradamus.stats is loaded.
+    # Deferred: the decode registry imports lightgbm, which loading a league's stats never needs.
     from sportstradamus.training.baselines import decode_model_params, serve_offset_mode
 
     set_model_start_values(
@@ -267,7 +264,7 @@ def _load_volume_model(stat_data, market: str) -> dict | None:
     one — recording the artifact's digest in ``model_dependency_inventory`` —
     and falls back to the packaged ``data/models`` pickle at serve time.
     """
-    filename = "_".join([stat_data.league, market]).replace(" ", "-")
+    filename = market_file_slug(stat_data.league, market)
     if filename in stat_data._volume_model_cache:
         return stat_data._volume_model_cache[filename]
 
@@ -282,8 +279,8 @@ def _load_volume_model(stat_data, market: str) -> dict | None:
         stat_data.model_dependency_inventory[market] = dependency.sha256
         return dependency.payload
 
-    filepath = pkg_resources.files(data) / f"models/{filename}.mdl"
-    if not os.path.isfile(filepath):
+    filepath = model_pickle_path(stat_data.league, market)
+    if not filepath.is_file():
         logger.warning(f"{filename} missing")
         return None
     with open(filepath, "rb") as infile:

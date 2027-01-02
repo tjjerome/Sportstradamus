@@ -970,9 +970,10 @@ def test_run_blind_forwards_every_control_and_never_writes_stat_meta(monkeypatch
     assert command[command.index("--stabilization") + 1] == "None"
 
 
-def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_path):
+def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_path, capsys):
     """A sandbox is keyed by corner, so an earlier walk's dump sits where this run writes; a run that
-    exits clean without writing one must fail rather than be scored on the stale file.
+    exits clean without writing one must fail rather than be scored on the stale file, and say what
+    it could not read.
     """
     monkeypatch.setattr(mcr, "_CONFIRM_LOG_ROOT", tmp_path)
     monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
@@ -989,7 +990,11 @@ def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_pat
     stale.parent.mkdir(parents=True)
     stale.write_text("an earlier walk's dump")
 
+    capsys.readouterr()
+
     assert _blind(cand).failed == ["artifact identity"]
+    cause = f"WNBA AST: blind dump and pickle not read: {FileNotFoundError(stale)!r}"
+    assert cause in capsys.readouterr().out
 
 
 def test_run_canonical_refits_from_the_blind_pickle_and_reads_persisted_controls(
@@ -1254,6 +1259,27 @@ def test_confirm_accepts_a_retrain_whose_force_update_moved_the_matrix(monkeypat
     assert mcr.confirm_meditate(candidate["league"], candidate["market"], candidate) == []
     # The pickle leg is held to the retrain's matrix too, so a stale artifact still fails there.
     assert seen["matrix_hash"] == retrained_hash
+
+
+def test_a_refit_whose_files_cannot_be_read_names_the_cause_at_each_leg(monkeypatch, capsys):
+    """Each read-back leg fails closed with the same verdict as before and prints why."""
+    candidate = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
+
+    def unreadable(*args, **kwargs):
+        raise OSError("truncated footer")
+
+    monkeypatch.setattr(mcr.pd, "read_parquet", unreadable)
+    monkeypatch.setattr(mcr.pd, "read_csv", unreadable)
+    monkeypatch.setattr(mcr, "_failed_gates_after", lambda lg, mkt: [])
+
+    assert mcr.refit_failures("WNBA", "AST", candidate) == ["no model_stats row"]
+    monkeypatch.setattr(mcr, "_retrained_matrix_hash", lambda lg, mkt: _MATRIX_SHA)
+    assert mcr.refit_failures("WNBA", "AST", candidate) == ["artifact identity"]
+    monkeypatch.setattr(mcr, "_produced_artifacts_match", lambda *args: True)
+    assert mcr.refit_failures("WNBA", "AST", candidate) == ["model_stats identity/ship"]
+    printed = capsys.readouterr().out
+    for leg in ("retrained matrix hash", "produced artifacts", "ship verdict"):
+        assert f"WNBA AST: {leg} not read: OSError('truncated footer')" in printed
 
 
 def test_withheld_confirm_fails_closed_before_model_stats_when_artifacts_do_not_match(monkeypatch):
@@ -2172,72 +2198,6 @@ def test_run_confirm_reports_nothing_confirmable_when_every_corner_is_unservable
     )
     mc.run_confirm(pd.DataFrame([_mixture_row("WNBA", "AST", 0.9)]), yes=True)
     assert "no confirmable nominees on the board." in capsys.readouterr().out
-
-
-def test_run_confirm_skips_activation_gated_league(monkeypatch, capsys):
-    """A withheld board-passer in a gated league is announced and dropped — never persisted or
-    retrained — while a covered-league nominee in the same run still confirms."""
-    monkeypatch.setattr(mc, "_ACTIVATION_GATED_LEAGUES", ("MLB", "NHL"))
-    mlb_row = _signed_row(
-        "MLB",
-        "total bases",
-        "ZINB",
-        {
-            "dist": "ZINB",
-            "dist_training_loss": "nll",
-            "zinb_mode": "hurdle",
-            "count_dispersion_objective": "pit_ks",
-            "blending_loss_fn": "crps",
-            "posthoc": "none",
-        },
-        True,
-        0.04,
-    )
-    board = pd.DataFrame([_sn_row("centered_additive_mean10", "crps", "crps", True, 0.25), mlb_row])
-    meta = {
-        "WNBA": {"AST": _sn_original()},
-        "MLB": {
-            "total bases": {"dist": "ZINB", "dist_training_loss": "nll", "shipped": "withheld"}
-        },
-    }
-    monkeypatch.setattr(mc, "load_stat_meta", lambda path: meta)
-    monkeypatch.setattr(mcr, "backup_stat_meta", lambda: mc.pathlib.Path("/tmp/stat_meta.bak.json"))
-    _walk_first(monkeypatch)
-    confirmed = []
-    monkeypatch.setattr(
-        mc,
-        "confirm_one",
-        lambda m, c, **kw: confirmed.append(c["market"]) or ("WNBA", "AST", "SHIPPED", []),
-    )
-
-    mc.run_confirm(board, yes=True)
-    assert confirmed == ["AST"]
-    assert meta["MLB"]["total bases"]["shipped"] == "withheld"
-    assert "ACTIVATION-GATED MLB total bases" in capsys.readouterr().out
-
-
-def test_run_confirm_all_gated_returns_before_backup(monkeypatch, capsys):
-    """When every cell is activation-gated the loop exits before the backup/persist step."""
-    monkeypatch.setattr(mc, "_ACTIVATION_GATED_LEAGUES", ("MLB", "NHL"))
-    nhl_row = _signed_row(
-        "NHL",
-        "saves",
-        "SkewNormal",
-        _sn_controls("centered_additive_mean10", "crps", "nll"),
-        True,
-        0.04,
-    )
-    board = pd.DataFrame([nhl_row])
-    meta = {"NHL": {"saves": {"dist": "SkewNormal", "shipped": "withheld"}}}
-    monkeypatch.setattr(mc, "load_stat_meta", lambda path: meta)
-    touched = []
-    monkeypatch.setattr(mcr, "backup_stat_meta", lambda: touched.append("backup"))
-
-    mc.run_confirm(board, yes=True)
-    assert touched == []
-    out = capsys.readouterr().out
-    assert "ACTIVATION-GATED NHL saves" in out
-    assert "no confirmable candidates" in out
 
 
 # --- cell-artifact snapshot / restore ----------------------------------------------------------

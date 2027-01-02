@@ -22,7 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 from sportstradamus.helpers.io import atomic_write_json, write_capture_parquet
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 _CONTRACT_FIELDS = {
     "id": "option_id",

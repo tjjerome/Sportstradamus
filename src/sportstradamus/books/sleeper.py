@@ -13,8 +13,8 @@ from tqdm import tqdm
 from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.game_lines import EARLY_WINDOWS
 from sportstradamus.helpers import ABBR_MAP, remove_accents
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import team_code
-from sportstradamus.spiderLogger import logger
 
 SLEEPER_AVAILABLE_URL = "https://api.sleeper.app/lines/available"
 SLEEPER_ALT_URL = "https://api.sleeper.app/lines/available_alt"
@@ -121,13 +121,18 @@ def _sleeper_fixture_fields(game, game_id):
     return {"Commence": game["Commence"], "Platform Game ID": str(game_id)}
 
 
-def _sleeper_fetch_json(url: str, *, deadline: float | None = None) -> dict | list | None:
+def _sleeper_fetch_json(
+    url: str, *, deadline: float | None = None, required: bool = False
+) -> dict | list | None:
     """GET a Sleeper endpoint; return the parsed JSON body, or ``None`` on a non-200.
 
-    A non-200 is logged with its status: the caller drops what the feed would have held (the
-    whole board, for the lines or games feed), and nothing else says why. A timeout or dropped
-    connection is tried again, ``SLEEPER_ATTEMPTS`` tries in all; the last try's error raises.
-    A deadline bounds all attempts for optional game prices.
+    A non-200 is logged with its status: the caller drops what the feed would have held, and
+    nothing else says why. From a ``required`` feed, one no board builds without, it raises
+    instead. A timeout or dropped connection is tried again, ``SLEEPER_ATTEMPTS`` tries in
+    all; the last try's error raises. A deadline bounds all attempts for optional game prices.
+
+    Raises:
+        requests.HTTPError: A ``required`` feed answered a non-200.
     """
     for attempt in range(1, SLEEPER_ATTEMPTS + 1):
         timeout = SLEEPER_TIMEOUT_S if deadline is None else deadline - monotonic()
@@ -143,7 +148,10 @@ def _sleeper_fetch_json(url: str, *, deadline: float | None = None) -> dict | li
                 f"Sleeper GET {attempt}/{SLEEPER_ATTEMPTS} failed: {url} ({type(error).__name__})"
             )
     if response.status_code != HTTPStatus.OK:
-        logger.warning(f"Sleeper GET answered {response.status_code}: {url}")
+        answered = f"Sleeper GET answered {response.status_code}: {url}"
+        if required:
+            raise requests.HTTPError(answered, response=response)
+        logger.warning(answered)
         return None
     return response.json()
 
@@ -272,25 +280,21 @@ def get_sleeper():
             ``Player``, ``League``, ``Team``, ``Opponent``, ``Date``,
             ``Market``, ``Market Level``, ``Line``, ``Boost_Over``, and
             ``Boost_Under``.
-            Returns ``{}`` when the lines or games feed answers a non-200.
 
     Raises:
         requests.Timeout: A feed timed out on each of ``SLEEPER_ATTEMPTS`` tries
             (``requests.ConnectionError`` likewise, on a dropped connection).
+        requests.HTTPError: The lines or games feed answered a non-200.
     """
     offers = {}
-    res = _sleeper_fetch_json(SLEEPER_AVAILABLE_URL)
-    if res is None:
-        return offers
+    res = _sleeper_fetch_json(SLEEPER_AVAILABLE_URL, required=True)
     leagues = {x["sport"] for x in res}
 
     alt = _sleeper_fetch_json(SLEEPER_ALT_URL)
     if alt is not None:
         res.extend(alt)
 
-    games_payload = _sleeper_fetch_json(SLEEPER_GAMES_URL)
-    if games_payload is None:
-        return offers
+    games_payload = _sleeper_fetch_json(SLEEPER_GAMES_URL, required=True)
     games = _sleeper_games_map(games_payload)
     for pick in _sleeper_team_picks(games_payload, games):
         offers.setdefault(pick["League"], {}).setdefault(pick["Market"], []).append(pick)

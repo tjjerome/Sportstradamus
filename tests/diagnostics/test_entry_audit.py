@@ -155,7 +155,7 @@ def test_audit_reports_unevaluated_board_without_retained_rows(tmp_path, monkeyp
     stamp = pd.Timestamp(DATE) + pd.Timedelta(hours=14)
     entry_boards.capture_board(frame, [], stamp, stamp)
     frame.iloc[:0].to_parquet(history)
-    result = CliRunner().invoke(main, [str(history), "--since", str(DATE), "--until", str(DATE)])
+    result = CliRunner().invoke(main, [str(history), "--start", str(DATE), "--end", str(DATE)])
     assert result.exit_code == 0, result.exception
     assert "Paper passes on 0 of 1 eligible Boards" in result.output
     assert "Captured Board gaps to fair app prices over 1 active" in result.output

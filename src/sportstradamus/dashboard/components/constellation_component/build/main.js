@@ -42,6 +42,7 @@
   const chartDiv = document.getElementById("chart");
   const card = document.getElementById("card");
   const said = document.getElementById("said");
+  const failed = document.getElementById("failed");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CONFIG = { displayModeBar: false, scrollZoom: false, responsive: true };
   const LOWER_CONFIG = { staticPlot: true, responsive: true, displayModeBar: false };
@@ -113,6 +114,14 @@
 
   // --- Figure layers -----------------------------------------------------------
   function render(args) {
+    // The page takes plotly from a CDN. When that download failed there is nothing to draw the
+    // map with, so the frame says so in place of a blank map.
+    if (!window.Plotly) {
+      stage.hidden = true;
+      failed.hidden = false;
+      setFrameHeight(failed.offsetHeight + FRAME_PAD);
+      return;
+    }
     // Streamlit re-sends unchanged args after a frame-height change, and drawing them again would
     // redraw the map for nothing and close a docked card.
     const last = pending && pending.args;

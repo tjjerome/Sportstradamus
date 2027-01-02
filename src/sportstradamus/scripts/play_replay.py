@@ -122,7 +122,8 @@ def _fit_check(
     "data/runtime/parlay_hist).",
 )
 @click.option(
-    "--since",
+    "--start",
+    "since",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=realized.COUNT_ONCE_FROM.strftime("%Y-%m-%d"),
     show_default=True,
@@ -130,7 +131,8 @@ def _fit_check(
     "holds both sides' payouts and the opponent that names a leg's game from 2026-10-05.",
 )
 @click.option(
-    "--until",
+    "--end",
+    "until",
     type=click.DateTime(formats=["%Y-%m-%d"]),
     default=None,
     help="Last game date scored (default: every settled leg).",

@@ -5,6 +5,123 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-31
+
+### Breaking
+- `sportstradamus.spiderLogger` is `sportstradamus.helpers.plain_log`: same logger, handlers and uncaught-exception hook under a snake-case name. A script importing the old name must be updated.
+- `dashboard/slip_engine.py` is `strategies/slip_engine.py`, and `NFL_REGULAR_SEASON_WEEKS` lives in `helpers.config`: the bettor ledger no longer imports the dashboard and NFL stats no longer import a collector.
+- `tail-scorecard`, `realized-replay`, `play-replay` and `feature-parity` are commands of a new `sportstradamus report` group; they left `admin`, which keeps archive and data maintenance.
+- One spelling per option. Date windows are `--start` / `--end`: `report play-replay` and the `dashboard_pillars`, `entry_recheck` and `entry_audit` scripts (were `--since` / `--until`), `simulate validate` (was `--from` / `--to`), `report realized-replay --live-start` / `--live-end` (were `--live-since` / `--live-until`). Output paths are `--out`: `admin merge-archives`, `comp_feature_stability`, `optimize_comp_weights` (were `--output`).
+- Removed: `scripts/reset_stat_structs.py`: asked for every league it rebuilt only the NFL, its seasons stopped at 2025, and no command, doc or job named it.
+- Removed: `strategies.kelly.joint_kelly_portfolio` and `KellyCandidate`, which nothing called, and with them the `cvxpy` dependency.
+- Removed: `admin backfill-history-eras` and `scripts/backfill_history_eras.py`: nothing read the `history_eras.parquet` it wrote.
+- Removed: the names `sportstradamus.strategies` re-exported (`construct_entries`, `fractional_kelly_stake` and five more); nothing imported them there. Import each from its module.
+- Removed: `fetch fp import-curl --weekly/--season-long`, the catalog field `weekly` and the cadence column of `fetch <source> list`: `run`, `backfill` and `season` fetched both kinds alike.
+- Removed: the catalog fields `method` and `json_body`, and the method in `fetch <source> list`, `run --dry-run` and the run report: every collector request is a GET.
+- A slip's bankroll and stake are `Decimal` from the bankroll widget to the saved file: `user_slips.parquet` and `user_slips_settled.parquet` hold them as `decimal128(12, 2)`. A file with float columns reads as the same amounts and is converted by the next save, delete or nightly archive.
+- `sportstradamus.training` re-exports nothing; import each name from its own module. `prophecize` and `reflect` no longer load torch and the training command at import, and `meditate`'s `UserWarning` filter and numpy divide/invalid silence apply only inside `meditate`. Every command now prints a Python stack when a native library kills it (`faulthandler`, enabled in `sportstradamus/cli.py`); only jobs that imported the training command had it.
+
+### Added
+- `admin backfill-gamelog --dry-run` counts the rows and games a run would fill; it fetches and writes nothing.
+
+### Changed
+- `prophecize` reads the board's consensus and reference lines in one archive read a slate (`Archive.get_slate_lines`) and matches a game's legs to their board rows once a game; the board is the same, the line read about a sixth of its time and the partner lists under half.
+- Receipts' Edge captured header tip says what the number is, the share of the claimed edge that came true on the legs a sportsbook priced; its formula no longer reproduced from the Hit and Model columns beside it, which count every leg.
+- Lab Diagnostics' Simulation health checks show Status, Check and Detail alone on a phone; seven columns left each word a letter or two a line.
+- Receipts' entry simulator keeps Flex, Sleeper and Estimated payouts in an expander under its table, and Lab EV Fit keeps the weights' standard errors in one under its table and the play record's dates and bounds in two; every column at once ran each table off its right edge.
+- A blank cell prints a dash, as the Board's does, in Lab EV Fit's two tables, Lab Training's tabs and Diagnostics' Game line replay; each printed "None". Their rates now show two decimals throughout (37.50%, once 37.5%).
+- Lab Training's Ship gates tab shows Gate 4's statistic and its bar (`g4_pit_ks`, `g4_pit_ks_max`), which `model_stats.parquet` held and the tab left out.
+- Lab Training's lifecycle funnel and Lab Correlations' pair matrix drop the empty band above and under each, plotly's room for a title and an axis neither has; above, each keeps the height of the chart toolbar.
+- Receipts' backtest chart draws its four strategies in the chart palette (slots 6, 1, 5 and 3); one line was the brand gold, which is never a data mark.
+- Nine reference lines on Receipts' and the Lab's charts take the gray token; they were plotly's keyword `gray` (#808080).
+- Lab Diagnostics' Skill bars keep a red or blue step at zero skill; the ramp's cream middle read as a missing value.
+- Receipts' running-units chart labels days on a window of a month or less (each day up to ten, then each week); it ticked by month alone, so a one-week window showed no date.
+- The worst-month label on Receipts' running-units chart is set in `theme.RED_TEXT`, the red that clears AA at small sizes; its dot stays `RED`.
+- The Receipts hero's rule kicker is a tab stop, so a tap or a Tab reaches the rule's wording its hover title held; the Lab's section notes and what its charts leave out get the same route through the shared section heading.
+- The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.
+- The themed grids rerun the page on a row click alone (`update_on`), no longer on every sort and filter, and state their own `autoSizeStrategy`; streamlit-aggrid's deprecated `update_mode` and `fit_columns_on_grid_load` are gone.
+- A league with no game-line model file logs a warning when its games are priced.
+- A game-line tilt the optimiser cannot fit logs a warning naming the game.
+- The confirm walk prints the cause when a read-back leg fails closed on an unreadable file.
+- The sweep board's `code_rev` comes from `helpers.provenance.git_sha`, the stamp every other artifact uses; `git_sha` asks git in the package's own folder, so a job started outside the checkout no longer stamps "unknown".
+- `double_poisson.py` clamps phi to `helpers.distributions`' `DP_PHI_FLOOR` and `DP_PHI_CEILING` instead of its own copies; the centered SkewNormal docstring states the 0.99 skew bound the code applies.
+- The parlay history's upsert and read, the book stamp and the settled-slip archive stack frames through `helpers.frames.concat_rows`: same stored dtypes, no pandas concat `FutureWarning`.
+- Serving and the volume head find a model pickle through `helpers.io.model_pickle_path`, as training does.
+- The odds archive runs its schema upgrade once per schema version (a `schema_version` table it stamps), not on every connect; an unstamped archive is upgraded and stamped on its next writable connect.
+- Small red text on a panel (Tonight's locks-soon kicker, a stat strip's losing delta, a floating slip's Under letter) takes a new `theme.RED_TEXT` token, `#E7555A`: 4.69:1 on the surface, where `redColor` is 4.31:1 and AA asks 4.5. `redColor` stays for marks, fills and large text.
+- Tonight cards and the phone Board's offer cards are edged in the border token; they wore `#3a3450`, a purple from the mock-up that DESIGN.md does not hold.
+- The offer dialog's line slider draws the app line, its knob and label, the projection mark and the boost notch in the text token; they were pure white.
+- The star map's four colours of its own are theme tokens: a slip star's caption is the text token (was `#C7CEDA`), a lens star the fit did not price is `GRAY_SECONDARY` (was `#5f6b80`), and the two team tags are the diverging ramp's light warm and cool steps (were `#e2909b` and `#8ea6c9`).
+- Streamlit's Deploy button and its other developer options (rerun, clear cache) no longer show: `.streamlit/config.toml` sets `[client] toolbarMode = "viewer"`. They showed on localhost only.
+- Every Cinzel label in the theme and the custom components is at least 11px: kickers, stat-strip and kicker-stat labels, the Tonight card kicker, the offer dialog's stat names, the phone card's alt tag, the astrolabe's labels, the line slider's side marks and the Receipts hero's labels ran from 9 to 10.5px. The astrolabe's label column widens to keep ALL HIT on one line.
+- A note that lived in a hover title alone opens on a tap or a Tab too: a hinted section heading, a titled stat, the empty-state eclipse, a chart's seal and its legend glyphs take focus and print the title under themselves while they hold it.
+- Margins, paddings and gaps in the theme stylesheet, the page chrome and the four custom components sit on the 4 / 8 / 12 / 16 / 24 scale: each off-scale value moved to the nearest step, a tie to the smaller, except a button's padding, which took the larger.
+- A phone Board card keeps its open and add buttons at its right edge: a long strip wraps inside the card, where it used to push them onto a row of their own.
+- The Games hero leaves out a Total or Spread no book has posted, where it printed a dash over the forecast panel's own figures.
+- The Games win bar parts its sides with a gap, and the away side takes the text token's neutral where the two team colours are close (two reds read as one bar).
+- Desktop Board grid: a game line's Market cell is blank (its label already names the market), League is hidden while one sport or one league is chosen, the Move trace is drawn 48px wide in a 120px column, and the grids' text cells load Spectral inside their own frame.
+- The offer dialog's charts draw the offer's line, the projection point and its label in the text token, not pure white.
+- Games hero and forecast panel, the phone slip dock and the Receipts ticket rail keep to the 4/8/12/16/24 spacing steps, and the ticket rail's corners to the 4px radius.
+- Tooling and plain libraries move to their current releases (pytest 9.2, pytest-xdist 3.9, mypy 2.5, playwright 1.66.1, pyyaml 6.0.5, idna 3.22, urllib3 2.8.1, matplotlib 3.11.2, altair 6.4, optuna-dashboard 0.21, nba-api 1.12, click 8.5); playwright's hand tools need `poetry run playwright install chromium` once.
+- numba 0.68.1 and optuna 5.1: simulated games and the seeded searches reproduce exactly, the search now naming the independent TPE that optuna 5 stopped defaulting to. lightgbm stays at 4.6.0 and nflreadpy at 0.1.5; the reasons sit beside their pins.
+- ruff 0.17.8, its one new rule (`PLR0917`, positional parameters) ignored beside `PLR0913`; the lock drops cvxpy and its solvers; CI's secret scan is gitleaks-action v3. pyarrow stays at 23.0.1: 26 will not import under NumPy 1.
+
+### Fixed
+- `prophecize`'s history stage holds about two whole copies of the year of history at its peak, where it held about six: the upsert sorts and dedups the thirteen columns it decides on and takes the surviving rows once, the stored frame is let go as soon as its rows are concatenated, and the read hands back the gigabyte of decode buffers pyarrow keeps after freeing them. On the 1.43M-row file the stage peaks at 3.0 GB, down from between 5.5 and 6.4 GB, and writes the same bytes; the production box's kernel had killed every run at that stage on 2026-12-31, after the board was published and before the history file, the ledger pool and the entry replay board were written.
+- Lab Diagnostics' interval coverage reads a zero-gated count or gamma row (ZINB, ZAGamma) from the mean before its gate; it took the stored after-gate mean as that base and so counted the gate twice. On the last 90 days' 8,914 gated rows coverage at 50/80/90% reads 86.4/98.1/99.8%, was 79.3/89.7/95.6%; other rows are unchanged.
+- `prophecize` shows the warnings its feature build raises (`model/serve.py` `match_offers` hid them all); the two a full board raised are gone at their source: an NBA game whose injury sheet lists nobody out, and a ladder rung whose side the app does not post.
+- `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
+- `bet ledger-commit` on a board over two hours old answers in one line (run `prophecize`) and exits 1; it ended in a traceback.
+- `report realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
+- `scripts/run_job.sh` takes its lock folder from `SPORTSTRADAMUS_LOCK_DIR`, the name `helpers/locks.py` reads; under its own `LOCK_DIR`, setting either left the shell and Python locking different files.
+- `backfill_historical_odds --check-all` logs a bought date as `YYYY-MM-DD`, as every other run does, so a date is not bought twice; an older resume log is read in either format and rewritten in the one, atomically.
+- `bankroll.parquet`'s `n_entries_pending` counts the slate's committed entries the trajectory still holds unsettled; every row had carried a placeholder 0 (rows written before stay 0).
+- `prophecize --contest-variant` help no longer names a `bet pickem` path through `prophecize` or a 2-3 / 4-6 leg split the pools do not have.
+- A job's Healthchecks ping carries a `notes:` line from the run's NOTE lines (`scripts/stage_summary.sh`): `prophecize` counts there the captures it could not write (lineup, weather, injury, Underdog poll), which were only an ERROR in the log, and `meditate`'s ship-gate warnings show there too. Neither changes the job's exit status.
+- `fetch fp|ctg|savant run` (and `fetch fp backfill|season`) exits non-zero when every endpoint comes back empty and none holds rows on disk, so a lapsed login no longer passes as a green `fp fetch` stage; empty replies for an NFL week not yet played still pass.
+- A non-200 from Sleeper's lines or games feed fails prophecize's `score Sleeper` stage, as a timeout does; the stage used to pass with an empty Sleeper board.
+- `reflect` says "failed" for a grade or settle stage that failed, in its closing line (once "Parlays: None resolved.") and in a `failed` list in `resolve_meta.json`, which it now writes even when the history grade fails; Lab Diagnostics warns under its timestamp.
+- `fetch fp import-curl` refuses a curl that is not a GET; it used to record a POST and its body, which `run` then sent as a GET.
+- `fetch fp|ctg|savant run --refetch` (and `fetch fp backfill|season --refetch`) keeps the stored snapshot when the reply is empty, and records the reply as `empty`; it used to write the empty table over the rows.
+- A blank `Win Prob` scores as missing in the Brier skill scores and the Murphy decomposition; `Model EV` no longer stands in for it.
+- Lab Diagnostics' interval coverage draws a SkewNormal prediction from its own curve (sigma, served skew, gate), where it read a Gamma with sigma as the shape.
+- Adding a leg from the offer dialog's Correlated tab redraws the page, so the slip's count on the phone dock reads the new slip at once; the dialog comes back on that tab.
+- Receipts' Edge captured reads the hit, model and book rates on the same legs, those a sportsbook priced; it set every leg's hit rate against the book rate of the priced ones.
+- A leg no sportsbook prices has no consensus edge: it is out of the strategy backtest's pool, where it passed as a coin flip at any payout over 2, and its Cons Edge cell on the Board reads a dash.
+- The astrolabe's Lift and Edge legend dots take the color of the arc and the bead they key, red below zero; Lift was always gold and Edge always green.
+- The astrolabe's sparkles peak at 0.7 opacity, DESIGN.md's cap for a twinkle; they reached 0.8.
+- The starfield no longer shows behind the Games forecast panel's scores and chances: the panel takes the page's ground, as a table does (DESIGN.md §3, never behind a stat grid).
+- A slip float that fails to open says why under its buttons: no picture-in-picture in the browser, not allowed for the page, a tap that had expired, or the browser's own message; it said "This browser can't float a slip" for every cause.
+- The Games star map says in one line that it did not load when the Plotly script cannot be downloaded; the frame was blank.
+- Receipts and Lab Correlations warn under their timestamp when the nightly run failed a grade or settle stage, as Lab Diagnostics does; the fresh timestamp alone read as up to date.
+- A Receipts ticket shows cents on a stake or return under $10; whole dollars read a $0.40 stake as $0.
+- A screen reader hears a name, not an icon's code, on the phone slip dock's toggle, the Games lock toggle, a phone Board card's Detail and Add buttons and the shelf's View, Edit and Delete; each still shows its icon alone.
+- Receipts by-side ROI heat cells: text clears 4.5:1 on all four fills (it ran 1.96 to 4.15). The two light fills take dark text; the two strong fills move one step deeper on the diverging ramp, where the light text clears it.
+- A phone Board card's Kelly and projection (app gap on a line) open under its EV ring on a tap or Enter; they sat only in a hover title, which a phone never shows.
+- The shelf's Edit and a game script's Load take a second press over legs not yet locked, as Delete does; each replaced them without a word. A reopened slip says "Editing a locked slip" beside its lock.
+- The Board's sort, search and filters are still set after a look at another page; each reset on the way back. The Win % and EV range sliders still start over.
+- The offer dialog's context strip sets a lean against the bet (team total, opponent defense) in the lighter red that clears 4.5:1 on a panel.
+- A weekly simulation refit whose pilots' leans carried nothing is refused and the held table stays; it wrote a spread that was not a number, or one from a division by zero.
+- Every MLB statsapi read (schedule, teams, box score, players) gives up after `REQUEST_TIMEOUT_S`; a hung MLB host held the board run and the nightly update for good.
+- A hockey side with one listed goalie (a new team before anybody has been in net for it) is simulated with him as starter and relief; its game raised `IndexError`.
+- The NFL loaders (player stats, snap counts, schedule, the FantasyPoints loader's play-by-play aggregates and id table) read only a network or file error (`OSError`, or a transfer cut off mid-file) as no data; a changed column or a mistake of ours raises instead of passing for an empty week. The season play-by-play, Next Gen Stats and player-id downloads behind the NFL season aggregates follow the same rule.
+- A dobbersports game page the NHL update cannot fetch raises an error naming the page; it raised `TypeError` from the date parse.
+- A failed read of the NFL schedule behind the comp and FantasyPoints week lookup raises; it answered week 18 of the season for every date until the process ended.
+- An NFL backfill over rows of another season no longer moves `season_start`: each row is parsed from its own season's files, and a 404 is read as "not published yet" only for this season's.
+- The replay keeper (`simulation/monitor.py`) and the NFL update's first rows no longer take a column's type by pandas' rule for an empty frame in a concat, which pandas 3 changes; the frames written keep the types they had and the FutureWarning is gone from both.
+- The short-line drop on yards markets exempts only a real "A vs. B" matchup, not any name with "vs" and one more character.
+- The two-part CDF correction raises on a positive value whose role and position group the blob never fitted, where it returned unset memory.
+- Training no longer stops on a test set whose settled rows all went one way.
+- `model_stats` fills `ece_equal_mass`, `ece_null_bias`, `ece_debiased`, `g1_ci_lo/hi` and `g1_ci_lo/hi_oracle`, blank until now, from the gate layer's values.
+
+### Removed
+- `CookieClient.post` and the collector client's JSON request body: no catalog entry has been a POST since `import-curl` began refusing them.
+- The simulation's readers for weekly tables older than football's layout 4 and basketball's 6, for a table with no layout stamp, and for a stored game from before score windows; both boxes hold the current layouts.
+- `--confirm`'s league activation guard, empty since MLB and NHL went live.
+
+### Security
+- A guard test pins why CI's audit may ignore the LightGBM SHAP advisory (GHSA-fhjh-xqqj-cjf5): only `training/shap.py` imports `shap`, and no module asks a booster for contributions.
+
 ## [5.0.0] - 2026-12-28
 
 A cleanup release: nine review passes over the whole codebase and new permanent gates. Major

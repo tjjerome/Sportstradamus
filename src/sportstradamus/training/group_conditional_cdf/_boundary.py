@@ -179,6 +179,12 @@ def apply_models(
             models["role_boundary"][role_name]["nonpositive"], conditional[lower_side]
         )
         local_groups = groups[mask]
+        unmapped = ~lower_side & ~np.isin(local_groups, positive_groups)
+        if unmapped.any():
+            raise ValueError(
+                f"two-part calibration has no positive CDF map for "
+                f"{sorted(set(local_groups[unmapped].tolist()))}"
+            )
         for group in positive_groups:
             group_mask = (~lower_side) & (local_groups == group)
             if not np.any(group_mask):

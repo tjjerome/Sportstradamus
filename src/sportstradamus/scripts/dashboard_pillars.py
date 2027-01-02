@@ -226,8 +226,8 @@ def summary(rows: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
 
 @click.command()
 @click.argument("history", type=click.Path(exists=True, path_type=Path))
-@click.option("--since", type=click.DateTime(), default=_FIRST)
-@click.option("--until", type=click.DateTime(), required=True)
+@click.option("--start", "since", type=click.DateTime(), default=_FIRST)
+@click.option("--end", "until", type=click.DateTime(), required=True)
 def main(history: Path, since: datetime, until: datetime) -> None:
     """Compare the recorded dashboard with shadow fits using HISTORY parquet."""
     start = max(

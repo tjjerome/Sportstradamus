@@ -1993,6 +1993,36 @@ def test_a_widened_axis_gets_its_own_journal_instead_of_crashing(monkeypatch, tm
     assert len(list(tmp_path.glob("NBA_DREB.*.log"))) == 2
 
 
+def test_a_trial_a_killed_run_left_running_does_not_steer_the_resumed_search(monkeypatch, tmp_path):
+    """A ``meditate`` killed mid-trial leaves that trial RUNNING in the cell's journal for good.
+
+    optuna 5 made ``constant_liar`` the sampler's default, which counts such a trial as an
+    observation: the resumed search then proposes other corners than the journal's finished
+    trials alone would give, as every journal written under optuna 4 was searched.
+    """
+    monkeypatch.setattr(tpe_search, "_STUDY_ROOT", tmp_path)
+    families = ("SkewNormal", "ZINB")
+
+    def corner(trial):
+        family = trial.suggest_categorical("family", families)
+        depth = trial.suggest_float("depth", 0, 1)
+        return (depth - 0.3) ** 2 + (family == "ZINB")
+
+    # Enough finished trials that the sampler models them; before that it draws at random.
+    for market in ("DREB", "OREB"):
+        tpe_search.cell_study("NBA", market, families).optimize(corner, n_trials=15)
+    killed = tpe_search.cell_study("NBA", "DREB", families).ask()
+    killed.suggest_categorical("family", families)
+    killed.suggest_float("depth", 0, 1)
+
+    proposed = {}
+    for market in ("DREB", "OREB"):
+        trial = tpe_search.cell_study("NBA", market, families).ask()
+        corner(trial)
+        proposed[market] = trial.params
+    assert proposed["DREB"] == proposed["OREB"]
+
+
 def test_a_cell_killed_mid_search_keeps_the_corners_it_already_trained(monkeypatch, tmp_path):
     """Every scored corner reaches the board CSV immediately, not once the cell finishes.
 

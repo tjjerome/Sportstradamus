@@ -144,6 +144,22 @@ def test_cli_rejects_a_meta_path_that_names_no_file(tmp_path):
     assert "does not exist" in result.output
 
 
+def test_cli_main_refuses_a_typed_gate_path_that_names_no_file(tmp_path):
+    """Once read as 'nothing graduated': every main cell was demoted and the file rewritten."""
+    meta_path = tmp_path / "stat_meta.json"
+    _write(meta_path, {"NBA": {"PTS": _meta_cell("SkewNormal", "main", "ratio_meanyr")}})
+    before = meta_path.read_text()
+
+    for option in ("--model-stats", "--live-metrics"):
+        result = _invoke(
+            ["--branch", "main", "--meta", str(meta_path), option, str(tmp_path / "typo.parquet")]
+        )
+
+        assert result.exit_code == 2, result.output
+        assert "does not exist" in result.output
+        assert meta_path.read_text() == before
+
+
 def test_cli_devel_validates_and_summarizes(tmp_path):
     meta_path = tmp_path / "stat_meta.json"
     _write(
@@ -415,9 +431,10 @@ def test_cli_prune_dry_run_names_the_pickle_of_a_cell_it_would_demote(tmp_path, 
     (models / "NBA_PTS.mdl").write_text("x")
     meta_path = tmp_path / "stat_meta.json"
     _write(meta_path, {"NBA": {"PTS": _meta_cell("SkewNormal", "main", "ratio_meanyr")}})
-    # No model stats: nothing has graduated, so the main cell is demoted.
-    args = ["--branch", "main", "--meta", str(meta_path), "--prune"]
-    args += ["--model-stats", str(tmp_path / "ms.parquet")]
+    # Model stats holding no cell: nothing has graduated, so the main cell is demoted.
+    ms = tmp_path / "ms.parquet"
+    pd.DataFrame({"league": [], "market": [], "ship": []}).to_parquet(ms, index=False)
+    args = ["--branch", "main", "--meta", str(meta_path), "--prune", "--model-stats", str(ms)]
 
     dry = _invoke([*args, "--dry-run"])
 

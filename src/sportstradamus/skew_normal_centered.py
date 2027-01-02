@@ -80,7 +80,8 @@ class CenteredSkewNormalTorch(SkewNormalTorch):
     r"""Skew-Normal constructed from centered parameters (mean, sd, gamma1).
 
     The centered parameters — predictive mean, standard deviation, and Pearson
-    skewness :math:`\gamma_1 \in (-0.9952, 0.9952)` — are mapped to the direct
+    skewness :math:`\gamma_1 \in (-0.99, 0.99)` (``GAMMA1_MAX``, inside the
+    attainable :math:`\pm 0.9952`) — are mapped to the direct
     :math:`(\xi, \omega, \alpha)` by the closed-form inversion
 
     .. math::

@@ -16,12 +16,14 @@ precision-weighted by variance, in mean/std space (which is what lets the DPO ``
 through it); ``scale_team_volume_to_budget`` is the NBA/NHL minute-budget derivation on top.
 """
 
+import pickle
 import warnings
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus.helpers import io
 from sportstradamus.helpers.distributions import dp_log_pmf_grid
 from sportstradamus.helpers.io import VOLUME_STATS
 from sportstradamus.model.model_prob import decode_skewnormal
@@ -321,6 +323,28 @@ def test_position_filter_drops_out_of_position_players(_stub_start_values):
         != stub.playerProfile.loc["B", "proj carries mean"]
     )  # NaN: B is position 2
     assert stub.playerProfile.loc[["A", "C"], "proj carries mean"].notna().all()
+
+
+def test_an_uncached_volume_model_is_read_from_the_shared_models_folder(
+    monkeypatch, tmp_path, _stub_start_values
+):
+    """Serving and the volume head find a cell's pickle through one path builder."""
+    idx = ["A", "B"]
+    params = pd.DataFrame({"mu": [3.0, 8.0], "phi": [1.5, 0.8]}, index=idx)
+    player_stats = pd.DataFrame({"Home": [1, 0], "f1": [0.4, 0.5]}, index=idx)
+    filedict = {
+        "model": _StubModel(params),
+        "distribution": "DPO",
+        "target_normalization": "none",
+        "expected_columns": player_stats.columns.tolist(),
+    }
+    monkeypatch.setattr(io, "MODELS_DIR", tmp_path)
+    with open(io.model_pickle_path("NFL", "carries"), "wb") as outfile:
+        pickle.dump(filedict, outfile)
+    stub = _Stub("NFL", player_stats, pd.DataFrame({"keep": [1, 2]}, index=idx), {})
+
+    assert load_volume_model_params(stub, _OFFERS, "carries", _DATE) is True
+    assert stub.playerProfile["proj carries mean"].notna().all()
 
 
 def test_missing_pickle_returns_false_and_leaves_profile_untouched():

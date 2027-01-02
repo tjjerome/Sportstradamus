@@ -17,16 +17,8 @@ from sportstradamus.simulation.sampling import cumulative_rows
 # The spread of a team's form the weekly fit's pilots are drawn at, on the log scale its
 # strength shift is on; the fit reads the league's own off them (``anchor.fit_form``).
 FORM_START = 0.12
-# What a table fitted before the usage focus was (layout 2) is read at until its refit: the
-# focus at which the old hand-set lean spread a 0.2 target share and a 0.6 carry share.
-UNFITTED_FOCUS = {
-    "targets": 100.0,
-    "red zone targets": 100.0,
-    "designed carries": 33.0,
-    "red zone carries": 33.0,
-}
 # The spread of a team's pass-or-run lean across games, in log odds, that the weekly fit's
-# pilots are drawn at and a table fitted before the lean was (layout 3) is read at.
+# pilots are drawn at.
 PASS_LEAN_START = 0.2
 # How a team's form loads on each part of its offense: full weight on completion odds, half
 # on yards gained, and against the sacks and interceptions a struggling offense gives up.

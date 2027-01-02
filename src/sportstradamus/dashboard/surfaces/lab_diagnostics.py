@@ -76,7 +76,7 @@ _COVERAGE_TOLERANCE = 0.05
 _START_HERE_COUNT = 3
 
 # The columns interval coverage reads: caching on them alone keeps the cache key's hash small.
-_COVERAGE_COLS = ["Dist", "CV", "Projection", "Model Param", "Gate", "Actual"]
+_COVERAGE_COLS = ["Dist", "CV", "Projection", "Model Param", "Served Skew", "Gate", "Actual"]
 # Filter settings kept: enough to flip between a few windows without recomputing.
 _COVERAGE_CACHE_ENTRIES = 4
 
@@ -212,11 +212,11 @@ else:
         height=min(720, max(200, 40 + 32 * len(market_df))),
     )
     st.download_button(
-        ":material/download:",
+        "Export the market table (CSV)",
         partial(market_df.to_csv, index=False),
         "market_diagnostics.csv",
         "text/csv",
-        help="Export the market table (CSV)",
+        icon=":material/download:",
         type="tertiary",
     )
 

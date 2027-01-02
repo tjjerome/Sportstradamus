@@ -23,10 +23,10 @@ from tqdm import tqdm
 from sportstradamus.blend.ev_stamp import stamp_records
 from sportstradamus.game_lines import EARLY_WINDOWS
 from sportstradamus.helpers import LazyArchive, team_code
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.model.serve import archive_markets, score_league
 from sportstradamus.simulation import LEAGUES as SIMULATION_LEAGUES
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_scores import lineup_games, match_game
 

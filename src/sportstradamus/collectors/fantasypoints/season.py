@@ -39,11 +39,9 @@ from sportstradamus.collectors.fantasypoints.source import (
     split_period_params,
 )
 from sportstradamus.collectors.fantasypoints.transform import (
-    NFL_REGULAR_SEASON_WEEKS,
     extract_rows,
     parquet_path_for_spec,
     parse_table_response,
-    write_parquet,
 )
 from sportstradamus.collectors.report import (
     RESULT_EMPTY,
@@ -53,9 +51,11 @@ from sportstradamus.collectors.report import (
     RunResult,
     build_url,
     existing_parquet_rows,
+    write_snapshot,
 )
 from sportstradamus.collectors.transport import CookieClient
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers.logging import get_logger
 
 # Set on a response the API cut off at its row cap (``x-result-cap``);
@@ -113,6 +113,7 @@ def fetch_season(season, only, refetch, catalog_path, log_level) -> None:
         command="season",
         extra={"season": season, "refetch": refetch},
         log=log,
+        expect_rows=FP_SOURCE.expects_rows(season=season, week=1),
     )
 
 
@@ -142,7 +143,6 @@ def _fetch_season(
         RunResult(
             name=spec.name,
             url=spec.url,
-            method="GET",
             status=RESULT_SKIPPED,
             season=season,
             week=folder_week,
@@ -177,7 +177,7 @@ def _fetch_window(
             **split_period_params(season=season, folder_weeks=weeks),
         },
     )
-    make_result = partial(RunResult, name=spec.name, url=url, method="GET", season=season)
+    make_result = partial(RunResult, name=spec.name, url=url, season=season)
     body, err = dispatch.dispatch_capturing_errors(
         FP_SOURCE, client, spec, season=season, week=weeks[0], split_weeks=weeks, log=log
     )
@@ -210,7 +210,7 @@ def _fetch_window(
             season=season,
             week=_mode_and_week(folder_week)[1],
         )
-        write_parquet(df.drop(columns=_WINDOW_SHARE_COLS, errors="ignore"), paths[folder_week])
+        write_snapshot(df.drop(columns=_WINDOW_SHARE_COLS, errors="ignore"), paths[folder_week])
         status = RESULT_EMPTY if df.empty else RESULT_OK
         results.append(
             make_result(status=status, week=folder_week, rows=len(df), path=str(paths[folder_week]))

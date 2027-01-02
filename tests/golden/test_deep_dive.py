@@ -37,12 +37,12 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.legs import find_offer_idx
-from sportstradamus.dashboard.slip_engine import rho_map, score_slip
-from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED, RED_TEXT, TEXT
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.correlation import corr_partners
+from sportstradamus.strategies.slip_engine import rho_map, score_slip
 from tests.golden.sim_game_rows import sim_games
 
 _SIM_SCAR = '<div class="celestial-kicker">◈ Game simulation — coming</div>'
@@ -213,6 +213,19 @@ def test_the_strips_shape_glyph_has_a_name(monkeypatch):
     assert 'role="img" aria-label="Shootout: ' in _one(blocks, 'class="detail-strip"')
 
 
+def test_a_lean_against_the_bet_reads_in_the_red_set_for_small_text(monkeypatch):
+    """Red is 4.31:1 on the dialog's panel, under AA for the strip's small figures: a lean
+    against the bet takes the lighter red, and one toward it stays green."""
+    against, toward = (
+        _one(blocks, 'class="detail-strip"')
+        for blocks in _player_dialogs(
+            monkeypatch, _offer(Bet="Over", DVPOA=-0.05), _offer(Bet="Under", DVPOA=-0.05)
+        )
+    )
+    assert f'<span style="color:{RED_TEXT}">-5.0%</span>' in against
+    assert f'<span style="color:{GREEN}">-5.0%</span>' in toward
+
+
 def test_the_win_cell_reads_the_players_own_team_and_its_moneyline_chance(monkeypatch):
     """The strip once printed the game favourite's chance unlabelled, so a Miami player's
     dialog read "90% win prob" off Denver's moneyline. It reads the row's own team now,
@@ -378,6 +391,17 @@ def test_history_reads_a_game_on_an_integer_line_as_a_push(monkeypatch):
     df = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
     assert df["Side"].tolist() == ["Over", "Push", "Under"]
     assert _side_scale(history_chart(df, 20.0)) == _SIDE_SCALE
+
+
+def test_the_deep_dive_charts_draw_no_mark_in_pure_white(monkeypatch):
+    """DESIGN §2 has no pure white: the offer's line and the projection take the text token."""
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: _GAMELOG)
+    history = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
+    model = _chart_frames(_line_detail(monkeypatch, _TOTAL, sim_games()))[1]
+    drawn = json.dumps([model, history_chart(history, 20.0).to_dict()]).lower()
+    assert "#ffffff" not in drawn and '"white"' not in drawn
+    marks = {layer["mark"]["type"]: layer["mark"]["color"] for layer in model["layer"][-3:]}
+    assert marks == {"rule": TEXT, "point": TEXT, "text": TEXT}
 
 
 def _history():  # an AppTest script body: it runs without this module's imports
@@ -880,15 +904,19 @@ def _correlated():  # an AppTest script body: it runs without this module's impo
     import streamlit as st
 
     from sportstradamus.dashboard.components.deep_dive_tabs import render_corr_tab
-    from sportstradamus.dashboard.components.slip_state import init_slip_state
+    from sportstradamus.dashboard.components.slip_state import init_slip_state, show_notice
 
     init_slip_state()
+    # As app.py draws them: the shelf's notice and the slip's count ahead of the page.
+    show_notice()
+    st.caption(f"{len(st.session_state['slip_legs'])} in the slip")
     render_corr_tab(st.session_state["offer"], st.session_state["offers"])
 
 
 def test_a_partners_add_button_reports_what_it_did(monkeypatch, tmp_path):
-    """The first press adds the partner and says so, a second says it is there already, and
-    the button is off while the slip holds another app's legs, which no press could join."""
+    """The first press adds the partner and says so, and the count drawn ahead of the tab
+    reads the new slip; a second says it is there already; and the button is off while the
+    slip holds another app's legs, which no press could join."""
     for name in ("CURRENT_GAME_CORR_PATH", "CURRENT_PAIR_MODIFIERS_PATH"):
         monkeypatch.setattr(f"sportstradamus.dashboard.data.{name}", tmp_path / "absent")
     offers, focus_leg, _rho = _corr_fixture()
@@ -897,16 +925,59 @@ def test_a_partners_add_button_reports_what_it_did(monkeypatch, tmp_path):
     at = AppTest.from_function(_correlated, default_timeout=15)
     at.session_state["offer"], at.session_state["offers"] = offer, offers
     at.run()
+    assert at.caption[0].value == "0 in the slip"
     for said in ("Added J. Young to slip", "J. Young is already in the slip"):
         at.button(key="corr_same_slip_0").click().run()
         assert not at.exception
         assert [toast.value for toast in at.toast] == [said]
         assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
+        assert at.caption[0].value == "1 in the slip"
 
     at.session_state["slip_legs"] = [focus_leg | {"platform": "Sleeper"}]
     at.session_state["slip_platform"] = "Sleeper"
     at.run()
     assert at.button(key="corr_same_slip_0").disabled
+
+
+def _detail_among():  # an AppTest script body: it runs without this module's imports
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
+    from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+    init_detail_state()
+    init_slip_state()
+    show_detail(st.session_state["offer"], st.session_state["offers"])
+
+
+def test_the_dialog_reopens_on_the_correlated_tab_after_an_add_there(monkeypatch, tmp_path):
+    """The add reruns the whole page, which builds the dialog anew; it opened on its first
+    tab, so a second partner meant finding the Correlated tab again."""
+    for name in ("CURRENT_GAME_CORR_PATH", "CURRENT_PAIR_MODIFIERS_PATH"):
+        monkeypatch.setattr(f"sportstradamus.dashboard.data.{name}", tmp_path / "absent")
+    for snapshot in ("line_movement", "sim_legs", "offer_details"):
+        monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_{snapshot}", pd.DataFrame)
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_game_context", lambda: _CONTEXT)
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: pd.DataFrame())
+    offers, _leg, _rho = _corr_fixture()
+    # The whole dialog reads more of a row than the tab does.
+    rest = {col: value for col, value in _PLAYER.items() if col not in offers.columns}
+    offers = offers.assign(**rest)
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_offers", lambda: offers)
+    offer = pd.concat([offers.loc[10], pd.Series({"Corr Same": [_YOUNG], "Corr Opp": None})])
+    at = AppTest.from_function(_detail_among, default_timeout=15)
+    at.session_state["offer"], at.session_state["offers"] = offer, offers
+
+    def opens_on() -> str:
+        assert not at.exception
+        [tabs] = at.get("tab_container")
+        return at.tabs[tabs.proto.tab_container.default_tab_index].label
+
+    at.run()
+    assert opens_on() == ":material/history:"
+    at.button(key="corr_same_slip_0").click().run()
+    assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
+    assert opens_on() == ":material/hub:"
 
 
 def _extract_corr_items(raw):

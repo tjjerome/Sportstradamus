@@ -29,7 +29,7 @@ from collections.abc import Sequence
 import pandas as pd
 
 from sportstradamus import data
-from sportstradamus.spiderLogger import logger
+from sportstradamus.helpers.plain_log import logger
 
 MODEL = "gfs_global"
 HOURLY_VARS: tuple[str, ...] = (

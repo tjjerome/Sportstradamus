@@ -18,7 +18,6 @@ import contextlib
 import dataclasses
 import datetime
 import math
-import sys
 from unittest import mock
 
 import numpy as np
@@ -46,9 +45,8 @@ from sportstradamus.helpers.training_quotes import (
 )
 from sportstradamus.stats import base as base_mod
 from sportstradamus.stats import combo_quote
+from sportstradamus.training import report as report_module
 from sportstradamus.training.report import write_model_stats
-
-report_module = sys.modules["sportstradamus.training.report"]
 
 _LEAGUE, _MARKET = "NFL", "receptions"
 _LINE, _EV = 4.5, 4.1
@@ -307,11 +305,12 @@ def _reported(tmp_path, frame: pd.DataFrame) -> pd.Series:
         "hist_gate": 0.0,
     }
     stats = tmp_path / "model_stats.parquet"
+    gates = {"ship": True, **dict.fromkeys(report_module.GATE_TWIN_COLUMNS.values(), 0.01)}
     with (
         mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
         mock.patch.object(report_module, "MODEL_STATS_PATH", stats),
         mock.patch.object(report_module, "MODEL_STATS_CSV_PATH", stats.with_suffix(".csv")),
-        mock.patch.object(report_module, "compute_gates", return_value={"ship": True}),
+        mock.patch.object(report_module, "compute_gates", return_value=gates),
     ):
         write_model_stats({"NBA": {"FGA": model}}, {}, {})
     return pd.read_parquet(stats).iloc[0]

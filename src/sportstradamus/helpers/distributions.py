@@ -66,13 +66,14 @@ LOGIT_CLIP_EPS = 1e-6
 # ladder: an isotonic 0 or 1 at the reference line must not pin a whole ladder.
 REFERENCE_ANCHOR_CLIP = 0.01
 
-# Double Poisson support-grid + parameter bounds. Mirror the torch constants in
+# Double Poisson support grid. Mirrors the torch constants in
 # ``sportstradamus.double_poisson`` (kept separate so this module's import graph
 # stays torch-free); cross-consistency is pinned by the numpy-vs-torch pmf
 # golden test.
 _DP_KMAX_MIN = 30
 _DP_GRID_SIGMAS = 12.0
 _DP_KMAX_CAP = 1024
+# Double Poisson phi bounds, the one home: the torch distribution clamps to these too.
 DP_PHI_FLOOR = 0.02
 DP_PHI_CEILING = 25.0
 # Newton (multiplicative fixed-point) inversion of the exact DP mean back to the

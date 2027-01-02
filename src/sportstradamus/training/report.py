@@ -91,6 +91,19 @@ IDENTITY_COLUMNS = {
     "strategy_split_fingerprint": "split_fingerprint",
 }
 
+# model_stats column -> the gate layer's name for the same value. The table has shown these
+# seven under its own names since before the gates were numbered; the Lab and the ship-gate
+# guide read them there.
+GATE_TWIN_COLUMNS = {
+    "ece_equal_mass": "g5_ece",
+    "ece_null_bias": "g5_ece_null_bias",
+    "ece_debiased": "g5_ece_debiased",
+    "g1_ci_lo": "g1_brier_diff_ci_lo",
+    "g1_ci_hi": "g1_brier_diff_ci_hi",
+    "g1_ci_lo_oracle": "g1_brier_diff_ci_lo_oracle",
+    "g1_ci_hi_oracle": "g1_brier_diff_ci_hi_oracle",
+}
+
 # Report-only book level by I6d levelling class (column suffix -> QuoteSource); no gate reads them.
 _BOOK_LEVEL_CLASSES = {
     "native": "book_direct",
@@ -428,14 +441,20 @@ def _layer_gates_from_test_set(
     if df.empty:
         return
     row.update(_book_level_columns(df))
+    gates = compute_gates(
+        df,
+        league=league,
+        market=market,
+        pred_col=SHIP_PRED_COL,
+        prior_g6_fired=prior_g6_fired,
+    )
+    row.update(gates)
+    # NaN, not the gate layer's None: these columns stay float when no cell can fill them.
     row.update(
-        compute_gates(
-            df,
-            league=league,
-            market=market,
-            pred_col=SHIP_PRED_COL,
-            prior_g6_fired=prior_g6_fired,
-        )
+        {
+            column: float("nan") if gates[source] is None else gates[source]
+            for column, source in GATE_TWIN_COLUMNS.items()
+        }
     )
 
 

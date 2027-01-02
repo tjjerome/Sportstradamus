@@ -17,6 +17,7 @@ import importlib
 import itertools
 import json
 import re
+import tomllib
 from datetime import datetime
 from pathlib import Path
 
@@ -28,7 +29,10 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus import nightly
+from sportstradamus.analysis import PROFIT_SIM_STRATEGIES
+from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.by_side import by_side_grid
+from sportstradamus.dashboard.components.profit_sim import STRATEGY_COLORS
 from sportstradamus.dashboard.components.receipts_hero import cohort_figures
 from sportstradamus.dashboard.data import get_filtered_history
 from sportstradamus.dashboard.surfaces.receipts_charts import (
@@ -36,6 +40,7 @@ from sportstradamus.dashboard.surfaces.receipts_charts import (
     rolling_accuracy_chart,
 )
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, platform_payout
+from sportstradamus.helpers.frames import concat_rows
 from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.nightly import (
     LIVE_GAP_COLUMNS,
@@ -236,6 +241,12 @@ def test_hero_shows_the_reconciled_recommended_cohort(monkeypatch, tmp_path):
     assert f"{recommended['units']:+,.0f}u · {recommended['n']:,} legs" in hero
     assert f"{recommended['roi']:+.1%}" in hero
     assert f"All posted sides in the window: {posted['n']:,} legs" in hero
+    # The rule's wording rides the kicker's hover title; a tab stop lets a tap or a Tab reach it.
+    card = next(m.body for m in at.markdown if "-edge rule (old)" in m.body)
+    assert '<div class="receipts-rule" tabindex="0" title="Model edge ≥ 5% at the platform' in card
+    # The hero's Cinzel labels hold the 11px floor the theme's do.
+    cinzel = re.findall(r"'Cinzel',serif;font-size:([\d.]+)px", card)
+    assert len(cinzel) == 7 and {float(size) for size in cinzel} == {11.0}
 
     rendered = [
         *(m.body for m in at.markdown),
@@ -281,7 +292,7 @@ def test_settled_game_lines_count_at_their_own_result_and_posted_price(monkeypat
         },
     ]
     rows = pd.DataFrame([shared | game for game in games]).reindex(columns=HISTORY_COLS)
-    at = _receipts_page(monkeypatch, tmp_path, pd.concat([HISTORY, rows], ignore_index=True))
+    at = _receipts_page(monkeypatch, tmp_path, concat_rows([HISTORY, rows], ignore_index=True))
 
     players = window(settled_offers(HISTORY), 90, NOW)
     picks = players[players["Recommended"]]
@@ -336,6 +347,15 @@ def test_the_nightly_panels_say_the_page_filters_do_not_reach_them(monkeypatch, 
         assert "every sport, whatever this page's filters" in html.unescape(heading)
 
 
+def test_a_night_that_failed_to_resolve_says_so_under_its_timestamp(monkeypatch, tmp_path):
+    """The nightly run stamps its time even when a stage failed, so the page read as up to date."""
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    meta = {"last_run": "2026-12-30T09:00:00Z", "failed": ["history", "ledger"]}
+    monkeypatch.setattr(data_module, "load_resolve_meta", lambda: meta)
+    at = _receipts_page(monkeypatch, tmp_path)
+    assert "The nightly run failed to resolve: history, ledger." in [w.value for w in at.warning]
+
+
 def test_cohort_figures_carry_explicit_signs():
     gain = cohort_figures(
         {
@@ -376,10 +396,42 @@ def test_cohort_figures_carry_explicit_signs():
 
 
 def test_edge_captured_is_the_realized_share_of_the_claimed_edge():
-    grid = by_side_grid(by_split(settled_offers(HISTORY)), "cell")
+    stats = by_split(settled_offers(HISTORY))
+    grid = by_side_grid(stats, stats, "cell")
     row = grid[(grid["Cell"] == "NBA/REB") & (grid["Side"] == "Under")].iloc[0]
     # B alone hit on a 0.64 read over a 0.52 book: (1 - 0.52) / (0.64 - 0.52).
     assert row["Edge captured"] == pytest.approx(4.0)
+
+
+def test_edge_captured_reads_hit_model_and_book_on_the_legs_a_book_priced(monkeypatch, tmp_path):
+    """A recommended leg no book priced has a result and a read but no book rate: counted in
+    the first two alone it moved the ratio of the four Over legs a book did price."""
+    unpriced = ("U", "NBA", "2026-09-28", "PTS", 20.5, "Over", "Sleeper", 1.75, 0.62, None, 25.0)
+    history = concat_rows(
+        [HISTORY, pd.DataFrame([unpriced], columns=_COLS[:-1]).assign(**{"Alt Line": False})],
+        ignore_index=True,
+    ).reindex(columns=HISTORY_COLS)
+    over = _by_side_grid_rows(_receipts_page(monkeypatch, tmp_path, history)).iloc[0]
+    assert (over["Side"], over["Bets"]) == ("Over", 5)
+    # Every leg counts in the columns beside it: I and U hit, two of five.
+    assert over["Hit%"] == pytest.approx(40.0)
+    assert over["Book%"] == pytest.approx(57.5)
+    # I alone hit of the four priced; reads 0.62, 0.62, 0.61, 0.72 over books 0.55, 0.55,
+    # 0.60, 0.60.
+    assert over["Edge captured"] == pytest.approx((0.25 - 0.575) / (0.6425 - 0.575))
+
+
+def test_edge_captured_header_says_which_legs_it_reads(monkeypatch, tmp_path):
+    """The header's tip gave a formula over Hit, Model and Book, which the columns beside it
+    stopped reproducing once the number read the priced legs alone."""
+    at = _receipts_page(monkeypatch, tmp_path)
+    grid = next(
+        c for c in at.get("component_instance") if c.proto.id.endswith("receipts_by_side_grid")
+    )
+    columns = json.loads(grid.proto.json_args)["gridOptions"]["columnDefs"]
+    tip = next(c["headerTooltip"] for c in columns if c["headerName"] == "Edge captured")
+    assert "legs a sportsbook priced" in tip
+    assert "(Hit" not in tip
 
 
 def _recommended_stats(history: pd.DataFrame = HISTORY) -> pd.DataFrame:
@@ -388,7 +440,7 @@ def _recommended_stats(history: pd.DataFrame = HISTORY) -> pd.DataFrame:
 
 
 def test_grid_sorts_keys_ascending_then_over_before_under():
-    out = by_side_grid(_recommended_stats(), "league")
+    out = by_side_grid(_recommended_stats(), _recommended_stats(), "league")
     assert list(zip(out["League"], out["Side"], strict=True)) == [
         ("NBA", "Over"),
         ("NBA", "Under"),
@@ -398,7 +450,7 @@ def test_grid_sorts_keys_ascending_then_over_before_under():
 
 
 def test_grid_scales_rates_to_percentage_points():
-    row = by_side_grid(_recommended_stats(), "side").iloc[0]
+    row = by_side_grid(_recommended_stats(), _recommended_stats(), "side").iloc[0]
     # The five Over legs: I and K hit; reads 0.62, 0.62, 0.61, 0.72, 0.72 over books
     # 0.55, 0.55, 0.60, 0.60, 0.60; the two Underdog legs pay the per-pick baseline and the
     # Sleeper legs 1.75, 1.5, 1.5.
@@ -435,6 +487,23 @@ def test_marker_lands_on_the_worst_months_final_row():
     expected_point = feb_rows.iloc[-1]
     assert marker.x[0] == expected_point["_date"]
     assert marker.y[0] == pytest.approx(expected_point["Cumulative Profit"])
+    # The label is small text, so it takes the red that clears AA; the dot is a mark.
+    assert (marker.textfont.color, marker.marker.color) == (theme.RED_TEXT, theme.RED)
+
+
+def test_the_units_chart_labels_days_on_a_window_under_a_month(subtests):
+    """The axis ticked by month whatever it held, so a week's chart had no date on it."""
+    day_ms = 24 * 60 * 60 * 1000
+    for days, tick in (
+        (7, (day_ms, "%b %-d")),
+        (30, (7 * day_ms, "%b %-d")),
+        (90, ("M1", "%b '%y")),
+    ):
+        dates = pd.date_range(end="2026-12-30", periods=days).date
+        daily = pd.DataFrame({"_date": dates, "Profit": 1.0, "Cumulative Profit": range(days)})
+        with subtests.test(days=days):
+            axis = cumulative_profit_chart(daily, {}).layout.xaxis
+            assert (axis.dtick, axis.tickformat) == tick
 
 
 def test_rolling_accuracy_reference_line_sits_at_breakeven():
@@ -448,6 +517,17 @@ def test_rolling_accuracy_reference_line_sits_at_breakeven():
     assert [trace.name for trace in fig.data] == ["NBA", "WNBA"]
     # NBA's five legs (B and E hit) sit inside one rolling window: 2 of 5 by the last date.
     assert fig.data[0].y[-1] == pytest.approx(0.4)
+
+
+def test_each_backtest_strategy_wears_a_categorical_chart_colour_and_none_gold():
+    """The backtest's fan chart drew four off-palette lines, one the brand gold, which
+    DESIGN.md keeps off every data series."""
+    with (Path(__file__).resolve().parents[2] / ".streamlit/config.toml").open("rb") as fh:
+        palette = tomllib.load(fh)["theme"]["chartCategoricalColors"]
+    assert list(STRATEGY_COLORS) == list(PROFIT_SIM_STRATEGIES)
+    # Slots 6, 1, 5 and 3: none is the palette's green or red, which mean win and loss here.
+    assert list(STRATEGY_COLORS.values()) == [palette[slot - 1] for slot in (6, 1, 5, 3)]
+    assert theme.GOLD not in STRATEGY_COLORS.values()
 
 
 # The first game date a moved prop counts once on, and the last that counts every line.
@@ -800,8 +880,18 @@ def test_receipts_separates_paper_results_from_partial_replay(monkeypatch, tmp_p
     ]
     pd.DataFrame(rows).to_parquet(path)
     at = _receipts_page(monkeypatch, tmp_path)
+    # A screen reader names a button by its label, and an icon's is the icon's code name.
+    assert [(b.proto.label, b.proto.icon) for b in at.get("download_button")] == [
+        ("Download entry results", ":material/download:"),
+        ("Export the filtered history (CSV)", ":material/download:"),
+    ]
     assert at.selectbox(key="entry_evidence").value == "Partial history"
     assert at.dataframe[0].value["Graded ROI"].iloc[0] == 0.5
+    # The entry mix sits a fold below the table: beside the rest it ran off the right edge.
+    mix = ["Flex", "Sleeper", "Estimated payouts"]
+    assert not set(mix) & set(at.dataframe[0].value.columns)
+    assert at.expander[0].label == "Flex, Sleeper and estimated payouts"
+    assert at.expander[0].dataframe[0].value.columns.tolist() == mix
     at.selectbox(key="entry_evidence").select("Forward paper").run()
     assert not at.exception
     assert at.dataframe[0].value["Graded ROI"].iloc[0] == -1

@@ -13,7 +13,7 @@ import pytest
 
 CORE_MODULES = [
     "sportstradamus.helpers",
-    "sportstradamus.spiderLogger",
+    "sportstradamus.helpers.plain_log",
     "sportstradamus.skew_normal",
     "sportstradamus.stats",
     "sportstradamus.books",

@@ -24,7 +24,11 @@ from sportstradamus.dashboard.components.deep_dive_charts import (
     history_chart,
 )
 from sportstradamus.dashboard.components.hero import empty_mark
-from sportstradamus.dashboard.components.slip_state import add_to_simple_slip, holds_other_app
+from sportstradamus.dashboard.components.slip_state import (
+    add_to_simple_slip,
+    holds_other_app,
+    notify,
+)
 from sportstradamus.dashboard.components.spark_svg import trend_svg
 from sportstradamus.dashboard.data import (
     GAMELOG_SCHEMA,
@@ -34,7 +38,6 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
 from sportstradamus.dashboard.narrative import team_mark
-from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import (
     BORDER,
     DIVERGING_COLORS,
@@ -46,6 +49,7 @@ from sportstradamus.dashboard.theme import (
 )
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.team_legs import is_line
+from sportstradamus.strategies.slip_engine import SlipScore, score_slip
 
 # Comps-tab deviation bars: the diverging ramp's buckets as grid.py cuts them (DESIGN §4), so a
 # bar reads the way a painted cell does elsewhere. Only the tails take a hue (red below the
@@ -73,6 +77,11 @@ _EV_BAR_W = 64
 # below 1, so the tab ranks instead of filtering, and the best few fit the dialog unscrolled.
 # The cap counts player pairs and lines together.
 _CORR_PARTNERS_SHOWN = 5
+
+# The correlated tab's label, and the session key a press there leaves it under when it reruns
+# the whole page: that run builds the dialog anew, which would open on its first tab.
+CORR_TAB = ":material/hub:"
+REOPEN_TAB = "detail_reopen_tab"
 
 
 def _decode(detail: pd.Series | None, col: str):
@@ -301,9 +310,12 @@ def _render_corr_cards(
         ):
             subject = offer_subject(partner)
             if add_to_simple_slip(partner):
-                st.toast(f"Added {subject} to slip")
-            else:
-                st.toast(f"{subject} is already in the slip")
+                # A press in the dialog reruns the dialog alone, and the slip's count is drawn
+                # on the page behind it.
+                notify(f"Added {subject} to slip")
+                st.session_state[REOPEN_TAB] = CORR_TAB
+                st.rerun()
+            st.toast(f"{subject} is already in the slip")
 
 
 def _select_history_df(

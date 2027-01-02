@@ -121,8 +121,8 @@ def replay(
 @click.option(
     "--boards-dir", type=click.Path(path_type=Path), default=entry_boards.ENTRY_BOARDS_DIR
 )
-@click.option("--since", type=click.DateTime(), required=True)
-@click.option("--until", type=click.DateTime(), required=True)
+@click.option("--start", "since", type=click.DateTime(), required=True)
+@click.option("--end", "until", type=click.DateTime(), required=True)
 @click.option(
     "--every", is_flag=True, help="Use every publication instead of three visits per day."
 )

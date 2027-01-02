@@ -1,4 +1,4 @@
-"""Diagnostics tests for the feature-parity monitor (``sportstradamus admin feature-parity``).
+"""Diagnostics tests for the feature-parity monitor (``sportstradamus report feature-parity``).
 
 (a) Identical serve and training features give a zero probability difference and no flag.
 (b) A perturbed feature is the top differing feature and moves the probability; a

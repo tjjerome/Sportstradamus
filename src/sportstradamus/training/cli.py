@@ -1,6 +1,5 @@
 """CLI entry point: meditate command orchestrates per-league, per-market training."""
 
-import faulthandler
 import importlib.resources as pkg_resources
 import json
 import os
@@ -64,14 +63,6 @@ from sportstradamus.training.ship_config import (
     resolve_cell_target_normalization,
     resolve_flag_target_normalization,
 )
-
-warnings.simplefilter("ignore", UserWarning)
-np.seterr(divide="ignore", invalid="ignore")
-
-# A native extension can abort the interpreter outright — LightGBM's cv corrupted the heap and
-# took both NFL carries confirm nominees with it — leaving no traceback in a log that captures
-# stderr, which reads as a swallowed exception. The fault stack is the only evidence there is.
-faulthandler.enable()
 
 # Reproducibility seed for non-deterministic training runs. Not used under
 # --deterministic (which pins RNGs via seed_everything with a fixed value).
@@ -749,6 +740,9 @@ def meditate(
     # stages plus per-league/-cell guards, not nested logic.
     # style: allow-length — the CLI orchestrator: one parameter line per option, then the
     # per-cell knob resolution that forwards them.
+    # Set here, not at import: a job that only imports this module keeps its own warnings.
+    warnings.simplefilter("ignore", UserWarning)
+    np.seterr(divide="ignore", invalid="ignore")
     _validate_mode_flags(
         deterministic=deterministic,
         holdout_blind=holdout_blind,

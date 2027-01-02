@@ -133,6 +133,11 @@ _DEFAULT_TEAM_TOTALS = {
     "NHL": 2.674,
 }
 
+# The version ``Archive._upgrade_schema`` leaves an archive at, kept in its ``schema_version``
+# table. An archive stamped with it skips the upgrade on connect, so bump it with every change
+# to the schema or the upgrade.
+_SCHEMA_VERSION = 1
+
 # No PRIMARY KEY: DuckDB's PK creates an ART index that bloats the DB ~10x for
 # this row count. Lookups don't need the index — zone-map pruning on naturally
 # sorted data scans 15M rows in ~1ms. ``observed_at`` is left nullable in DDL
@@ -175,6 +180,11 @@ CREATE TABLE IF NOT EXISTS ladder (
     observed_at  TIMESTAMP
 );
 """
+
+
+def _utc_now() -> datetime.datetime:
+    """The current UTC time without a zone, the form every archive timestamp column holds."""
+    return datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
 
 
 def _safe_date(d: str | datetime.date | None) -> datetime.date | None:
@@ -321,7 +331,7 @@ class Archive:
             wal = Path(str(db_path) + ".wal")
             if not wal.exists():
                 raise
-            ts = datetime.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+            ts = _utc_now().strftime("%Y%m%dT%H%M%SZ")
             quarantined = wal.with_name(wal.name + f".corrupt-{ts}")
             wal.rename(quarantined)
             warnings.warn(
@@ -383,10 +393,11 @@ class Archive:
         db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", DEFAULT_DB_PATH))
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = self._connect_with_wal_recovery(db_path)
-        if os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1":
-            self._connection.execute(_SCHEMA_DDL)
-            self._auto_migrate_observed_at()
-            self._auto_migrate_shapefree_columns()
+        if (
+            os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1"
+            and self._stored_schema_version() != _SCHEMA_VERSION
+        ):
+            self._upgrade_schema()
 
         self.default_totals = _DEFAULT_TEAM_TOTALS
 
@@ -395,6 +406,24 @@ class Archive:
         self._pending_odds: list[tuple] = []
         self._pending_lines: list[tuple] = []
         self._pending_ladder: list[tuple] = []
+
+    def _stored_schema_version(self) -> int | None:
+        try:
+            stamp = self._connection.execute("SELECT version FROM schema_version").fetchall()
+        except duckdb.CatalogException:
+            return None
+        return stamp[0][0]
+
+    def _upgrade_schema(self) -> None:
+        """Bring an archive of any age to today's schema, then stamp it with the version."""
+        self._connection.execute(_SCHEMA_DDL)
+        self._auto_migrate_observed_at()
+        self._auto_migrate_shapefree_columns()
+        # Stamped last, in one statement: a run killed mid-upgrade leaves the old stamp or none,
+        # and the next connect runs the whole idempotent pass again.
+        self._connection.execute(
+            f"CREATE OR REPLACE TABLE schema_version AS SELECT {_SCHEMA_VERSION} AS version"
+        )
 
     def _table_columns(self, table: str) -> set[str]:
         return {
@@ -894,6 +923,22 @@ class Archive:
         values, _ = self._observed_lines(league, market, d, [player], at).get(player, ([], None))
         return _consensus_line(values)
 
+    def get_slate_lines(
+        self, league: str, market: str, date: str | datetime.date, players: list[str]
+    ) -> dict[str, tuple[float, float]]:
+        """Each player's :meth:`get_line` and :meth:`get_reference_line`, in one read of the slate.
+
+        Returns:
+            ``(consensus, reference)`` by player, the two methods' own answers.
+        """
+        if _safe_date(date) is None:
+            return dict.fromkeys(players, (0.0, 0.0))
+        quoted = self.get_training_quote_inputs(league, market, date, players)
+        return {
+            player: (_sportsbook_line((row.book, row.line) for row in rows), reference)
+            for player, (rows, reference) in quoted.items()
+        }
+
     def to_pandas(self, league, market):
         """Flatten one league/market into a wide DataFrame.
 
@@ -1172,7 +1217,7 @@ class Archive:
                 entity,
                 book,
                 None if ev is None else float(ev),
-                observed_at or datetime.datetime.utcnow(),
+                observed_at or _utc_now(),
                 None if under_prob is None else float(under_prob),
                 None if line is None else float(line),
             )
@@ -1189,7 +1234,7 @@ class Archive:
     ) -> None:
         """Buffer a line observation; flushed by :meth:`write`."""
         self._pending_lines.append(
-            (league, market, date, entity, float(line), observed_at or datetime.datetime.utcnow())
+            (league, market, date, entity, float(line), observed_at or _utc_now())
         )
 
     def _stage_ladder(
@@ -1213,7 +1258,7 @@ class Archive:
                 book,
                 float(line),
                 float(p_over),
-                observed_at or datetime.datetime.utcnow(),
+                observed_at or _utc_now(),
             )
         )
 
@@ -1259,7 +1304,7 @@ class Archive:
     ) -> None:
         """Archive sportsbook rungs under their own fixture and settlement, apart from props."""
         start = pd.to_datetime(commence, utc=True).tz_convert(None)
-        stamp = observed_at or datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+        stamp = observed_at or _utc_now()
         if stamp >= start:
             return
         key = f"@game/{window}/{market}/{outcome}/{tie}"

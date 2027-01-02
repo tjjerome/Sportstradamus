@@ -13,6 +13,7 @@ import datetime as dt
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.gate_matrix import gate_matrix_frame, render_gate_matrix
 from sportstradamus.dashboard.components.hero import (
     Stat,
@@ -90,6 +91,8 @@ DIRECTIONS: dict[str, str] = {
     "g1_brier_diff_ci_hi": LOWER,
     "g2_star_z": LOWER,
     "g3_bench_z": LOWER,
+    "g4_pit_ks": LOWER,
+    "g4_pit_ks_max": INFO,
     "g4_iqr_ratio": INFO,
     "g5_ece_debiased": LOWER,
     "g6_star_ci_hi": HIGHER,
@@ -122,7 +125,22 @@ DIRECTIONS: dict[str, str] = {
 }
 
 # Name pieces a column label spells in capitals once its underscores become spaces.
-_ACRONYMS = {"auc", "ci", "cv", "ece", "ev", "hp", "iqr", "l1", "l2", "lr", "nll", "roc"}
+_ACRONYMS = {
+    "auc",
+    "ci",
+    "cv",
+    "ece",
+    "ev",
+    "hp",
+    "iqr",
+    "ks",
+    "l1",
+    "l2",
+    "lr",
+    "nll",
+    "pit",
+    "roc",
+}
 
 ID_COLS = ["league", "market", "distribution", "shipped", "lifecycle_state", "tail_state"]
 # What lifecycle_table() contributes beside the model_stats columns.
@@ -183,6 +201,8 @@ TAB_COLUMNS: dict[str, list[str]] = {
         "g1_brier_diff_ci_hi",
         "g2_star_z",
         "g3_bench_z",
+        "g4_pit_ks",
+        "g4_pit_ks_max",
         "g4_iqr_ratio",
         "g5_ece_debiased",
         "g6_star_ci_hi",
@@ -247,8 +267,8 @@ TAB_CAPTIONS: dict[str, str] = {
         "Six offline ship gates (training.gate_rows.compute_gates). G1 = paired"
         f" Brier CI vs book, passing at ci_hi < {GATE1_NONINF_MARGIN}, a tie or better"
         " (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile bias-over-spread"
-        f" z, each under {GATE2_STAR_Z_MAX}. G4 = PIT-KS under the cell's own bar, with no"
-        " column here; the IQR ratio (≈1.0 ideal) is reported, not tested. G5 ="
+        f" z, each under {GATE2_STAR_Z_MAX}. G4 = PIT-KS (`g4_pit_ks`) under the cell's own bar"
+        " (`g4_pit_ks_max`); the IQR ratio (≈1.0 ideal) is reported, not tested. G5 ="
         f" Roelofs-debiased equal-mass ECE under {GATE5_ECE_MAX}. G6 = anti-shrinkage"
         f" (recent-form CI no more than {GATE6_MARGIN} under its reference, and two outcome"
         " checks with no column here). `ship` is the AND of all six gates."
@@ -269,30 +289,20 @@ def _label(col: str) -> str:
     return " ".join(words)[:1].upper() + " ".join(words)[1:]
 
 
-def _column_config(view: pd.DataFrame, cols: list[str]) -> dict[str, st.column_config.Column]:
-    """Streamlit column_config: a readable header on every column, a 3-decimal NumberColumn
-    for float metric columns, and the ↑/↓ direction help where one is known. Float detection
-    is by dtype, so integer counts and boolean gate flags keep their natural rendering.
-    """
-    config: dict[str, st.column_config.Column] = {}
-    for c in cols:
-        help_str = DIRECTIONS.get(c)
-        if pd.api.types.is_float_dtype(view[c]):
-            config[c] = st.column_config.NumberColumn(_label(c), help=help_str, format="%.3f")
-        else:
-            config[c] = st.column_config.Column(_label(c), help=help_str)
-    return config
-
-
 def _render_tab(tab_name: str, metric_cols: list[str], view: pd.DataFrame) -> None:
+    """One tab's table: a readable header on every column with its ↑/↓ direction help where
+    one is known, floats to three places and a blank cell as a dash.
+    """
     reading(TAB_CAPTIONS[tab_name])
     cols = [c for c in ID_COLS + metric_cols if c in view.columns]
+    floats = [c for c in cols if pd.api.types.is_float_dtype(view[c])]
     st.dataframe(
-        view[cols].sort_values(["league", "market"]),
+        view[cols].sort_values(["league", "market"]).style.format(dict.fromkeys(floats, "{:.3f}")),
+        placeholder=BLANK_CELL,
         width="stretch",
         height=560,
         hide_index=True,
-        column_config=_column_config(view, cols),
+        column_config={c: st.column_config.Column(_label(c), help=DIRECTIONS.get(c)) for c in cols},
     )
 
 

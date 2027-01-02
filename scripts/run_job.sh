@@ -23,6 +23,7 @@
 #   HEALTHCHECK_URL         fallback URL used if the per-job one is unset
 #   SPORTSTRADAMUS_DIR      project root (default: parent of this script)
 #   LOG_DIR                 log directory (default: $SPORTSTRADAMUS_DIR/logs)
+#   SPORTSTRADAMUS_LOCK_DIR folder of every lock file, the shell's and Python's (default: /tmp)
 #   ARCHIVE_LOCK_TIMEOUT    seconds to wait for the shared archive lock (default: 900)
 #   GIT_PULL                set 0 to skip the pre-job devel pull (default: 1)
 #   DASHBOARD_UNIT          systemd unit to restart when a pull moves dashboard
@@ -52,7 +53,9 @@ set -o pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 PROJECT_DIR="${SPORTSTRADAMUS_DIR:-$(dirname -- "$SCRIPT_DIR")}"
 LOG_DIR="${LOG_DIR:-$PROJECT_DIR/logs}"
-LOCK_DIR="${LOCK_DIR:-/tmp}"
+# The name helpers/locks.py reads: the job inherits it, so one setting moves the shell's
+# locks and Python's together and they keep excluding each other.
+LOCK_DIR="${SPORTSTRADAMUS_LOCK_DIR:-/tmp}"
 DASHBOARD_UNIT="${DASHBOARD_UNIT:-sportstradamus-dashboard.service}"
 
 if [[ $# -lt 1 ]]; then

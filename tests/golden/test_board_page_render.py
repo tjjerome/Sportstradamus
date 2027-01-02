@@ -218,6 +218,17 @@ def test_a_phone_card_names_the_players_team_and_its_start(monkeypatch, tmp_path
     assert "Kelly 0.0%" in card
     assert '<span class="team-dot"' in card and "</span>NYK</span>" in card
     assert 'title="Locks in"><svg class="hourglass"' in card
+    # One row, never two: a long strip wraps inside the card and its buttons stay beside it.
+    tiles = [b.proto for b in at.get("flex_container") if "offer_tile_" in b.proto.id]
+    assert tiles and not any(tile.flex_container.wrap for tile in tiles)
+    # A screen reader hears a button's label, so each is its word and the symbol is its icon.
+    named = {
+        (b.key.rsplit("_", 1)[0], b.label, b.proto.icon) for b in at.button if "offer_card" in b.key
+    }
+    assert named == {
+        ("offer_card_detail", "Detail", ":material/open_in_full:"),
+        ("offer_card_add", "Add to slip", ":material/add:"),
+    }
 
 
 _SPUR = _offer("Z. Spur", 0.51, 0.93, 1.0) | {"Team": "SAS", "Opponent": "NYK", "Home": True}
@@ -237,6 +248,36 @@ def test_a_team_search_lists_its_players_and_its_games_lines_and_layers(monkeypa
     at.text_input(key="board_search").set_value("NYK").run()
     _markets(at, "Teams").segmented_control(key="board_side").set_value("Under").run()
     assert sorted(_grid_rows(at)["Subject"]) == ["BOS Under 114.5 Points", "NYK +4.5 Spread"]
+
+
+@pytest.mark.slow
+def test_the_boards_sort_search_and_filters_are_still_set_on_the_way_back(monkeypatch, tmp_path):
+    """Streamlit drops a widget's value when another page opens, whatever its key, so a look
+    at Games cost the Board its sort, its search and every filter chosen."""
+    at = _board(monkeypatch, tmp_path, _MIXED)
+    chosen = {
+        "board_sort": ("segmented_control", "Win %"),
+        "board_search": ("text_input", "NYK"),
+        "board_today": ("toggle", False),
+        "board_alts": ("toggle", True),
+        "board_level": ("segmented_control", "Players"),
+        "board_side": ("segmented_control", "Over"),
+        "board_leagues": ("multiselect", ["NBA"]),
+        "board_markets": ("multiselect", ["Points"]),
+    }
+    for key, (kind, value) in chosen.items():
+        getattr(at, kind)(key=key).set_value(value).run()
+        assert not at.exception
+    chosen = {key: value for key, (_, value) in chosen.items()}
+    rows = _grid_rows(at)["Subject"].tolist()
+    assert rows
+
+    for page in ("games", "board"):
+        at.switch_page(f"surfaces/{page}.py")
+        at.run()
+        assert not at.exception
+    assert {key: at.session_state[key] for key in chosen} == chosen
+    assert _grid_rows(at)["Subject"].tolist() == rows
 
 
 @pytest.mark.slow
@@ -318,6 +359,17 @@ def test_board_projection_is_the_fits_median_between_the_line_and_the_payout(mon
     assert "Model EV" not in [slider.label for slider in at.slider]
 
 
+def test_a_leg_no_book_prices_reads_a_dash_for_its_consensus_edge(monkeypatch, tmp_path):
+    """The books' edge is their own chance at the board's payout; the app's price never stands
+    in for it, and the blank it leaves prints as a dash."""
+    priced = _offer("F. Quoted", 0.5, 0.9, 1.0) | {"Book Prob": 0.56}
+    at = _board(monkeypatch, tmp_path, [*_OFFERS, priced])
+    edge = _grid_rows(at).set_index("Player")["Cons Edge"]
+    assert edge["F. Quoted"] == pytest.approx((0.56 * 6.5 ** (1 / 3) - 1) * 100, abs=0.05)
+    assert edge.drop("F. Quoted").isna().all()
+    assert "'—'" in _grid_defs(at)["Cons Edge"]["valueFormatter"]
+
+
 def _priced(rows: list[dict]) -> pd.DataFrame:
     """The rows priced off their player-market's one curve, as a scoring run stamps them."""
     offers = pd.DataFrame(rows)
@@ -392,6 +444,37 @@ def test_the_grid_stays_the_same_grid_as_the_clock_moves(monkeypatch, tmp_path):
         pd.Timestamp(_TIMED[3]["Commence"]).timestamp() * 1000
     )
     assert starts.isna()["C. Unpriced"]
+
+
+def test_the_grid_reruns_the_page_for_a_row_click_alone_and_fits_its_width(monkeypatch, tmp_path):
+    """A sort or a filter in the grid is the browser's own work and reruns nothing; the columns
+    share the grid's width."""
+    at = _board(monkeypatch, tmp_path)
+    drawn = json.loads(_grids(at)[0].proto.json_args)
+    assert drawn["update_on"] == ["selectionChanged"]
+    assert drawn["gridOptions"]["autoSizeStrategy"] == {"type": "fitGridWidth"}
+
+
+def test_the_grid_spends_no_column_on_what_a_row_already_says(monkeypatch, tmp_path):
+    """A line's label names its market, so its Market cell is blank where a player's names
+    his; League, the same on every row once one sport or one league is chosen, is hidden
+    then; and the Move trace is drawn narrower than the hover card's so its column is."""
+    at = _board(monkeypatch, tmp_path, _MIXED)
+    rows = _grid_rows(at)
+    lines = rows["Market Level"].ne("player")
+    assert lines.sum() == len(_LINES) and rows.loc[lines, "Market"].eq("").all()
+    assert rows.loc[~lines, "Market"].eq("Points").all()
+    assert "hide" not in _grid_defs(at)["League"]
+    assert _grid_defs(at)["Move"]["width"] == _grid_defs(at)["Move"]["minWidth"] == 120
+    drawn = json.loads(_grids(at)[0].proto.json_args)
+    assert drawn["custom_css"][".spark svg"] == {"width": "48px"}
+    assert "this.eGui.className='spark'" in _grid_defs(at)["Move"]["cellRenderer"]
+    at.multiselect(key="board_leagues").set_value(["NBA"]).run()
+    assert _grid_defs(at)["League"]["hide"] is True
+    at.multiselect(key="board_leagues").set_value([]).run()
+    assert "hide" not in _grid_defs(at)["League"]
+    at.segmented_control(key="_sport_widget").set_value("NBA").run()
+    assert _grid_defs(at)["League"]["hide"] is True
 
 
 def test_a_closed_offer_stays_closed_while_its_row_is_still_selected(monkeypatch, tmp_path):
@@ -525,6 +608,7 @@ def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, t
                 "platform": "Sleeper",
                 "bet_size": 2,
                 "model_ev": 1.01,
+                "stake": 0.0,
             }
         ]
     ).to_parquet(slips)

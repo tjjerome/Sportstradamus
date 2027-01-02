@@ -16,10 +16,10 @@ Options:
                          props.
   --meta FILE            stat_meta.json path (defaults to
                          data/config/stat_meta.json).
-  --model-stats PATH     Gate 1 parquet path (defaults to
+  --model-stats FILE     Gate 1 parquet path (defaults to
                          data/training/model_stats.parquet). Read for both
                          branches.
-  --live-metrics PATH    Gate 2 parquet path (defaults to
+  --live-metrics FILE    Gate 2 parquet path (defaults to
                          data/runtime/live_metrics_per_market.parquet). main
                          only.
   --dry-run              Print the changes; do not mutate or prune.

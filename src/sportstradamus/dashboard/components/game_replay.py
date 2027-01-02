@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.hero import empty_mark, section
 from sportstradamus.dashboard.data import load_game_replay, sport_filtered
 from sportstradamus.game_lines import WINDOW_LABELS
@@ -49,23 +50,23 @@ def render_game_replay() -> None:
     table[counts] = table[counts].fillna(0).astype(int)
     table["Game Window"] = table["Game Window"].map(WINDOW_LABELS)
     table["Game Market"] = table["Game Market"].str.title()
+    formats = {"Brier": "{:.4f}", "ROI": "{:.2%}", **dict.fromkeys(counts, "{:,}")}
     st.dataframe(
-        table,
+        table.style.format(formats),
+        placeholder=BLANK_CELL,
         hide_index=True,
         width="stretch",
         column_config={
             "Game Window": "Window",
             "Game Market": "Market",
-            "Brier": st.column_config.NumberColumn("Shared Brier", format="%.4f"),
-            "Lines": st.column_config.NumberColumn("Sides", format="localized"),
-            "ROI": st.column_config.NumberColumn(
+            "Brier": "Shared Brier",
+            "Lines": "Sides",
+            "ROI": st.column_config.Column(
                 "Pooled ROI",
-                format="percent",
-                help="Return per dollar wagered. Blank until a selected week settles.",
+                help="Return per dollar wagered. A dash until a selected week settles.",
             ),
-            "Wagers": st.column_config.NumberColumn(format="localized"),
-            "Pending": st.column_config.NumberColumn(
-                format="localized", help="Selected wagers in weeks that still have an open result."
+            "Pending": st.column_config.Column(
+                help="Selected wagers in weeks that still have an open result."
             ),
         },
     )

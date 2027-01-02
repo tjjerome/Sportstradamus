@@ -34,8 +34,8 @@ from sportstradamus.collectors.weather import (
 from sportstradamus.helpers import Scrape
 from sportstradamus.helpers.archive import TRAINING_LOOKBACK
 from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nba_client
 
 # The read of a row whose game has no stored start: 12:00 UTC on its game date, every training

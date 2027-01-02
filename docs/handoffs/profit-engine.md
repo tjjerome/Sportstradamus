@@ -17,7 +17,7 @@ what the apps pay for it. Three moves, in order. Score every pick rule in money 
 weights that fit reports (§7).
 
 The record covers games from 2026-10-09 to 2026-11-24, each prop counted once
-(`realized.settled_offers` over production's history). `sportstradamus admin play-replay`
+(`realized.settled_offers` over production's history). `sportstradamus report play-replay`
 reproduces the first five rows.
 
 | Finding | Number |
@@ -64,8 +64,8 @@ Those weights, not the error at the line, are what the model lane must move.
 
 ## 3. Verify before you trust
 
-Run `sportstradamus admin play-replay --history <frozen history> --entries <frozen parlay_hist>
---since 2026-10-09 --until 2026-11-24` on the frozen copies in the lane directory (§8). A correct
+Run `sportstradamus report play-replay --history <frozen history> --entries <frozen parlay_hist>
+--start 2026-10-09 --end 2026-11-24` on the frozen copies in the lane directory (§8). A correct
 build prints:
 
 - Play `model_edge`, all leagues and kinds: 9,386 legs, claim .601, hit .493, return −8.8 %.
@@ -219,7 +219,7 @@ on record. It leaves missing book and simulation prices missing. The old archive
 backfills remain part of the historical evidence and cannot be distinguished from all live
 forecasts. A model change earns weight only on predictions published after it takes effect.
 The research comparison runs with
-`python -m sportstradamus.scripts.dashboard_pillars HISTORY --since YYYY-MM-DD --until YYYY-MM-DD`.
+`python -m sportstradamus.scripts.dashboard_pillars HISTORY --start YYYY-MM-DD --end YYYY-MM-DD`.
 It uses saved posted rungs, groups by original scoring run, freezes each fit at the earlier of
 the scoring day and game date and never writes fitted weights. Its monotone curves are a
 threshold-only diagnostic. Promotion still requires a complete path replay and §7 gates.
@@ -412,7 +412,7 @@ or ungraded leg is left out until phase 2 fills `Profit` (about one in ten today
 
 The table is built in two places. Nightly, `reflect` writes `data/runtime/play_record.parquet`
 over the trailing 90 days (`plays.trailing_record`; games before props counted once, 2026-10-09,
-stay out): the window main's money test reads (§5.5). On the dev box, `sportstradamus admin
+stay out): the window main's money test reads (§5.5). On the dev box, `sportstradamus report
 play-replay` scores any window of a history, this box's or a frozen copy.
 
 The **information weights** of §1 are the fit's own table, `data/runtime/live_fit.parquet`: one
@@ -804,7 +804,7 @@ Gate 2 stays. `devel` is never gated by it.
 | Stage | What | State |
 |---|---|---|
 | Step 0 | Lab › Modifiers loads with a cut-payout leg, so the owner's reads (§5.4) can start | Built |
-| Phase 0 | The money table, offline: `plays.py`, `sportstradamus admin play-replay` | Built |
+| Phase 0 | The money table, offline: `plays.py`, `sportstradamus report play-replay` | Built |
 | Phase 1 | EV and the scoreboard: `live_fit.py` (fit, score, walk-forward, the fit's checks); the EV stamp on each scored record; nightly writes `live_fit.parquet` and `play_record.parquet`; the plays `ev_edge` and `ev_rank`; `play-replay --walk-forward`; history records only a board a bettor could act on (§7, M1). The fit follows the research brief ([archive/researcher_ev_fit.md](../archive/researcher_ev_fit.md)) and passes its acceptance tests on the frozen history (§3) | Built. `EV` is stamped and recorded; ranking and stakes wait for phase 2 |
 | Phase 2 | The engine reads EV (§5.3), one subagent per module | In progress. Built: the slate's picks (`live_fit.picks`, the `Pick` stamp, the play `ev_pick`); the entry search, the stories, pick'em, the paper ledger (`policy_v5`) and the dashboard read EV. Queued: cross-game entries on the board; entries graded in money |
 | Phase 3 | Stacks (§5.4), after the owner's reads | Queued |

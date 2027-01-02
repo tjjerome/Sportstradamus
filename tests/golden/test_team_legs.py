@@ -17,6 +17,7 @@ NYK away) as ``find_correlation`` receives them.
 from __future__ import annotations
 
 import json
+import warnings
 from itertools import combinations
 
 import numpy as np
@@ -537,3 +538,21 @@ def test_a_ladders_main_rung_is_the_one_priced_nearest_even_money():
     main = team_legs.main_line(offers, even_pick=1.78)
 
     assert offers.loc[main, "Line"].tolist() == [26.5, 223.5, 223.5, 0.0, 0.0]
+
+
+def test_a_rung_whose_side_the_app_does_not_post_is_never_main_and_warns_nothing():
+    """A payout of 0 is a side the app does not post: its rung is infinitely far from even
+    money, by a log of 0 that numpy is told to expect."""
+    rung = {"League": "NBA", "Date": "2026-12-24", "Player": "Jayson Tatum", "Market": "PTS"}
+    offers = pd.DataFrame(
+        [
+            rung | {"Market Level": "player", "Line": line, "Boost": boost}
+            for line, boost in ((22.5, 0.0), (26.5, 2.40))
+        ]
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        main = team_legs.main_line(offers, even_pick=1.78)
+
+    assert main.tolist() == [False, True]

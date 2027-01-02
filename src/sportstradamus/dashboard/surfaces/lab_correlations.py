@@ -25,6 +25,7 @@ from sportstradamus.dashboard.data import (
     load_resolve_meta,
     sidebar_filters,
     sport_filtered,
+    warn_failed_resolution,
 )
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     MIN_PAIR_OBSERVATIONS,
@@ -59,6 +60,7 @@ _SCOPES = {"same_team": "Same team", "opposing": "Opposing"}
 
 meta = load_resolve_meta()
 page_hero("CORRELATIONS", format_ts(meta["last_run"]) if meta.get("last_run") else None)
+warn_failed_resolution(meta)
 desk_only_notice()
 
 history = load_history()
@@ -172,11 +174,11 @@ else:
         empty_mark(f"No {_SCOPES[scope].lower()} pair is on record for {heatmap_league}.")
 
 st.download_button(
-    ":material/download:",
+    "Export the filtered parlays (CSV)",
     partial(resolved.to_csv, index=False),
     "parlays_filtered.csv",
     "text/csv",
-    help="Export the filtered parlays (CSV)",
+    icon=":material/download:",
     type="tertiary",
 )
 
@@ -215,7 +217,7 @@ else:
             x=[0, lim],
             y=[0, lim],
             mode="lines",
-            line={"dash": "dash", "color": "gray"},
+            line={"dash": "dash", "color": theme.GRAY},
             name="No adjustment (independent)",
         )
     )
@@ -339,7 +341,7 @@ if "p_corr" in resolved.columns and resolved["p_corr"].notna().any():
             x=[0, cal_stats["Predicted"].max()],
             y=[0, cal_stats["Predicted"].max()],
             mode="lines",
-            line={"dash": "dash", "color": "gray"},
+            line={"dash": "dash", "color": theme.GRAY},
             name="Perfect",
         )
     )

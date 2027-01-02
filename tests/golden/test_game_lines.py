@@ -28,6 +28,7 @@ from sportstradamus.blend.game_app_replay import (
 )
 from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.collectors.underdog_capture import GameAlternateSnapshot, write_poll_capture
+from sportstradamus.dashboard.theme import GRAY_SECONDARY, TEXT, team_colors
 from sportstradamus.game_lines import contract_ev
 from sportstradamus.helpers.io import SIM_GAME_KEYS
 from sportstradamus.prediction.cli import upserted_history
@@ -162,6 +163,31 @@ def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():
     assert "Books:" not in first.value
     assert not at.caption
     assert not at.button
+    # The panel's key is the class the theme paints an opaque ground on.
+    assert [b.proto.id.rsplit("-", 1)[1] for b in at.get("flex_container")] == ["game_forecast_sim"]
+
+
+def _win_bar(card: str) -> list[tuple[str, str]]:
+    """A card's win bar as each side's share and colour, left to right."""
+    return re.findall(r'<div style="flex:([\d.]+);background:(#\w+)"></div>', card)
+
+
+def test_the_win_bar_parts_its_sides_and_tells_two_like_coloured_teams_apart():
+    """New York's blue and Boston's green each fill their own side, a gap between them and
+    the tie's gray where a tie can happen. Chicago's and Atlanta's reds would read as one
+    bar, so the away side takes the text token's neutral."""
+    game, first = _render(_PLAYERS, _STRIP, sim_games()).markdown
+    knicks, celtics = team_colors("NBA", "NYK")[0], team_colors("NBA", "BOS")[0]
+    assert _win_bar(game.value) == [("0.100", knicks), ("0.900", celtics)]
+    assert _win_bar(first.value) == [
+        ("0.300", knicks),
+        ("0.300", GRAY_SECONDARY),
+        ("0.400", celtics),
+    ]
+    assert "display:flex;gap:4px;height:6px" in game.value
+    reds = sim_games().assign(Away="CHI", Home="ATL")
+    game, _ = _render(_PLAYERS, _STRIP, reds).markdown
+    assert _win_bar(game.value) == [("0.100", TEXT), ("0.900", team_colors("NBA", "ATL")[0])]
 
 
 def test_settlement_keeps_doubleheader_games_and_tie_rules_distinct(monkeypatch):

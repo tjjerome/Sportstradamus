@@ -31,9 +31,7 @@ from sportstradamus.strategies.kelly import (
     DEFAULT_KELLY_FRACTION,
     MAX_FRACTION_OF_BANKROLL,
     NO_EVIDENCE_SHRINKAGE,
-    KellyCandidate,
     fractional_kelly_stake,
-    joint_kelly_portfolio,
     kelly,
     kelly_edge,
 )
@@ -307,20 +305,6 @@ def test_hard_cap_active():
     )
     cap = Decimal("1000") * Decimal(repr(MAX_FRACTION_OF_BANKROLL))
     assert stake == cap.quantize(Decimal("0.01"))
-
-
-def test_portfolio_respects_total_budget():
-    bankroll = Decimal("1000")
-    out = joint_kelly_portfolio(
-        bankroll=bankroll,
-        candidates=[
-            KellyCandidate("a", win_prob=0.6, payout_multiplier=Decimal("3")),
-            KellyCandidate("b", win_prob=0.65, payout_multiplier=Decimal("3")),
-        ],
-        fraction=DEFAULT_KELLY_FRACTION,
-    )
-    total = sum(out.values(), Decimal("0"))
-    assert total <= bankroll * Decimal(repr(DEFAULT_KELLY_FRACTION))
 
 
 def test_no_evidence_prior_stakes_a_long_entry_nothing():

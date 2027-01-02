@@ -174,7 +174,7 @@ def _step_compute_mode_stats(
         prec[i] = precision_score(y_class[mask], y_pred[mask])
         acc[i] = accuracy_score(y_class[mask], y_pred[mask])
         sharp[i] = np.std(y_proba[:, 1])
-        ll[i] = log_loss(y_class, y_proba[:, 1])
+        ll[i] = log_loss(y_class, y_proba[:, 1], labels=[0, 1])
         over_pct[i] = y_pred[mask].mean() / mask.mean() if mask.sum() > 0 else np.nan
         under_mask = mask & (y_pred == 0)
         under_prec[i] = (y_class[under_mask] == 0).mean() if under_mask.sum() > 0 else np.nan

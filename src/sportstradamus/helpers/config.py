@@ -51,6 +51,10 @@ from sportstradamus.helpers.distributions import (
 # and the paper budget's day all turn over at this zone's midnight.
 OWNER_ZONE = ZoneInfo("America/Chicago")
 
+# The NFL regular season's week count. Weeks past it are playoff rounds, and the Fantasy
+# Points collector stores those as folder weeks 19..22 so its per-week folders stay flat.
+NFL_REGULAR_SEASON_WEEKS = 18
+
 _config_dir = pkg_resources.files(data) / "config"
 
 

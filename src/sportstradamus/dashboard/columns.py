@@ -69,9 +69,15 @@ HELP = {
 }
 
 
+# What a cell with no value prints: the Board's grid and cards through ``number_text``, a
+# Lab or Receipts table as its ``st.dataframe`` placeholder (the grid paints that over a
+# missing cell whatever a Styler wrote there; unset, it paints "None").
+BLANK_CELL = "—"
+
+
 def number_text(value: float | None, spec: str) -> str:
-    """``value`` formatted by ``spec``, or "—" when it is blank."""
-    return "—" if pd.isna(value) else format(value, spec)
+    """``value`` formatted by ``spec``, or ``BLANK_CELL`` when it is blank."""
+    return BLANK_CELL if pd.isna(value) else format(value, spec)
 
 
 def format_countdown(minutes: float) -> str:

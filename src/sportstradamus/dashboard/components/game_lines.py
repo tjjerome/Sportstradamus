@@ -11,21 +11,33 @@ gives way by itself the night a league's engine serves or its app's lines are pr
 from __future__ import annotations
 
 import html
+import math
 
 import pandas as pd
 import streamlit as st
+from plotly.colors import hex_to_rgb
 
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.hero import kicker_stat
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.narrative import game_mask
-from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GRAY_SECONDARY, team_colors
+from sportstradamus.dashboard.theme import (
+    BORDER,
+    GOLD,
+    GRAY,
+    GRAY_SECONDARY,
+    TEXT,
+    team_colors,
+)
 from sportstradamus.helpers.io import SIM_GAME_KEYS
 
 # What a league's first segment is called where it is not a half.
 _FIRST_SEGMENT = {"NHL": "First period", "MLB": "First inning"}
 # A tie chance under this prints as 0 %, so it is left out: a full game seldom ends level.
 _TIE_SHOWN = 0.005
+# Two team primaries closer than this in RGB read as one colour side by side: Atlanta's and
+# Chicago's reds are 45 apart, Boston's and Milwaukee's greens 56.
+_CLOSE_COLORS = 60
 
 
 def render_game_lines(
@@ -59,10 +71,10 @@ def render_game_lines(
         else pd.DataFrame()
     )
     if not fitted.empty:
-        for _, forecast in fitted.iterrows():
-            _render_simulated(forecast, fitted=True)
+        for n, (_, forecast) in enumerate(fitted.iterrows()):
+            _render_simulated(forecast, f"game_forecast_{n}", fitted=True)
     elif not simulated.empty:
-        _render_simulated(simulated.iloc[0])
+        _render_simulated(simulated.iloc[0], "game_forecast_sim")
     has_market = "Game Market" in lines and lines["Game Market"].notna().any()
     has_forecast = not fitted.empty and fitted["Sim Available"].any()
     if simulated.empty and not has_forecast and (not fitted.empty or has_market):
@@ -79,12 +91,13 @@ def render_game_lines(
     coming_scar("Game lines", LINES_LANE, facts)
 
 
-def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:
+def _render_simulated(sim: pd.Series, key: str, *, fitted: bool = False) -> None:
     """One game's snapshot row as a card: the full game, then its first segment.
 
     Each window reads as a scoreboard (the mean scores, the books' team totals beside the
     full game's where one quotes them), a win-chance bar, and the even-money total and the
-    home team's spread at the mean margin.
+    home team's spread at the mean margin. ``key`` starts ``game_forecast``, the class the
+    theme gives an opaque ground: the starfield is never behind a stat grid (DESIGN §3).
     """
     first = _FIRST_SEGMENT.get(sim["League"], "First half")
     book = ""
@@ -92,7 +105,7 @@ def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:
         book = f"Books: {sim['Away']} {sim['Book Away']:.1f} · {sim['Home']} {sim['Book Home']:.1f}"
     windows = (("Game", "", book), (first, "First ", ""), ("First five innings", "F5 ", ""))
     heading = sim.get("Forecast Source", "Game forecasts") if fitted else "Simulated lines"
-    with st.container(border=True):
+    with st.container(border=True, key=key):
         st.html(f'<div class="celestial-kicker">◈ {heading}</div>')
         for label, segment, quoted in windows:
             card = _window_html(sim, label, segment, quoted)
@@ -110,23 +123,28 @@ def _side_html(code: str, score, *, align: str) -> str:
 
 
 def _win_bar_html(league, home, away, home_win, tie) -> str:
-    """Away, tie and home chances as one bar, each side in its team's colour."""
+    """Away, tie and home chances as a bar of parted sides, each in its team's colour.
+
+    Where the two teams' colours are close the away side takes the text token's neutral, so
+    two reds do not read as one bar.
+    """
     away_color, home_color = team_colors(league, away)[0], team_colors(league, home)[0]
-    if away_color == home_color:
-        home_color = team_colors(league, home)[1]
+    if math.dist(hex_to_rgb(away_color), hex_to_rgb(home_color)) < _CLOSE_COLORS:
+        away_color = TEXT
     tie = tie if pd.notna(tie) and tie >= _TIE_SHOWN else 0.0
     away_win = 1 - home_win - tie
     mono = "font-family:'IBM Plex Mono',monospace;font-size:12px"
     tie_label = f'<span style="color:{GRAY}">Tie {tie:.0%}</span>' if tie else ""
+    sides = "".join(
+        f'<div style="flex:{share:.3f};background:{color}"></div>'
+        for share, color in ((away_win, away_color), (tie, GRAY_SECONDARY), (home_win, home_color))
+        if share
+    )
     return (
-        f'<div style="display:flex;justify-content:space-between;{mono};margin-top:10px">'
+        f'<div style="display:flex;justify-content:space-between;{mono};margin-top:12px">'
         f"<span>{html.escape(away)} {away_win:.0%}</span>{tie_label}"
         f"<span>{html.escape(home)} {home_win:.0%}</span></div>"
-        f'<div style="display:flex;height:6px;border-radius:2px;overflow:hidden;'
-        f'background:{BORDER};margin-top:4px">'
-        f'<div style="width:{away_win:.1%};background:{away_color}"></div>'
-        f'<div style="width:{tie:.1%};background:{GRAY_SECONDARY}"></div>'
-        f'<div style="width:{home_win:.1%};background:{home_color}"></div></div>'
+        f'<div style="display:flex;gap:4px;height:6px;margin-top:4px">{sides}</div>'
     )
 
 
@@ -143,12 +161,12 @@ def _window_html(sim, label, segment, quoted) -> str:
     if pd.notna(home_score):
         body += (
             '<div style="display:flex;justify-content:space-between;align-items:flex-end;'
-            f'gap:12px;margin-top:6px">{_side_html(away, away_score, align="left")}'
-            f'<span style="color:{GRAY};padding-bottom:6px">@</span>'
+            f'gap:12px;margin-top:8px">{_side_html(away, away_score, align="left")}'
+            f'<span style="color:{GRAY};padding-bottom:4px">@</span>'
             f"{_side_html(home, home_score, align='right')}</div>"
         )
         if quoted:
-            body += f'<div style="color:{GRAY};font-size:12px;margin-top:2px">{html.escape(quoted)}</div>'
+            body += f'<div style="color:{GRAY};font-size:12px;margin-top:4px">{html.escape(quoted)}</div>'
     if pd.notna(home_win):
         body += _win_bar_html(league, home, away, home_win, tie)
     stats = [
@@ -160,11 +178,11 @@ def _window_html(sim, label, segment, quoted) -> str:
         if value
     ]
     if stats:
-        body += f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{"".join(stats)}</div>'
+        body += f'<div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:12px">{"".join(stats)}</div>'
     if not body:
         return ""
     return (
-        f'<div style="border-top:1px solid {BORDER};padding:10px 0 4px">'
+        f'<div style="border-top:1px solid {BORDER};padding:12px 0 4px">'
         f"<div style=\"font-family:'Cinzel',serif;font-size:11px;letter-spacing:.14em;"
         f'text-transform:uppercase;color:{GOLD}">{html.escape(label)}</div>{body}</div>'
     )

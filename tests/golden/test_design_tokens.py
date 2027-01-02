@@ -88,6 +88,13 @@ def test_config_toml_carries_fixed_identity() -> None:
         assert _BANNED_FONT.search(t[key]) is None, f"{key} uses an overused font"
 
 
+def test_the_toolbar_is_the_viewers() -> None:
+    """Streamlit's developer toolbar put a "Deploy" button on every page of a dashboard that
+    deploys by a git push."""
+    with _CONFIG.open("rb") as fh:
+        assert tomllib.load(fh)["client"]["toolbarMode"] == "viewer"
+
+
 def test_diverging_ramp_mirrors_config() -> None:
     """theme.DIVERGING_COLORS is the non-Streamlit mirror of config.toml chartDivergingColors.
 
@@ -127,6 +134,52 @@ def test_stylesheets_and_component_pages_name_only_the_sanctioned_faces() -> Non
         }
         assert named <= _SANCTIONED_FACES | _GENERIC_FACES, f"{name}: {sorted(named)}"
         assert loaded <= _SANCTIONED_FACES, f"{name}: {sorted(loaded)}"
+
+
+# DESIGN.md §2: a custom gap stays on a 4 / 8 / 12 / 16 / 24 step.
+_SPACING_STEPS = {0, 4, 8, 12, 16, 24}
+_SPACED = re.compile(
+    r"(?<![\w-])(?:(?:margin|padding)(?:-\w+)?|(?:row-|column-)?gap)\s*:\s*([^;}\"]+)"
+)
+
+
+def test_custom_gaps_stay_on_the_spacing_scale() -> None:
+    """Margins, paddings and gaps ran off the scale all over the theme and the components
+    (15px 17px on a Tonight card, a 34px gap in the stat strip, 1 to 3px nudges)."""
+    from sportstradamus.dashboard.components import hero
+
+    spaced = {
+        f"{name}: {selector}": body
+        for name, css in _stylesheets().items()
+        for _, selector, body in _css_rules(css)
+    }
+    spaced["hero.script_stats"] = hero.script_stats("Chance", 0.6, "", "", 0.0, 0.0)
+    for where, text in spaced.items():
+        for value in _SPACED.findall(text):
+            for step in re.findall(r"([\d.]+)px", value):
+                assert float(step) in _SPACING_STEPS, f"{where} {value}"
+
+
+# The smallest a Cinzel label is set: small caps on wide tracking stop reading under it.
+_CINZEL_FLOOR_PX = 11
+
+
+def test_no_cinzel_label_is_set_under_eleven_pixels() -> None:
+    """Kickers, stat labels and the components' dial labels ran from 9 to 10.5px. A selector
+    set in Cinzel holds the floor in every rule that sizes it, the phone block's included."""
+    from sportstradamus.dashboard.components import hero
+
+    sizes = r"font-size\s*:\s*([\d.]+)px"
+    for name, css in _stylesheets().items():
+        rules = list(_css_rules(css))
+        cinzel = {selector for _, selector, body in rules if "Cinzel" in body}
+        for _, selector, body in rules:
+            if selector in cinzel:
+                for size in re.findall(sizes, body):
+                    assert float(size) >= _CINZEL_FLOOR_PX, f"{name}: {selector} at {size}px"
+    label = hero.kicker_stat("Total", "231.6").split("</div>")[0]
+    assert "Cinzel" in label
+    assert [float(size) for size in re.findall(sizes, label)] == [_CINZEL_FLOOR_PX]
 
 
 def test_design_md_present_with_rules() -> None:
@@ -238,6 +291,7 @@ def _tokens() -> dict[str, str]:
         "red": t["redColor"],
         "orange": t["orangeColor"],
         "gold": theme.GOLD,
+        "redtext": theme.RED_TEXT,
     }
 
 
@@ -276,16 +330,33 @@ def test_glyphs_and_component_pages_reach_tokens_by_name() -> None:
             assert value.lower() not in rest, f"{page} spells {name} as {value}"
 
 
+def test_the_line_slider_draws_its_marks_in_the_text_token() -> None:
+    """The offer's Model tab drew the app line, its knob and label, the projection and the
+    boost notch in pure white, brighter than any text beside them and no token."""
+    sheet = _stylesheets()["line_slider_component"]
+    assert not re.search(r"#fff(?:fff)?\b", sheet, re.I)
+    rules = {selector: body for _, selector, body in _css_rules(sheet)}
+    for selector, paint in (
+        ("#chart .app-line", "stroke"),
+        ("#chart .knob", "fill"),
+        ("#chart .knob-label", "fill"),
+        ("#chart .proj", "fill"),
+        (".gauge .notch", "stroke"),
+    ):
+        assert f"{paint}: var(--text);" in rules[selector], selector
+
+
 # WCAG 2.2 AA: body text, and a mark or control edge that has to be told from its ground.
 _TEXT_CONTRAST = 4.5
 _MARK_CONTRAST = 3.0
-# Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Three it
-# draws do not, and the tokens are FIXED: red text on the surface, a face disc's gray initials
-# on the border token, and the border token as a control's edge.
+# Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Two it
+# draws do not, and the tokens are FIXED: a face disc's gray initials on the border token, and
+# the border token as a control's edge. Red on the surface clears only the mark floor, so small
+# red text on a panel is set in the lighter ``RED_TEXT`` token.
 _CONTRAST_PAIRS = (
     *(
         (ink, ground, _TEXT_CONTRAST)
-        for ink in ("text", "gray", "gold", "green", "orange", "link")
+        for ink in ("text", "gray", "gold", "green", "orange", "link", "redtext")
         for ground in ("bg", "surface")
     ),
     ("red", "bg", _TEXT_CONTRAST),
@@ -331,6 +402,31 @@ def test_token_pairs_in_use_clear_wcag_aa() -> None:
     for ink, ground, floor in _CONTRAST_PAIRS:
         ratio = _contrast(colors[ink], colors[ground])
         assert ratio >= floor, f"{ink} on {ground} is {ratio:.2f}:1, under {floor}:1"
+
+
+def test_small_red_text_on_a_panel_is_the_red_text_token() -> None:
+    """Red on the surface is 4.31:1, under AA for text: the Tonight card's ten-pixel "locks
+    soon" kicker sits on the card's panel, so it takes the lighter red."""
+    from sportstradamus.dashboard import theme
+
+    urgent = [body for _, selector, body in _css_rules(theme.APP_CSS) if "tc-urgent" in selector]
+    assert urgent == [f"color:{theme.RED_TEXT}"]
+    # The floating slip is a surface panel, and its Under letter shrinks with the window.
+    floated = (_SRC / "dashboard/components/slip_float_component/build/main.js").read_text()
+    assert 'token(leg.side === "O" ? "--green" : "--redtext")' in floated
+
+
+def test_card_edges_are_the_border_token() -> None:
+    """Tonight's cards and the phone Board's wore the mockup's purple ``#3a3450``, a colour
+    DESIGN.md §2 does not hold. A bordered container takes ``borderColor`` from config.toml on
+    its own, so the Board's cards need no rule for it."""
+    from sportstradamus.dashboard import theme
+
+    rules = {selector: body for media, selector, body in _css_rules(theme.APP_CSS) if not media}
+    assert f"border:1px solid {theme.BORDER};" in rules[".tonight-card"]
+    tiles = '[class*="st-key-offer_tile_"],[class*="st-key-offer_card_corr_"]'
+    assert "border" not in rules[tiles]
+    assert "#3a3450" not in theme.APP_CSS.lower()
 
 
 def test_sequential_ramp_mirrors_config() -> None:
@@ -385,6 +481,26 @@ def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
             if moving is None or "prefers-reduced-motion: no-preference" in media:
                 continue
             assert moving.group(1).split("-")[0] in switched_off, f"{name}: {selector}"
+
+
+# DESIGN.md §3: a twinkle accent may pass the 0.20 static ceiling, up to this peak.
+_TWINKLE_PEAK = 0.70
+
+
+def test_no_twinkle_peaks_above_the_ambient_cap() -> None:
+    """The astrolabe's four sparkles carry the starfield's twinkle and peaked at 0.8."""
+    twinkles = {
+        name: re.search(r"@keyframes tw\s*\{(.*?\})\s*\}", css, re.S)
+        for name, css in _stylesheets().items()
+    }
+    assert {name for name, frames in twinkles.items() if frames} == {
+        "theme.APP_CSS",
+        "astrolabe_component",
+    }
+    for name, frames in twinkles.items():
+        if frames:
+            peaks = [float(peak) for peak in re.findall(r"opacity:\s*([\d.]+)", frames.group(1))]
+            assert max(peaks) <= _TWINKLE_PEAK, name
 
 
 # Focusable controls whose frame clips at its own edge (an iframe body or a container with

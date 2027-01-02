@@ -39,12 +39,16 @@ prophecy-voice naming map (stories→prophecies, etc.) lives in
 | Link | `linkColor` | `#5B8DEF` (no underline) |
 | Good / positive | `greenColor` | `#1F9D55` |
 | Bad / negative | `redColor` | `#E5484D` |
+| Bad / negative, small text on a surface | `theme.RED_TEXT` | `#E7555A` |
 | Warning | `orangeColor` | `#F5A524` |
 | Neutral | `grayColor` | `#8A91A0` |
 | Prophecy / celestial accent | `goldColor` | `#C9A227` |
 
 Semantic colors are used **only by intent** in tables/badges/sparklines. Red is reserved for
-negative/bad values — never a brand accent. Gold is the *oracle's* color and marks
+negative/bad values — never a brand accent. `redColor` is 4.31:1 on the surface, under AA for
+text, so small red text on a surface (under 24px, or 18.66px bold) takes `theme.RED_TEXT`
+(4.69:1 there, 5.26:1 on the background); `redColor` stays for marks, fills and large text.
+Gold is the *oracle's* color and marks
 **active/selected/hovered** states: table row hover, active lens, active filter chip (a
 multiselect's chosen tags), active tab underline, active segmented-control segment, the checked
 radio dot, and a toggle or checkbox that is on. Gold also highlights kickers, prophecy headlines,
@@ -59,8 +63,8 @@ own value — the same role as a legend swatch. Both mark identity/strength, nev
 value on their own axis; don't generalize either into license to use gold on other charts.
 
 Streamlit's `[theme]` block has no free-form keys, so `config.toml` mirrors only the tokens
-Streamlit understands; `goldColor`, the display fonts, and the ambient-image rules are mirrored in
-`sportstradamus/dashboard/theme.py` instead. The two mirrors together are the machine-readable
+Streamlit understands; `goldColor`, `RED_TEXT`, the display fonts, and the ambient-image rules are
+mirrored in `sportstradamus/dashboard/theme.py` instead. The two mirrors together are the machine-readable
 token set — edit DESIGN.md and the relevant mirror in the same commit.
 
 **Type** — the *manuscript* treatment. `Spectral` (a screen-tuned serif) sets body + prose;
@@ -120,7 +124,8 @@ Altair / Vega-Lite inherit these automatically.
   is stock or commissioned only — no AI-generated images; the owner clears the license before a
   file lands (nothing in code checks it).
   The ambient **starfield** layer (`theme.APP_CSS`, wide layout) obeys these rules: static dust and
-  nebula washes stay ≤ 20% alpha and are occluded behind grids, dataframes, dialogs, and the sidebar.
+  nebula washes stay ≤ 20% alpha and are occluded behind grids, dataframes, the Games forecast
+  panel, dialogs, and the sidebar.
   One sanctioned exception: the animated twinkle accents (`.tw`) may exceed the 0.20 static ceiling,
   capped at **0.70 peak** alpha and **≤ 12 instances**; static ambient layers remain ≤ 0.20.
 - **Tables**: `streamlit-aggrid` (already a dependency), themed to these tokens, for the main stat
@@ -130,7 +135,10 @@ Altair / Vega-Lite inherit these automatically.
   Cinzel kicker and fading rule, its longer wording in the hover `title`), never a stock
   `st.subheader`; `empty_mark` (a faint eclipse glyph) replaces an empty-state sentence that asks nothing of
   the user; `reading` (a faint gold seal, legend glyphs beside it) carries a chart's caption in its
-  hover `title`, where no section sits close enough to hold it.
+  hover `title`, where no section sits close enough to hold it. A hover title never shows on a
+  phone or to a keyboard, so each of these marks that carries one (a hinted `section`, a titled
+  stat, `empty_mark`, `reading` and its legend glyphs) is a tab stop, and prints its title
+  under itself while it holds focus, by a tap or a Tab (`theme.APP_CSS`).
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
   (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of
   figures is a `hero.stat_strip` (Cinzel labels over Plex Mono values, a delta colored by its
@@ -323,7 +331,8 @@ in place of the AG-Grid, and the constellation touch flow (tap → docked card, 
 card button toggles — selection stays alpha + saturation, §4a grammar unchanged; the touch
 size floor scales stars, never reorders them). A Board card and the offer-detail header lead
 with the player's headshot disc (`assets.headshot_disc`: the cached face, else initials; a line
-has none). Receipts/Lab keep desktop layouts. Desktop
+has none). Receipts/Lab keep desktop layouts, but Simulation health's checks
+table shows Status, Check and Detail alone on a phone. Desktop
 rendering is pixel-unchanged; every mobile difference gates on `is_mobile()` or the media
 block.
 

@@ -22,12 +22,9 @@ _BOOK_WEIGHT_END = 0.001
 
 
 def held_fit(path: Path) -> dict | None:
-    """What the table at ``path`` says of its fit (``fitted``); None without one.
-
-    A table written before its fit was stamped reads as layout 0, fitted at no known time.
-    """
+    """What the table at ``path`` says of its fit (``fitted``); None without one."""
     table = read_json(path, None)
-    return None if table is None else {"layout": 0, "fitted_at": None} | table["fitted"]
+    return None if table is None else table["fitted"]
 
 
 def require_stored(

@@ -43,7 +43,7 @@
       }
       .fixed .k {
         font-family: "Cinzel", serif;
-        font-size: 9px;
+        font-size: 11px;
         letter-spacing: 0.13em;
         text-transform: uppercase;
         color: var(--gray);
@@ -52,18 +52,17 @@
         font-family: "IBM Plex Mono", monospace;
         font-size: 23px;
         font-weight: 600;
-        margin-top: 1px;
       }
       .readouts {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 8px;
         min-width: 176px;
       }
       .ro {
         display: flex;
         align-items: center;
-        gap: 9px;
+        gap: 8px;
       }
       .ro .dot {
         width: 9px;
@@ -73,11 +72,13 @@
       }
       .ro .rk {
         font-family: "Cinzel", serif;
-        font-size: 9.5px;
+        font-size: 11px;
         letter-spacing: 0.11em;
         text-transform: uppercase;
         color: var(--gray);
-        width: 44px;
+        /* Room for the longest label, ALL HIT, on one line at this size. */
+        width: 64px;
+        white-space: nowrap;
       }
       .ro .rv {
         font-family: "IBM Plex Mono", monospace;
@@ -132,6 +133,13 @@
       .rv[data-sign="up"] {
         color: var(--green);
       }
+      /* The Lift and Edge legend dots wear the colour of the arc and the bead they key. */
+      .dot[data-sign="up"] {
+        background: var(--green);
+      }
+      .dot[data-sign="down"] {
+        background: var(--red);
+      }
       .rv[data-sign="down"] {
         color: var(--red);
       }
@@ -179,7 +187,7 @@
             opacity: 0.2;
           }
           50% {
-            opacity: 0.8;
+            opacity: 0.7;
           }
         }
         .spk {
@@ -346,11 +354,11 @@
           >
         </div>
         <div class="ro">
-          <span class="dot" style="background: var(--gold)"></span><span class="rk">Lift</span
+          <span class="dot" id="dot-lift"></span><span class="rk">Lift</span
           ><span class="rv" id="ro-lift">—</span>
         </div>
         <div class="ro">
-          <span class="dot" style="background: var(--green)"></span><span class="rk">Edge</span
+          <span class="dot" id="dot-ev"></span><span class="rk">Edge</span
           ><span class="rv" id="ro-ev">—</span>
         </div>
         <div class="ro">

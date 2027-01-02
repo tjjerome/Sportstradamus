@@ -256,9 +256,9 @@ def test_the_validation_walks_the_days_asked_and_writes_its_frames(world, tmp_pa
     result = run(
         "validate",
         "NFL",
-        "--from",
+        "--start",
         "2026-12-06",
-        "--to",
+        "--end",
         "2026-12-07",
         "--out",
         str(out),

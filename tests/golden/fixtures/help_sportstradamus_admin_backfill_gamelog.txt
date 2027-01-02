@@ -9,4 +9,6 @@ Options:
                       (repeatable).
   --reports           NHL: fill the stats-service report columns instead; re-
                       parses no game.
+  --dry-run           Count the rows and games that lack the columns; fetch and
+                      write nothing.
   --help              Show this message and exit.

@@ -26,7 +26,7 @@ live.
 
 ## Trust weight (`model_shrinkage`)
 
-`fractional_kelly_stake`, `kelly_edge` and each `KellyCandidate` take a
+`fractional_kelly_stake` and `kelly_edge` take a
 `model_shrinkage` in `[0, 1]` (default `1.0`, full trust). One caller passes one:
 the dashboard's slip rail, which takes the lowest `kelly_shrinkage` among its legs'
 cells in `model_stats.parquet` and `NO_EVIDENCE_SHRINKAGE` when no leg has a cell
@@ -40,6 +40,5 @@ the model was trusted, which manufactured edge on long multi-leg entries.
 
 ## Dependencies
 
-`joint_kelly_portfolio` uses `cvxpy` (SCS solver); the `kelly` CLI uses
-`PyYAML` + `tabulate` for recommendations-YAML I/O. All three are required
-base dependencies (installed by `poetry install`) and imported at module top.
+The `kelly` CLI uses `PyYAML` + `tabulate` for recommendations-YAML I/O. Both are
+required base dependencies (installed by `poetry install`) and imported at module top.

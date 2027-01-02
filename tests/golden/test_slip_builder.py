@@ -22,6 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -30,11 +31,11 @@ from sportstradamus.dashboard.components import slip_state
 from sportstradamus.dashboard.components.slip_builder import slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import LEGS, load_slip, load_story
-from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
+from sportstradamus.strategies.slip_engine import SlipScore, modifier_map, slip_headline
 
 
 def _offer(player, market, bet, line, game, team, platform, ev, pick=True):
@@ -502,11 +503,27 @@ def test_refused_pair_blocks_the_lock(monkeypatch, tmp_path):
     assert at.button(key="slip_dock_lock").disabled
 
 
+def test_the_slip_says_when_it_is_a_locked_one_reopened():
+    """Locking a reopened slip replaces it, and nothing on the slip said it was one."""
+    notice = "Editing a locked slip · locking replaces it"
+    at = _dock_test(
+        [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")],
+        open_sheet=True,
+    )
+    assert notice not in [caption.value for caption in at.caption]
+    at.session_state["edit_slip_id"] = "s1"
+    at.run()
+    assert notice in [caption.value for caption in at.caption]
+
+
 def test_the_dock_toggle_says_what_its_press_does():
+    """In its hover title and, for a screen reader, in its label: the chevron is its icon."""
     at = _dock_test([_dk_leg("Jalen Brunson", "PTS", "NYK")])
-    for says in ("Open the slip", "Close the slip"):
-        assert at.button(key="slip_dock_toggle").help == says
-        at.button(key="slip_dock_toggle").click().run()
+    for says, chevron in (("Open the slip", "expand_less"), ("Close the slip", "expand_more")):
+        toggle = at.button(key="slip_dock_toggle")
+        assert (toggle.help, toggle.label) == (says, says)
+        assert toggle.proto.icon == f":material/{chevron}:"
+        toggle.click().run()
 
 
 def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
@@ -526,6 +543,28 @@ def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     assert slips["ev"].tolist()[0] == pytest.approx(3.5 * 0.55**2)
     assert pd.isna(slips["ev"].tolist()[1])
     assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
+
+
+def test_a_typed_bankroll_and_its_stake_are_saved_to_the_cent(monkeypatch, tmp_path):
+    """The bankroll typed into the widget and the stake the bar shows reach the saved slip as
+    dollars and cents, never as floats."""
+    path = tmp_path / "user_slips.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
+    legs = [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")]
+    at = _dock_test([leg | {"fit_prob": 0.62} for leg in legs], open_sheet=True)
+    at.number_input(key="_bankroll_dock").set_value(2500.5).run()
+    shown = next(m.value for m in at.markdown if "slip-dock-line" in m.value and "legs" in m.value)
+    at.button(key="slip_dock_lock").click().run()
+    assert not at.exception
+    assert at.session_state["slip_bankroll"] == Decimal("2500.50")
+    stored = pq.read_schema(path)
+    assert [str(stored.field(col).type) for col in ("bankroll", "stake")] == [
+        "decimal128(12, 2)"
+    ] * 2
+    [slip] = pd.read_parquet(path).to_dict("records")
+    assert str(slip["bankroll"]) == "2500.50"
+    assert slip["stake"] > 0
+    assert str(slip["stake"]) == shown.rsplit("$", 1)[1].removesuffix("</div>")
 
 
 def test_a_second_click_on_lock_it_in_saves_the_slip_once(monkeypatch, tmp_path):
@@ -574,7 +613,7 @@ def test_locking_clearing_and_deleting_a_slip_each_say_so(monkeypatch, tmp_path)
         assert press(key) == [said]
     [slip_id] = pd.read_parquet(path)["slip_id"]
     assert press(f"shelf_del_{slip_id}") == []
-    assert press(f"shelf_del_{slip_id}") == ["Slip deleted"]
+    assert press(f"shelf_confirm_del_{slip_id}") == ["Slip deleted"]
     at.run()
     assert not at.toast
 
@@ -777,10 +816,38 @@ def test_reopening_a_slip_says_how_many_legs_left_the_board(monkeypatch, tmp_pat
     at = _shelf(monkeypatch, tmp_path, slips, board)
     dropped = "Dropped 1 of 2 legs no longer on the board"
     for slip_id, said in (("s1", [dropped]), ("s2", [])):
+        at.session_state[LEGS] = []
+        at.run()
         at.button(key=f"shelf_edit_{slip_id}").click().run()
         assert not at.exception
         assert [leg["player"] for leg in at.session_state[LEGS]] == ["Jalen Brunson"]
         assert [toast.value for toast in at.toast] == said
+
+
+def test_reopening_a_slip_over_legs_not_yet_locked_takes_a_second_press(monkeypatch, tmp_path):
+    """Edit replaces the builder's legs, which it once did without a word. Over an empty
+    builder one press reopens the slip; over legs the first only arms, as the shelf's Delete
+    does."""
+    game = ("NYK/SAS", "NYK")
+    board = _pool_df(
+        _offer("Jalen Brunson", "PTS", "Over", 25.5, *game, "Underdog", 0.96),
+        _offer("Josh Hart", "AST", "Over", 4.5, *game, "Underdog", 0.9),
+    )
+    brunson, hart = (build_leg(row) for row in board.to_dict("records"))
+    monkeypatch.setattr(st, "switch_page", lambda _page: st.rerun())
+    at = _shelf(monkeypatch, tmp_path, [_slip("s1", legs=[brunson])], board)
+
+    def press(key: str) -> tuple[list[str], str | None]:
+        at.button(key=key).click().run()
+        assert not at.exception
+        return [leg["player"] for leg in at.session_state[LEGS]], at.session_state["edit_slip_id"]
+
+    at.session_state[LEGS] = [hart]
+    at.run()
+    assert press("shelf_edit_s1") == (["Josh Hart"], None)
+    # Short enough for the sidebar's width, which cut the Games page's longer wording.
+    assert at.button(key="shelf_confirm_edit_s1").label == "Press again to replace"
+    assert press("shelf_confirm_edit_s1") == (["Jalen Brunson"], "s1")
 
 
 def test_a_shelf_slip_is_deleted_on_the_second_press_of_its_own_button(monkeypatch, tmp_path):
@@ -794,12 +861,20 @@ def test_a_shelf_slip_is_deleted_on_the_second_press_of_its_own_button(monkeypat
         """The slips whose delete is armed after a press, and the slips left."""
         at.button(key=f"shelf_{button}_{slip_id}").click().run()
         assert not at.exception
-        armed = [b.key[-2:] for b in at.button if b.label.endswith("Press again to delete")]
+        armed = [b.key[-2:] for b in at.button if b.label == "Press again to delete"]
         return armed, list(pd.read_parquet(tmp_path / "user_slips.parquet")["slip_id"])
 
+    # Each button's label is its word, for a screen reader; the symbol is its icon.
+    named = {(b.key[6:-3], b.label, b.proto.icon) for b in at.button if b.key.endswith("_s4")}
+    assert named == {
+        ("view", "View", ":material/visibility:"),
+        ("edit", "Edit", ":material/edit:"),
+        ("del", "Delete", ":material/delete:"),
+    }
     everything, rest = ["s1", "s2", "s3", "s4"], ["s1", "s2", "s3"]
     assert press("del", "s4") == (["s4"], everything)
-    assert press("del", "s4") == ([], rest)
+    assert at.button(key="shelf_confirm_del_s4").proto.icon == ":material/delete:"
+    assert press("confirm_del", "s4") == ([], rest)
     assert press("del", "s3") == (["s3"], rest)
     assert press("del", "s2") == (["s2"], rest)
     assert press("view", "s1") == ([], rest)
@@ -937,6 +1012,11 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
     assert "</svg><b>—</b>—</span>" in unpriced
     assert 'title="EV 0.950 · Win 52.0% · Kelly 3.0% · Proj —"' in undrawn
     assert "Model EV" not in priced + unpriced
+    # A phone shows no hover title, so the ring is a disclosure: a tap, or Enter on it, opens
+    # the figures the card does not show under it, and a card with none has nothing to open.
+    assert "</span></summary><div>Kelly 3.0% · Proj 22.99</div></details>" in priced
+    assert "<div>Kelly 3.0%</div></details>" in undrawn
+    assert "<details>" in priced and "<details>" not in unpriced
 
 
 def test_a_player_card_wears_the_cached_face_or_the_initials_and_a_line_card_neither(

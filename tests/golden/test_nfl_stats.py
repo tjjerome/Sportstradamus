@@ -23,7 +23,9 @@ Each test pins a production incident or a leakage rule:
   (2026-05-25 research diagnostic: PROE +8.4 pp on W19-22 vs W11-18).
 """
 
+import warnings
 from datetime import date, timedelta
+from http.client import IncompleteRead
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
@@ -31,10 +33,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
+from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.stats import (
     StatsNFL,
     base,
+    nfl_fp_loader,
     nfl_fp_team_weekly,
     nfl_fp_team_weekly_aggregate,
     nfl_fp_weekly,
@@ -140,7 +143,6 @@ def _stats(monkeypatch, ftn_fetch, season_age_days: int = 1) -> StatsNFL:
     monkeypatch.setattr(nfl_module.nfl, "import_weekly_pfr", _http_error(404))
     s = StatsNFL()
     s.season_start = date.today() - timedelta(days=season_age_days)
-    s.need_pbp = True
     s.ids = {RECEIVER: "WR1"}
     s.gamelog = pd.DataFrame(
         {
@@ -163,7 +165,7 @@ def test_backfill_through_unpublished_season_files(monkeypatch):
 
         assert isinstance(team, dict)
         assert isinstance(player, dict)
-        assert s.need_pbp is False
+        assert s.pbp_season == season
         assert s.pfr.empty
         assert team["pressure_per_pass"] == 0
         assert np.isnan(player["drop_rate"])
@@ -314,6 +316,69 @@ def test_backfill_rebuilds_one_team_row_per_season_of_a_shared_week(monkeypatch)
     ]
 
 
+def test_a_backfill_over_two_seasons_reads_each_from_its_own_files_and_leaves_the_season_start(
+    monkeypatch,
+):
+    s = _stats(monkeypatch, _ftn)
+    opened, this_season = s.season_start, s.season_start.year
+    pfr = pd.DataFrame(
+        dict.fromkeys(_PFR_WEEKLY_STATS, 0.0)
+        | {"pfr_player_name": "Seahawks QB", "week": 1, "team": TEAM, "opponent": "NE"},
+        index=[0],
+    )
+    asked = []
+
+    def pbp_of(year):
+        asked.append(("pbp", year))
+        # A season's plays gain a yard more than the season's before.
+        plays = _pbp().assign(season=year)
+        gained = year - this_season
+        return SimpleNamespace(to_pandas=lambda: plays.assign(receiving_yards=12.0 + gained))
+
+    ngs = nfl_module.nfl.import_ngs_data("passing", [this_season])
+    monkeypatch.setattr(nfl_module.nflr, "load_pbp", pbp_of)
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_ftn_data",
+        lambda years: asked.append(("ftn", *years)) or _ftn(years),
+    )
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_ngs_data",
+        lambda stat_type, years: asked.append((stat_type, *years)) or ngs.copy(),
+    )
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_weekly_pfr",
+        lambda kind, years: asked.append((kind, *years)) or pfr.copy(),
+    )
+    seasons = [this_season - 1, this_season, this_season]
+    s.gamelog = pd.DataFrame(
+        {
+            "season": seasons,
+            "week": 1,
+            "team": TEAM,
+            "opponent": "NE",
+            "gameday": [f"{season}-09-13" for season in seasons],
+            "player display name": [RECEIVER, RECEIVER, "Second Receiver"],
+            "snap pct": 1.0,
+            "receiving yards": np.nan,
+        }
+    )
+    s.ids["Second Receiver"] = "WR2"
+
+    teams = s._backfill_missing_rows(sched=None)
+
+    assert s.season_start == opened
+    every_file = ("pbp", "ftn", "passing", "receiving", "rushing", "pass", "rush", "rec")
+    assert asked == [(file, season) for season in seasons[:2] for file in every_file]
+    assert [(team["season"], team["week"], team["team"]) for team in teams] == [
+        (this_season - 1, 1, TEAM),
+        (this_season, 1, TEAM),
+    ]
+    assert s.gamelog["longest reception"].tolist() == [11.0, 12.0, 0.0]
+
+
 def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch):
     roster_season = 2026
     calls: list[dict] = []
@@ -351,6 +416,36 @@ def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch
 
     assert aggregates.to_dict() == {"pbp_catch_rate_over_expected": {"00-1": 4.0}}
     assert calls == [{"include_participation": False}]
+
+
+def test_a_season_aggregate_download_that_breaks_on_our_side_raises(monkeypatch):
+    """Only a failed download reads as no data: a changed column is not a missing season."""
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", lambda roster=False: 2026)
+    monkeypatch.setattr(nfl_pbp_agg, "_load_fp_te_inputs", lambda year: (None, None))
+
+    def failed_download(*args, **kwargs):
+        raise HTTPError("https://example.invalid", 503, "unavailable", None, None)
+
+    def changed_column(*args, **kwargs):
+        raise KeyError("season")
+
+    def failed_pbp_download(*args, **kwargs):
+        raise NameError("name 'Error' is not defined")
+
+    def cut_off_download(*args, **kwargs):
+        raise IncompleteRead(b"half a file")
+
+    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
+    for download in (failed_download, cut_off_download):
+        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", download)
+        assert nfl_pbp_agg.compute_pbp_season_aggregates(2025).empty
+
+    for broken in ("import_pbp_data", "import_ngs_data"):
+        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
+        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", failed_download)
+        monkeypatch.setattr(nfl_pbp_agg.nfl, broken, changed_column)
+        with pytest.raises(KeyError):
+            nfl_pbp_agg.compute_pbp_season_aggregates(2025)
 
 
 # The last finished Sunday and the Thursday before it, dated off today: _update keeps only
@@ -459,9 +554,12 @@ def _stored_games(gamelog: pd.DataFrame) -> dict:
     return {row.team: (row.gameday, row.moneyline, row.totals) for row in gamelog.itertuples()}
 
 
-def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(
-    monkeypatch, tmp_path
-):
+def _never_loaded(monkeypatch, tmp_path) -> tuple[StatsNFL, dict]:
+    """A ``StatsNFL`` nobody loaded, on the night the Thursday game's two players are out.
+
+    Returns:
+        It, and under ``gamelog`` the gamelog its last update wrote.
+    """
     monkeypatch.setattr(nfl_module, "LEAGUES_DIR", tmp_path)
     written = {}
     monkeypatch.setattr(base, "archive", _LinePerDate())
@@ -484,6 +582,43 @@ def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameda
     monkeypatch.setattr(stats, "_load_player_ids", lambda: None)
     # The week's play-by-play is not out yet.
     monkeypatch.setattr(stats, "parse_pbp", lambda *args: {})
+    return stats, written
+
+
+def test_a_gamelog_never_loaded_takes_its_first_rows_in_the_types_every_later_run_keeps(
+    monkeypatch, tmp_path
+):
+    """``reset_stat_structs`` updates a ``StatsNFL`` it never loaded, whose gamelog is the
+    constructor's: no row, every column object. The first rows' numbers stay numbers through
+    the update, by no rule of pandas' for an empty frame."""
+    stats, written = _never_loaded(monkeypatch, tmp_path)
+    joined = []
+    monkeypatch.setattr(stats, "_load_player_ids", lambda: joined.append(stats.gamelog.dtypes))
+    monkeypatch.setattr(stats, "_late_source_games", lambda season: (set(), set()))
+    with warnings.catch_warnings():
+        # Every FutureWarning: the frame the update assembles warns, apart from this, of a
+        # write to a slice.
+        warnings.simplefilter("error", FutureWarning)
+        stats._update()
+        first, stored = joined[-1], written["gamelog"].dtypes
+        monkeypatch.setattr(
+            nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=_player_stats)
+        )
+        stats._update()
+
+    numbers = first.index[first == "float64"]
+    lines = [column.replace("_", " ") for column in FETCHED_STAT_COLUMNS]
+    assert {*lines, "snap pct", "moneyline", "totals"} <= set(numbers)
+    assert first.drop(numbers).eq("object").all()
+    # The rows of a gamelog that holds some join it in the same types, and are stored in them.
+    assert joined[-1][numbers].eq("float64").all()
+    assert written["gamelog"].dtypes.equals(stored) and len(written["gamelog"]) == 4
+
+
+def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(
+    monkeypatch, tmp_path
+):
+    stats, written = _never_loaded(monkeypatch, tmp_path)
     stats._update()
     # The stored Thursday team rows read zero, so the reopen asks FTN and PFR: neither
     # holds a game yet.
@@ -505,6 +640,120 @@ def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameda
     assert _stored_games(written["gamelog"]) == {
         team: (str(day), MONEYLINE[day], TOTALS[day]) for team, day in GAMEDAY.items()
     }
+
+
+def _nflverse_unreachable(*args):
+    raise ConnectionError("Failed to download https://github.com/nflverse/nflverse-data: stub")
+
+
+def _mistaken_call(*args):
+    raise TypeError("load() got an unexpected keyword argument")
+
+
+def test_a_loader_reads_an_unreachable_source_as_no_data_and_nothing_else(monkeypatch, tmp_path):
+    monkeypatch.setattr(nfl_module, "LEAGUES_DIR", tmp_path)
+    stats = StatsNFL()
+    stats.season_start = THURSDAY
+    loaders = {
+        "load_player_stats": stats._fetch_player_stats,
+        "load_snap_counts": stats._fetch_snap_counts,
+        "load_schedules": stats.fetch_schedule,
+    }
+    for source, load in loaders.items():
+        monkeypatch.setattr(nfl_module.nflr, source, _nflverse_unreachable)
+        assert load().empty, source
+        # A mistake of ours is no week without games.
+        monkeypatch.setattr(nfl_module.nflr, source, _mistaken_call)
+        with pytest.raises(TypeError):
+            load()
+    # Nor is a stat file that has lost a column the loader reads.
+    renamed = _player_stats().drop(columns="passing_interceptions")
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=lambda: renamed)
+    )
+    with pytest.raises(KeyError, match="passing_interceptions"):
+        stats._fetch_player_stats()
+    # The files as nflverse publishes them load as they did.
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=_player_stats)
+    )
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_snap_counts", lambda: SimpleNamespace(to_pandas=_snap_counts)
+    )
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
+    assert list(stats._fetch_player_stats().columns) == [
+        "player_id",
+        "player_display_name",
+        "position_group",
+        "team",
+        "season",
+        "week",
+        "season_type",
+        *FETCHED_STAT_COLUMNS,
+    ]
+    pd.testing.assert_frame_equal(stats._fetch_snap_counts(), _snap_counts())
+    assert stats.fetch_schedule()["game_id"].tolist() == ["thursday", "sunday"]
+
+
+def test_the_fp_loader_reads_an_unreachable_or_unreadable_source_as_none_and_nothing_else(
+    monkeypatch,
+):
+    aggregates = pd.DataFrame({"pbp_cpoe": [4.0]}, index=pd.Index(["00-1"], name="gsis_id"))
+    ids = pd.DataFrame(
+        {"name": [RECEIVER], "gsis_id": "00-1", "position": "WR"}
+        | {"age": 25.0, "height": 72.0, "weight": 200.0}
+    )
+    profile = pd.DataFrame({"routes": [30.0]}, index=[RECEIVER])
+
+    def served(compute=lambda year: aggregates, import_ids=ids.copy):
+        monkeypatch.setattr(nfl_fp_loader, "compute_pbp_season_aggregates", compute)
+        monkeypatch.setattr(nfl_fp_loader.nfl, "import_ids", import_ids)
+
+    def unreadable(year):
+        raise PermissionError("offenseSnapsExport.csv")
+
+    def changed(*args):
+        raise KeyError("gsis_id")
+
+    def unreachable():
+        raise URLError("[Errno -3] Temporary failure in name resolution")
+
+    served()
+    assert nfl_fp_loader.load_pbp_named_by_player(2026).to_dict("index") == {
+        RECEIVER: {"pbp_cpoe": 4.0}
+    }
+    assert nfl_fp_loader.join_nfl_players(profile).loc[RECEIVER].to_dict() == {
+        "routes": 30.0,
+        "age": 25.0,
+        "height": 72.0,
+        "bmi": 200.0 / 72.0 / 72.0,
+    }
+    served(import_ids=unreachable)
+    assert nfl_fp_loader.load_pbp_named_by_player(2026) is None
+    assert nfl_fp_loader.join_nfl_players(profile) is profile
+    served(compute=unreadable)
+    assert nfl_fp_loader.load_pbp_named_by_player(2026) is None
+    # A column one of them has lost is no missing player.
+    for broken in ({"compute": changed}, {"import_ids": changed}):
+        served(**broken)
+        with pytest.raises(KeyError, match="gsis_id"):
+            nfl_fp_loader.load_pbp_named_by_player(2026)
+    with pytest.raises(KeyError, match="gsis_id"):
+        nfl_fp_loader.join_nfl_players(profile)
+
+
+def test_a_date_reads_as_the_week_of_its_next_game_and_a_failed_schedule_read_as_none(monkeypatch):
+    stats = StatsNFL()
+    stats.season_start = THURSDAY
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _nflverse_unreachable)
+
+    with pytest.raises(ConnectionError):
+        stats._lookup_season_week(THURSDAY)
+
+    # The next read is of the schedule itself, not of what the failed one left.
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
+    for day in (THURSDAY - timedelta(days=30), THURSDAY, SUNDAY, SUNDAY + timedelta(days=200)):
+        assert stats._lookup_season_week(day) == (THURSDAY.year, WEEK)
 
 
 def test_snap_counts_keep_the_hb_label_and_not_fullbacks():

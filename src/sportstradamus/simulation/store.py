@@ -134,15 +134,14 @@ def read(game: Game) -> Stored | None:
         about = json.loads(str(file["about"]))
         try:
             arrays = {name: file[name] for name in _ARRAYS}
+            windows = about["score_windows"]
         except KeyError:
             # A file an engine before this one wrote: its games are not this engine's.
             return None
         draws = GameDraws(
             league=about["league"],
             scoring=about["scoring"],
-            extra_scores={
-                window: file[f"score_{window}"] for window in about.get("score_windows", [])
-            },
+            extra_scores={window: file[f"score_{window}"] for window in windows},
             **arrays,
             **{name: file[name] for name in _STREAMS if name in file},
             **{name: tuple(file[name].tolist()) for name in _NAMES},

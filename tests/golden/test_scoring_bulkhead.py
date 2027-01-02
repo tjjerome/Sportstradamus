@@ -26,7 +26,7 @@ import pytest
 
 from sportstradamus import history_schema
 from sportstradamus.analysis import annotate_offer_outcomes
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, stat_map, stat_meta
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, io, stat_map, stat_meta
 from sportstradamus.model import offer_records, serve
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
@@ -188,7 +188,7 @@ def test_match_offers_builds_as_of_its_date_and_zeroes_inf_as_training_does(monk
     (tmp_path / "models").mkdir()
     with open(tmp_path / "models" / "NBA_PTS.mdl", "wb") as outfile:
         pickle.dump({"expected_columns": ["MeanYr", "Rate", "Unbuilt"]}, outfile)
-    monkeypatch.setattr(serve.pkg_resources, "files", lambda package: tmp_path)
+    monkeypatch.setattr(io, "MODELS_DIR", tmp_path / "models")
     monkeypatch.setitem(stat_meta["NBA"]["PTS"], "shipped", "devel")
     asked = []
 

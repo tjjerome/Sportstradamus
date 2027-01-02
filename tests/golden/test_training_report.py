@@ -9,7 +9,6 @@ served cell at the temperature cap is reported though every gate passes.
 """
 
 import math
-import sys
 from unittest import mock
 from unittest.mock import MagicMock
 
@@ -18,6 +17,7 @@ import pytest
 
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.training import cli as training_cli
+from sportstradamus.training import report as report_module
 from sportstradamus.training.model_strategy import (
     artifact_identity_columns,
     build_artifact_identity,
@@ -25,9 +25,7 @@ from sportstradamus.training.model_strategy import (
     resolve_report_identity,
     strategy_controls,
 )
-from sportstradamus.training.report import write_model_stats
-
-report_module = sys.modules["sportstradamus.training.report"]
+from sportstradamus.training.report import GATE_TWIN_COLUMNS, write_model_stats
 
 
 def _model_with_diag(diag: dict) -> dict:
@@ -225,6 +223,10 @@ def test_gate_layer_skips_unreadable_test_set(tmp_path, report_caplog, csv_text)
     assert "\n" not in warning  # pandas' ParserError text is multi-line; the log line is not
 
 
+# What a stubbed gate layer hands back: a ship verdict and the values the table repeats.
+_PASSING_GATES = {"ship": True, **dict.fromkeys(GATE_TWIN_COLUMNS.values(), 0.01)}
+
+
 @pytest.mark.parametrize("generic", [False, True], ids=["legacy", "generic"])
 def test_gate_layer_allows_matching_model_and_test_set(tmp_path, generic):
     identity = (
@@ -237,11 +239,45 @@ def test_gate_layer_allows_matching_model_and_test_set(tmp_path, generic):
     )
     with (
         mock.patch.object(report_module, "resolve_report_identity", return_value=identity),
-        mock.patch.object(report_module, "compute_gates", return_value={"ship": True}) as compute,
+        mock.patch.object(report_module, "compute_gates", return_value=_PASSING_GATES) as compute,
     ):
         row = _reported_row(tmp_path, _model_with_diag({}), "NBA", "FGA")
     compute.assert_called_once()
     assert bool(row["ship"]) is True
+
+
+def test_the_tables_own_ece_and_g1_interval_columns_carry_the_gate_layers_values(tmp_path):
+    """Seven columns the Lab and the ship-gate guide show stood blank beside the gate layer's
+    own names for the same numbers. A value the gates could not compute stays a float blank."""
+    identity = _base_identity()
+    _test_set_frame(identity).to_csv(_test_set_path(tmp_path, "NBA", "FGA"), index=False)
+    gates = {
+        "ship": True,
+        "g5_ece": 0.031,
+        "g5_ece_null_bias": 0.012,
+        "g5_ece_debiased": 0.019,
+        "g1_brier_diff_ci_lo": -0.004,
+        "g1_brier_diff_ci_hi": 0.002,
+        "g1_brier_diff_ci_lo_oracle": None,
+        "g1_brier_diff_ci_hi_oracle": -0.21,
+    }
+    with (
+        mock.patch.object(report_module, "resolve_report_identity", return_value=identity),
+        mock.patch.object(report_module, "compute_gates", return_value=gates),
+    ):
+        row = _reported_row(tmp_path, _model_with_diag({}), "NBA", "FGA")
+
+    expected = {
+        "ece_equal_mass": 0.031,
+        "ece_null_bias": 0.012,
+        "ece_debiased": 0.019,
+        "g1_ci_lo": -0.004,
+        "g1_ci_hi": 0.002,
+        "g1_ci_lo_oracle": math.nan,
+        "g1_ci_hi_oracle": -0.21,
+    }
+    assert row[list(expected)].to_dict() == pytest.approx(expected, nan_ok=True)
+    assert isinstance(row["g1_ci_lo_oracle"], float)
 
 
 def _stats(rows: list[dict]) -> pd.DataFrame:

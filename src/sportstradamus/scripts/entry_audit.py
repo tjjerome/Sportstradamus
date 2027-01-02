@@ -259,8 +259,8 @@ def _captured_report(data, days):
 
 @click.command()
 @click.argument("history", type=click.Path(exists=True, path_type=Path))
-@click.option("--since", type=click.DateTime(), required=True)
-@click.option("--until", type=click.DateTime(), required=True)
+@click.option("--start", "since", type=click.DateTime(), required=True)
+@click.option("--end", "until", type=click.DateTime(), required=True)
 @click.option("--ledger-dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option("--parlay-dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
 def main(

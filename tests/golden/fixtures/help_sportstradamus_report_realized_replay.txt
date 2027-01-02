@@ -1,10 +1,11 @@
-Usage: sportstradamus admin realized-replay [OPTIONS]
+Usage: sportstradamus report realized-replay [OPTIONS]
 
   Replay the 5%-edge rule on held-out rows at posted rungs and market lines;
   read it against live.
 
 Options:
-  --league TEXT                Replay only these leagues (repeatable).
+  --league TEXT                Replay only these leagues (repeatable); the
+                               parquet keeps the other leagues' rows.
   --test-sets-dir PATH         Directory of {LEAGUE}_{market}.csv dumps
                                (default: the package's data/test_sets).
   --models-dir DIRECTORY       The dumps' own pickles, which price the posted
@@ -17,10 +18,10 @@ Options:
   --offline-before [%Y-%m-%d]  Test rows dated before this are the cell, league
                                and l2 scopes' offline sample.  [default:
                                2026-10-09]
-  --live-since [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
+  --live-start [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
                                dated from this day count (count-once holds from
                                COUNT_ONCE_FROM).  [default: 2026-10-09]
-  --live-until [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
+  --live-end [%Y-%m-%d]        Live legs, and the posted scope's offline legs,
                                dated before this day count (default: every
                                settled leg).
   --out PATH                   Sandbox CSV of the same scope rows.  [default:

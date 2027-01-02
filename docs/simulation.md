@@ -232,7 +232,9 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 
 A table's layout belongs to the code that reads it. A push that changes what `refit` writes
 bumps the league's `TABLE_LAYOUT`, which makes the table due that night; until then the new
-code must read the old layout.
+code must read the old layout. That reader is deleted once every box holds the new one: the
+code reads football's layout 4 and basketball's 6 and none older, and a table with no layout
+stamp is an error, not an old table.
 
 ### 6.1 The nightly health check
 
@@ -350,7 +352,7 @@ read-only) or the stored simulations, so a report can run beside any cron job.
 
 ### 8.1 What a league must show before it serves
 
-`simulate validate LEAGUE --from --to --out` walks game dates forward
+`simulate validate LEAGUE --start --end --out` walks game dates forward
 (`football/walk.py` for the NFL). Each game is built as of its date on tables fitted on the
 seasons before its own, simulated at the serving count and weighed to the book's closing
 line, and set beside what happened. `--listed` replays a game on the roster its week's
@@ -1515,7 +1517,8 @@ their day's level, and the level of the game simulated is put back in `build_inp
 goalies so named did, by how long before the game the run is (0.94 at the start, 0.89 three
 hours before and 0.73 at eight). The rest of the chance, all of it where nobody is named, goes
 to the team's other goalies by their starts of its last 20 games, none of it to one the injury
-report lists.
+report lists. A side nobody has been in net for in those games, as a new team's, plays its
+`other goalie` slot the whole game.
 
 **The weekly table** (`data/leagues/nhl/sim_tables.json`) reads two years of games: the league
 tables, the levels' half-lives, the half-life and prior of each rate of a skater, a team and a

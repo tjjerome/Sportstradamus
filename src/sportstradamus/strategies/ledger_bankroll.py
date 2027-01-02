@@ -17,12 +17,14 @@ no-op on empty input.
 from __future__ import annotations
 
 import datetime
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
 
 from sportstradamus.helpers.io import atomic_write_parquet, read_parquet_safe
+from sportstradamus.strategies import ledger_store
 
 SETTLED_ENTRIES_PATH = Path("data") / "ledger" / "settled_entries.parquet"
 BANKROLL_PATH = Path("data") / "ledger" / "bankroll.parquet"
@@ -110,15 +112,32 @@ def write_settled_entries(rows: list[dict]) -> None:
     atomic_write_parquet(combined, SETTLED_ENTRIES_PATH)
 
 
+def _pending_entries(date: datetime.date, settled_rows: list[dict]) -> Counter:
+    """Per trajectory, the entries committed for ``date`` that no pass has settled yet.
+
+    Matched as settlement matches them, so a record a settled id holds back for good is
+    not counted as waiting. ``settled_rows`` is this pass, whether or not it is written yet.
+    """
+    settled = set(map(ledger_store.settlement_key, [*read_settled_entries(date), *settled_rows]))
+    return Counter(
+        (rec["policy_version"], rec["persona"], rec["replicate_id"])
+        for rec in ledger_store.read_records(date)
+        if ledger_store.settlement_key(rec) not in settled
+    )
+
+
 def update_bankroll(date: datetime.date, settled_rows: list[dict]) -> None:
     """Append one bankroll row per ``(policy_version, persona, replicate_id)`` settled today.
 
     No-op on empty input -- a gap day writes nothing, and the next active day's
     ``starting_bankroll`` carries forward from the last row written for that
     trajectory (not necessarily yesterday's; see :func:`_latest_ending_bankroll`).
+    ``n_entries_pending`` is what the slate still holds unsettled for the trajectory
+    once this pass is in.
     """
     if not settled_rows:
         return
+    pending = _pending_entries(date, settled_rows)
     existing = read_parquet_safe(BANKROLL_PATH)
     if not existing.empty and "policy_version" not in existing:
         existing["policy_version"] = _FIRST_POLICY_VERSION
@@ -142,7 +161,7 @@ def update_bankroll(date: datetime.date, settled_rows: list[dict]) -> None:
                 "daily_pnl": float(daily_pnl),
                 "ending_bankroll": float(ending_bankroll),
                 "n_entries_settled": len(rows),
-                "n_entries_pending": 0,  # placeholder: needs a committed-vs-settled cross-reference a future stage can add
+                "n_entries_pending": pending[policy_version, persona, replicate_id],
             }
         )
     new_df = pd.DataFrame(new_rows)

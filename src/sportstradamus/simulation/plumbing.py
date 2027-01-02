@@ -162,9 +162,7 @@ def _table_row(facts: Facts, today: pd.Timestamp) -> dict:
         return _row("table age", "developer" if near else "ok", detail, n=near)
     through = pd.Timestamp(facts.table["through"])
     unread = int((facts.stored["game_date"] > through).sum())
-    # A table from before its fit was stamped is read as fitted on its last game's day.
-    fitted_at = pd.Timestamp(facts.table["fitted_at"] or through)
-    age = (facts.now - fitted_at) / pd.Timedelta(days=1)
+    age = (facts.now - pd.Timestamp(facts.table["fitted_at"])) / pd.Timedelta(days=1)
     status, limit = "ok", TABLE_WATCH_DAYS
     if unread and age > TABLE_DEVELOPER_DAYS:
         status, limit = "developer", TABLE_DEVELOPER_DAYS

@@ -45,8 +45,8 @@ from nba_api.stats.endpoints import BoxScoreSummaryV3, BoxScoreTraditionalV3
 from tqdm import tqdm
 
 from sportstradamus.helpers.io import atomic_write_parquet, gamelog_paths, read_parquet_safe
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.nba_client import NBA_HOST, WNBA_HOST, NBAStatsError, StatsHost, fetch
 from sportstradamus.stats.nhl_reports import game_season
 

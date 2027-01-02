@@ -1,6 +1,7 @@
 """Basketball's weekly table, live inputs and walk, on a made-up league's store."""
 
 import json
+import warnings
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -641,6 +642,31 @@ def test_a_runs_inputs_sit_whom_the_lineup_sheet_lists_inactive_whatever_the_rep
     untimed = Game("NBA", LAST.game_id, LAST.date, 2026, "AWY", "HOM")
     unknown = live.inputs(live.as_of(loaded.league, LAST.date), untimed, at)
     assert unknown.play_chance[unknown.players.index(player_name("HOM", 0))] == 0.7
+
+
+@pytest.mark.slow
+def test_a_sheet_listing_nobody_out_for_the_game_leaves_the_report_alone(
+    loaded, monkeypatch, tmp_path
+):
+    """The morning's sheet lists no one of the game inactive: the report alone sits a player,
+    and joining it to the sheet's no rows rides no pandas rule for an empty frame."""
+    sheet = pd.read_parquet(tmp_path / "lineups.parquet")
+    sheet.assign(roster_status="Active").to_parquet(tmp_path / "lineups.parquet")
+    # A stored capture reads back with string columns, where the sheet's are object.
+    listed = report([("HOM", player_name("HOM", 0), "Day-To-Day"), *ELSEWHERE]).astype(
+        {"team": "string", "status": "string"}
+    )
+    monkeypatch.setattr(live, "listed_statuses", lambda code, at: listed)
+    game = Game("NBA", LAST.game_id, LAST.date, 2026, "AWY", "HOM", start=tip(GAMES - 1))
+    at = game.start - pd.Timedelta(hours=3)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        inputs = live.inputs(live.as_of(loaded.league, LAST.date), game, at)
+
+    chance = dict(zip(inputs.players, inputs.play_chance, strict=True))
+    assert chance[player_name("HOM", 0)] == 0.5
+    assert chance[player_name("HOM", 4)] == 1.0
 
 
 @pytest.fixture

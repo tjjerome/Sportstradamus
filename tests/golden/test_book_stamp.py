@@ -1,5 +1,7 @@
 """The sportsbooks' price at an offer's line: read from the ladder, stamped per run."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -160,6 +162,33 @@ def test_stamp_prices_the_side_each_offer_took():
     assert stamp["Book Class"].tolist() == ["A", "A", "B", "C"]
     assert stamp["Book Observed At"].tolist()[:2] == [SCORED_AT - pd.Timedelta(minutes=10)] * 2
     assert stamp["Book Observed At"].isna().tolist() == [False, False, True, True]
+
+
+def test_a_slate_no_book_quotes_never_changes_the_stamp_s_types():
+    """The archive stamps its polls in microseconds; a slate with no ladder has only blanks.
+    Stacked, the stamp keeps the quoted slate's types, and pandas has nothing to warn about."""
+    quoted = _rungs([("Ann", "dk", 2.5, 0.60, 10)])
+    quoted["observed_at"] = quoted["observed_at"].astype("datetime64[us]")
+    ladder = _Ladder({("NHL", "shots", "2026-11-20"): quoted})
+    offers = _offers(
+        [
+            ("NHL", "shots", "2026-11-20", "Ann", 2.5, "Over"),
+            ("NHL", "shots", "2026-11-21", "Bob", 2.5, "Over"),
+        ]
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stamp = book_stamp.stamp(offers, ladder, SCORED_AT)
+
+    assert stamp.dtypes.astype(str).to_dict() == {
+        "Book Prob": "float64",
+        "Book Mean": "float64",
+        "Book Count": "int64",
+        "Book Class": "object",
+        "Book Observed At": "datetime64[us]",
+    }
+    assert stamp["Book Observed At"].tolist() == [SCORED_AT - pd.Timedelta(minutes=10), pd.NaT]
 
 
 def test_stamp_prices_each_league_with_its_own_table(monkeypatch):

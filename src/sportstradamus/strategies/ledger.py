@@ -31,6 +31,10 @@ LEDGER_AFTERNOON_HOUR = 17
 LEDGER_POOL_MAX_AGE = datetime.timedelta(hours=2)
 
 
+class StaleBoardError(RuntimeError):
+    """The latest board is older than ``LEDGER_POOL_MAX_AGE``."""
+
+
 def _committed_record(candidate: Entry, date, run_slot, persona, copy, stamp, sha, policy):
     labels = list(map(leg_label, candidate.legs))
     identity = "|".join([policy, candidate.platform, *sorted(labels)])
@@ -104,7 +108,7 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
         return 0
     now = pd.Timestamp.now("UTC").tz_localize(None)
     if now - pd.Timestamp(stamp) > LEDGER_POOL_MAX_AGE:
-        raise RuntimeError(f"Board {stamp} is too old for a paper commitment")
+        raise StaleBoardError(f"Board {stamp} is too old for a paper commitment")
     offers, pairs = entry_boards.read_board(paths[-1], date.isoformat(), now)
     sha = git_sha()
     records = batch(date, run_slot, previous, stamp, sha, candidates(offers, pairs))
@@ -146,20 +150,25 @@ def commit_slot(run_slot: str) -> None:
     click.echo(f"committed {appended} new {run_slot} entries -> {ledger_store.entries_path(today)}")
 
 
-ledger_commit = click.command(
+@click.command(
     "ledger-commit",
-    params=[
-        click.Option(
-            ["--run-slot"],
-            type=click.Choice(RUN_SLOTS),
-            required=True,
-            help=f"The slot the entries are filed under: afternoon from {LEDGER_AFTERNOON_HOUR}:00 "
-            "Central, morning before.",
-        )
-    ],
-    help="Commit the latest board to the forward paper ledger. prophecize and confer run this "
-    "themselves when a slot is due.",
-)(commit_slot)
+    help="Commit the latest board to the forward paper ledger. The prophecize and confer jobs "
+    "run this themselves when a slot is due.",
+)
+@click.option(
+    "--run-slot",
+    type=click.Choice(RUN_SLOTS),
+    required=True,
+    help=f"The slot the entries are filed under: afternoon from {LEDGER_AFTERNOON_HOUR}:00 "
+    "Central, morning before.",
+)
+def ledger_commit(run_slot: str) -> None:
+    # The ledger stage lets the error fail its job; an operator's retry gets the next step.
+    try:
+        commit_slot(run_slot)
+    except StaleBoardError as err:
+        hours = LEDGER_POOL_MAX_AGE // datetime.timedelta(hours=1)
+        raise click.ClickException(f"{err} (over {hours} hours): run prophecize first.") from err
 
 
 if __name__ == "__main__":

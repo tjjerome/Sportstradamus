@@ -23,10 +23,10 @@ from sportstradamus import simulation
 from sportstradamus.helpers import BOARD_TEAMS
 from sportstradamus.helpers.archive import Archive, archive_market
 from sportstradamus.helpers.io import SIM_REPLAY_DIR, atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.simulation import report, validate
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_of
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
 # Days back a finished game is still replayed: the drift window and its week's lag, with two
@@ -222,5 +222,10 @@ def _keep(name: str, rows: pd.DataFrame, game_id: str, layout: int) -> None:
     held = read_parquet_safe(path)
     if len(held):
         replaced = (held["game_id"] == game_id) & (held["layout"] == layout)
-        rows = pd.concat([held[~replaced], rows], ignore_index=True)
+        # A frame without a row adds none, so it is left out and its column types with it:
+        # pandas 3 would count them, and a file's stamps are read back in another unit than
+        # new rows carry.
+        filled = [frame for frame in (held[~replaced], rows) if len(frame)]
+        if filled:
+            rows = pd.concat(filled, ignore_index=True)
     atomic_write_parquet(rows, path)

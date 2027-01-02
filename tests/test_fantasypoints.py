@@ -23,7 +23,6 @@ from sportstradamus.collectors.fantasypoints.source import FP_SOURCE
 from sportstradamus.collectors.fantasypoints.transform import (
     parquet_path_for_spec,
     parse_table_response,
-    write_parquet,
 )
 from sportstradamus.collectors.transport import (
     REQUEST_TIMEOUT_S,
@@ -192,21 +191,18 @@ def test_client_sends_no_authorization_header(monkeypatch):
     assert "Authorization" not in captured["headers"]
 
 
-def test_client_post_sends_json_body(monkeypatch):
+def test_client_get_sends_no_body_and_a_timeout(monkeypatch):
     captured = {}
 
-    def capture(method, url, headers=None, params=None, json=None, timeout=None):
+    def capture(method, url, headers=None, params=None, timeout=None):
         captured["method"] = method
-        captured["json"] = json
         captured["timeout"] = timeout
         return FakeResponse(200, body={"ok": True})
 
     _patch_request(monkeypatch, capture)
-    body = {"context": {"grouping": "team"}, "useCache": True}
-    out = _client().post("https://example/", json_body=body)
+    out = _client().get("https://example/")
     assert out == {"ok": True}
-    assert captured["method"] == "POST"
-    assert captured["json"] == body
+    assert captured["method"] == "GET"
     assert captured["timeout"] == REQUEST_TIMEOUT_S
 
 
@@ -236,13 +232,13 @@ def test_client_raises_decode_error_with_diagnostic_on_non_json_body(monkeypatch
             content=b"\x83\xaa\xbf",
             headers={"Content-Type": "application/json", "Content-Encoding": "zstd"},
             url="https://example/v2/ds/nfl/tools/team/line-matchups",
-            method="POST",
+            method="GET",
             json_error=ValueError("Expecting value: line 1 column 1 (char 0)"),
         )
 
     _patch_request(monkeypatch, respond_with_garbage)
     with pytest.raises(CollectorDecodeError) as exc_info:
-        _client().post("https://example/", json_body={"x": 1})
+        _client().get("https://example/")
     msg = str(exc_info.value)
     assert "Content-Encoding" in msg and "zstd" in msg
     assert "body_len=" in msg
@@ -588,6 +584,64 @@ def test_cli_season_writes_one_parquet_per_week_from_a_single_split_request(monk
     assert len(pd.read_parquet(season_dir / "week_09" / "passing_situation.parquet")) == 2
 
 
+def test_cli_season_refetch_keeps_a_stored_week_the_reply_leaves_empty(monkeypatch, tmp_path):
+    """Under ``--refetch`` a week the split reply holds no rows for keeps its rows on disk."""
+    replies = iter([[], ["7"]])
+
+    def respond(method, url, headers=None, params=None, json=None, timeout=None):
+        missing = next(replies)
+        rows = _split_rows(params, per_week=2)
+        return FakeResponse(200, body=[row for row in rows if row["split_week"] not in missing])
+
+    spec = _season_spec(
+        "player_passing_situation",
+        "/api/nfl/passing-situation",
+        {"positions": "QB", "seasons": "{season}", "regWeeks": "{week}"},
+        "player/passing_situation",
+    )
+    _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2024")
+    result = _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2024", "--refetch")
+    week_07 = tmp_path / "player_data" / "NFL" / "2024" / "week_07" / "passing_situation.parquet"
+    assert len(pd.read_parquet(week_07)) == 2
+    summary = _read_report(result)["summary"]
+    assert (summary["ok"], summary["empty"]) == (21, 1)
+
+
+def test_cli_season_fails_on_a_season_of_empty_replies_but_not_on_its_unplayed_weeks(
+    monkeypatch, tmp_path
+):
+    """Mid-season a rerun asks only for the weeks not yet played, which rightly hold nothing."""
+    _freeze_today(monkeypatch, date(2026, 10, 1))
+    signed_in = [True]
+
+    def respond(method, url, headers=None, params=None, json=None, timeout=None):
+        if not signed_in[0]:
+            return FakeResponse(200, body={"error": "Please sign in"})
+        rows = _split_rows(params, per_week=2)
+        return FakeResponse(200, body=[row for row in rows if row["split_week"] in {"1", "2", "3"}])
+
+    spec = _season_spec(
+        "player_passing_situation",
+        "/api/nfl/passing-situation",
+        {"positions": "QB", "seasons": "{season}", "regWeeks": "{week}"},
+        "player/passing_situation",
+    )
+    for summary in ("3 ok, 0 skip, 19 empty", "0 ok, 3 skip, 19 empty"):
+        result = _invoke_season(monkeypatch, tmp_path, spec, respond, "--season", "2026")
+        assert f"Summary: {summary}, 0 failed." in result.output
+
+    signed_in[0] = False
+    catalog_path = str(tmp_path / "catalog.json")
+    result = CliRunner().invoke(
+        fp_fetch, ["season", "--season", "2026", "--refetch", "--catalog", catalog_path]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "Error: All 22 season calls fetched came back empty" in result.output
+    week_02 = tmp_path / "player_data" / "NFL" / "2026" / "week_02" / "passing_situation.parquet"
+    assert len(pd.read_parquet(week_02)) == 2
+
+
 def test_cli_season_halves_a_window_the_api_truncated(monkeypatch, tmp_path):
     """The API flags a row-capped response; the window is halved until every part fits."""
     windows_seen = []
@@ -702,12 +756,10 @@ def test_parse_curl_get_strips_auth_headers_and_splits_query():
         name="opponent_coverage_matrix",
         output_subdir="opponent/coverage_matrix",
     )
-    assert spec.method == "GET"
     assert spec.url == "https://fantasypointsdata.com/api/nfl/coverage-matrix"
     # The filter that defines the entry is kept; the captured period is not.
     assert spec.params == {"mode": "defense", "seasons": "{season}", "regWeeks": "{week}"}
     assert spec.extra_headers == {"Accept": "application/json"}
-    assert spec.json_body is None
 
 
 def test_parse_curl_drops_the_browser_noise_the_new_site_sends():
@@ -748,40 +800,15 @@ def test_parse_curl_templates_the_period_even_when_the_capture_omits_it():
     assert spec.params == {"seasons": "{season}", "regWeeks": "{week}"}
 
 
-def test_parse_curl_post_extracts_method_and_json_body():
-    curl_text = (
-        "curl 'https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups' "
-        "--compressed "
-        "-X POST "
-        "-H 'Content-Type: application/json' "
-        "-H 'Authorization: Bearer abc' "
-        "-H 'Cookie: _shopify_y=def' "
-        '--data-raw \'{"context":{"grouping":"$team.teamId"},"useCache":true}\''
-    )
-    spec = parse_curl_to_spec(
-        curl_text,
-        name="line_matchups",
-        output_subdir="team/line_matchups",
-    )
-    assert spec.method == "POST"
-    assert spec.url == "https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups"
-    assert spec.json_body == {
-        "context": {"grouping": "$team.teamId"},
-        "useCache": True,
-    }
-    assert spec.extra_headers == {"Content-Type": "application/json"}
-
-
 def test_parse_curl_handles_multiline_continuations():
     curl_text = (
-        "curl 'https://example/' \\\n"
-        "  -X POST \\\n"
+        "curl 'https://example/?mode=offense' \\\n"
         "  -H 'Accept: application/json' \\\n"
-        "  --data-raw '{\"k\":1}'\n"
+        "  --compressed\n"
     )
     spec = parse_curl_to_spec(curl_text, name="x", output_subdir="x")
-    assert spec.method == "POST"
-    assert spec.json_body == {"k": 1}
+    assert spec.url == "https://example/"
+    assert spec.params["mode"] == "offense"
     assert spec.extra_headers == {"Accept": "application/json"}
 
 
@@ -791,10 +818,9 @@ def test_parse_curl_handles_no_query_string():
         "-H 'Accept: application/json'",
         name="season_summary",
         output_subdir="season_summary",
-        weekly=False,
     )
     assert spec.url == "https://data.fantasypoints.com/api/nfl/season-summary"
-    assert spec.weekly is False
+    assert spec.params == {"seasons": "{season}", "regWeeks": "{week}"}
 
 
 def test_parse_curl_rejects_non_curl_input():
@@ -815,42 +841,18 @@ def test_parse_curl_consumes_and_ignores_skip_value_flags():
     assert spec.extra_headers == {"Accept": "application/json"}
 
 
-def test_parse_curl_invalid_json_body_yields_none():
-    spec = parse_curl_to_spec(
-        "curl 'https://example/api/x' -X POST --data-raw 'not-json'",
-        name="x",
-        output_subdir="x",
-    )
-    assert spec.json_body is None
-    assert spec.method == "POST"
-
-
-def test_parse_curl_defaults_to_post_when_body_present_without_method():
-    spec = parse_curl_to_spec(
-        "curl 'https://example/api/x' --data-raw '{\"k\":1}'",
-        name="x",
-        output_subdir="x",
-    )
-    assert spec.method == "POST"
-    assert spec.json_body == {"k": 1}
-
-
 def test_catalog_round_trip(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     specs = [
         EndpointSpec(
             name="line_matchups",
-            url="https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups",
-            method="POST",
-            json_body={"context": {"grouping": "$team.teamId"}, "useCache": True},
+            url="https://fantasypointsdata.com/api/nfl/line-matchups",
+            params={"mode": "offense", "seasons": "{season}", "regWeeks": "{week}"},
             output_subdir="team/line_matchups",
         ),
     ]
     save_catalog(specs, catalog_path)
-    loaded = load_catalog(catalog_path)
-    assert len(loaded) == 1
-    assert loaded[0].method == "POST"
-    assert loaded[0].json_body == {"context": {"grouping": "$team.teamId"}, "useCache": True}
+    assert load_catalog(catalog_path) == specs
 
 
 def test_endpoint_spec_renders_params_template(tmp_path):
@@ -876,7 +878,7 @@ def _redirect_parquet_dirs(monkeypatch, tmp_path):
     monkeypatch.setattr(transform_mod, "TEAM_DATA_BASE", tmp_path / "team_data")
 
 
-def test_cli_run_dry_run_prints_method_and_url(tmp_path):
+def test_cli_run_dry_run_prints_the_resolved_url(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     save_catalog(
         [
@@ -904,7 +906,6 @@ def test_cli_run_dry_run_prints_method_and_url(tmp_path):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert "GET" in result.output
     assert "team_coverage_matrix" in result.output
     assert "regWeeks=5" in result.output
 
@@ -1055,6 +1056,53 @@ def test_cli_run_refetch_flag_overrides_skip(monkeypatch, tmp_path):
     assert list(df["teamAbbreviation"]) == ["NEW"]
 
 
+def test_cli_run_refetch_keeps_the_stored_snapshot_when_the_reply_is_empty(monkeypatch, tmp_path):
+    """An empty reply under ``--refetch`` is recorded as ``empty`` and leaves the rows on disk."""
+    from sportstradamus.collectors import transport as client_mod
+
+    _redirect_parquet_dirs(monkeypatch, tmp_path)
+    catalog_path = tmp_path / "catalog.json"
+    save_catalog(
+        [
+            EndpointSpec(
+                name="team_coverage_matrix",
+                url="https://fantasypointsdata.com/api/nfl/coverage-matrix",
+                output_subdir="team/coverage_matrix",
+            ),
+            EndpointSpec(
+                name="team_passing_basic",
+                url="https://fantasypointsdata.com/api/nfl/passing",
+                output_subdir="team/passing_basic",
+            ),
+        ],
+        catalog_path,
+    )
+    monkeypatch.setenv("FANTASYPOINTS_COOKIE", "ds_session=test")
+    monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
+    week_dir = tmp_path / "team_data" / "NFL" / "2025" / "week_05"
+    week_dir.mkdir(parents=True)
+    for tool in ("coverage_matrix", "passing_basic"):
+        pd.DataFrame({"teamAbbreviation": ["OLD"]}).to_parquet(week_dir / f"{tool}.parquet")
+
+    def respond(method, url, **_kwargs):
+        rows = [] if url.endswith("/coverage-matrix") else [{"team": "NEW", "games": 1}]
+        return FakeResponse(200, body=rows)
+
+    monkeypatch.setattr(client_mod.requests, "request", respond)
+    result = CliRunner().invoke(
+        fp_fetch,
+        ["run", "--season", "2025", "--week", "5", "--refetch", "--catalog", str(catalog_path)],
+    )
+    assert result.exit_code == 0, result.output
+    kept = pd.read_parquet(week_dir / "coverage_matrix.parquet")
+    assert list(kept["teamAbbreviation"]) == ["OLD"]
+    assert list(pd.read_parquet(week_dir / "passing_basic.parquet")["teamAbbreviation"]) == ["NEW"]
+    by_name = {r["name"]: r for r in _read_report(result)["results"]}
+    assert by_name["team_coverage_matrix"]["status"] == "empty"
+    assert by_name["team_coverage_matrix"]["rows"] == 0
+    assert by_name["team_passing_basic"]["status"] == "ok"
+
+
 def test_cli_run_zero_row_parquet_does_not_skip(monkeypatch, tmp_path):
     """A 0-row parquet (previous failed fetch) is treated as not-yet-fetched."""
     from sportstradamus.collectors import transport as client_mod
@@ -1091,6 +1139,78 @@ def test_cli_run_zero_row_parquet_does_not_skip(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     df = pd.read_parquet(target)
     assert list(df["teamAbbreviation"]) == ["BAL"]
+
+
+def _run_with_every_reply_empty(monkeypatch, tmp_path, body, *args):
+    """``fp-fetch run`` over two team tools, the API answering each request with ``body``."""
+    from sportstradamus.collectors import transport as client_mod
+
+    _redirect_parquet_dirs(monkeypatch, tmp_path)
+    catalog_path = tmp_path / "catalog.json"
+    save_catalog(
+        [
+            EndpointSpec(
+                name=f"team_{tool}",
+                url=f"https://fantasypointsdata.com/api/nfl/{tool}",
+                output_subdir=f"team/{tool}",
+            )
+            for tool in ("coverage_matrix", "passing_basic")
+        ],
+        catalog_path,
+    )
+    monkeypatch.setenv("FANTASYPOINTS_COOKIE", "ds_session=test")
+    monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
+    monkeypatch.setattr(
+        client_mod.requests, "request", lambda *_args, **_kwargs: FakeResponse(200, body=body)
+    )
+    return CliRunner().invoke(fp_fetch, ["run", "--catalog", str(catalog_path), *args])
+
+
+def test_cli_run_fails_when_every_endpoint_comes_back_empty_for_a_week_already_played(
+    monkeypatch, tmp_path
+):
+    """A lapsed session answers 200 with a page that parses to no rows: once a green run."""
+    _freeze_today(monkeypatch, date(2026, 10, 1))
+    week_dir = tmp_path / "team_data" / "NFL" / "2026" / "week_03"
+    for body in ({"error": "Please sign in"}, []):
+        result = _run_with_every_reply_empty(monkeypatch, tmp_path, body)
+
+        assert result.exit_code == 1, result.output
+        assert "Summary: 0 ok, 0 skip, 2 empty, 0 failed." in result.output
+        assert "Error: All 2 endpoints fetched came back empty" in result.output
+        # The zero-row files stay, so the next run asks again.
+        assert pd.read_parquet(week_dir / "coverage_matrix.parquet").empty
+        assert _read_report(result)["summary"]["empty"] == 2
+
+
+def test_cli_run_passes_on_empty_replies_before_the_week_asked_for_is_played(monkeypatch, tmp_path):
+    """From July the default is week 1 of a season with no game played: nothing to fetch yet."""
+    for today, args in (
+        (date(2026, 8, 13), ()),
+        (date(2026, 9, 10), ()),
+        (date(2026, 10, 1), ("--week", "9")),
+        (date(2027, 1, 20), ("--season", "2026", "--mode", "postseason", "--week", "1")),
+    ):
+        _freeze_today(monkeypatch, today)
+        result = _run_with_every_reply_empty(monkeypatch, tmp_path, [], *args)
+
+        assert result.exit_code == 0, (today, result.output)
+        assert "2 empty" in result.output
+
+
+def test_cli_run_passes_when_an_endpoint_on_disk_holds_rows_and_the_rest_come_back_empty(
+    monkeypatch, tmp_path
+):
+    """A rerun refetches only the tools with no rows; one that never has any is not an outage."""
+    _freeze_today(monkeypatch, date(2026, 10, 1))
+    week_dir = tmp_path / "team_data" / "NFL" / "2026" / "week_03"
+    week_dir.mkdir(parents=True)
+    pd.DataFrame({"teamAbbreviation": ["BLT"]}).to_parquet(week_dir / "passing_basic.parquet")
+
+    result = _run_with_every_reply_empty(monkeypatch, tmp_path, [])
+
+    assert result.exit_code == 0, result.output
+    assert "Summary: 0 ok, 1 skip, 1 empty, 0 failed." in result.output
 
 
 def test_cli_run_auth_error_exits_nonzero(monkeypatch, tmp_path):
@@ -1148,36 +1268,32 @@ def test_cli_list_empty_catalog(tmp_path):
     assert "empty" in result.output.lower()
 
 
-def test_cli_import_curl_appends_post_spec(tmp_path):
+def test_cli_import_curl_refuses_a_request_that_is_not_a_get(tmp_path):
+    """The fetcher sends every entry as a GET, so a POST would be recorded and never sent."""
     catalog_path = tmp_path / "catalog.json"
-    catalog_path.write_text("[]")
     curl_path = tmp_path / "snippet.curl"
-    curl_path.write_text(
-        "curl 'https://data.fantasypoints.com/v2/ds/nfl/tools/team/line-matchups' "
-        "-X POST "
-        "-H 'Authorization: Bearer abc' "
-        "-H 'Content-Type: application/json' "
-        "--data-raw '{\"useCache\":true}'"
-    )
-    runner = CliRunner()
-    result = runner.invoke(
-        fp_fetch,
-        [
-            "import-curl",
-            str(curl_path),
-            "--name",
-            "line_matchups",
-            "--output-subdir",
-            "team/line_matchups",
-            "--catalog",
-            str(catalog_path),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    loaded = load_catalog(catalog_path)
-    assert len(loaded) == 1
-    assert loaded[0].method == "POST"
-    assert loaded[0].json_body == {"useCache": True}
+    url = "curl 'https://fantasypointsdata.com/api/nfl/line-matchups' "
+    for request in ("-X POST --data-raw '{\"useCache\":true}'", "--data-raw '{\"k\":1}'"):
+        catalog_path.write_text("[]")
+        curl_path.write_text(url + request)
+        result = CliRunner().invoke(
+            fp_fetch,
+            [
+                "import-curl",
+                str(curl_path),
+                "--name",
+                "team_line_matchups",
+                "--output-subdir",
+                "team/line_matchups",
+                "--catalog",
+                str(catalog_path),
+            ],
+        )
+        assert result.exit_code == 1, result.output
+        assert result.output.splitlines() == [
+            f"Error: {curl_path}: this is a POST request and the fetcher only sends GET."
+        ]
+        assert catalog_path.read_text() == "[]"
 
 
 def test_cli_refresh_auth_updates_keys_json(tmp_path):
@@ -1762,13 +1878,6 @@ def test_cli_run_records_routing_failure_in_report_without_aborting_batch(monkey
     assert parquet.is_file()
 
 
-def test_write_parquet_creates_parent_dirs(tmp_path):
-    target = tmp_path / "a" / "b" / "c.parquet"
-    write_parquet(pd.DataFrame({"x": [1, 2, 3]}), target)
-    assert target.is_file()
-    assert list(pd.read_parquet(target)["x"]) == [1, 2, 3]
-
-
 def test_client_refresh_credentials_updates_in_place(monkeypatch):
     client = _client()
     monkeypatch.setattr(client, "_authorization", "Bearer OLD")
@@ -1792,8 +1901,6 @@ def test_cli_run_interactive_refresh_resumes_after_401(monkeypatch, tmp_path):
             EndpointSpec(
                 name="team_line_matchups",
                 url="https://example/",
-                method="POST",
-                json_body={"useCache": True},
                 output_subdir="team/line_matchups",
             ),
         ],
@@ -1807,9 +1914,7 @@ def test_cli_run_interactive_refresh_resumes_after_401(monkeypatch, tmp_path):
     monkeypatch.setattr(FP_SOURCE, "renew_auth", None)
 
     call_count = {"n": 0}
-    good_body = {
-        "content": {"table": {"rows": {"count": 1, "values": [{"teamAbbreviation": "CIN"}]}}}
-    }
+    good_body = [{"team": "CIN", "games": 1}]
 
     def fake_request(method, url, headers=None, params=None, json=None, timeout=None):
         call_count["n"] += 1
@@ -1978,7 +2083,6 @@ def test_cli_backfill_uses_week_pause_on_week_transition(monkeypatch, tmp_path):
             EndpointSpec(
                 name="player_passing_basic",
                 url="https://example/",
-                method="POST",
                 output_subdir="player/passing_basic",
             ),
         ],
@@ -1988,7 +2092,7 @@ def test_cli_backfill_uses_week_pause_on_week_transition(monkeypatch, tmp_path):
     monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
 
     def ok(*a, **k):
-        return FakeResponse(200, body={"content": {"table": {"rows": {"values": []}}}})
+        return FakeResponse(200, body=[{"name": "A Player", "team": "BLT", "games": 1}])
 
     monkeypatch.setattr(client_mod.requests, "request", ok)
     runner = CliRunner()
@@ -2028,13 +2132,11 @@ def test_cli_backfill_uses_request_pause_within_a_week(monkeypatch, tmp_path):
             EndpointSpec(
                 name="player_a",
                 url="https://example/a",
-                method="POST",
                 output_subdir="player/a",
             ),
             EndpointSpec(
                 name="player_b",
                 url="https://example/b",
-                method="POST",
                 output_subdir="player/b",
             ),
         ],
@@ -2044,7 +2146,7 @@ def test_cli_backfill_uses_request_pause_within_a_week(monkeypatch, tmp_path):
     monkeypatch.setattr(client_mod, "_INTER_REQUEST_SLEEP_S", 0.0)
 
     def ok(*a, **k):
-        return FakeResponse(200, body={"content": {"table": {"rows": {"values": []}}}})
+        return FakeResponse(200, body=[{"name": "A Player", "team": "BLT", "games": 1}])
 
     monkeypatch.setattr(client_mod.requests, "request", ok)
     runner = CliRunner()
@@ -2455,10 +2557,3 @@ def test_shipped_catalog_templates_the_period_on_every_entry():
         or (s.params or {}).get("regWeeks") != "{week}"
     ]
     assert baked == []
-
-
-def test_shipped_catalog_sends_no_request_bodies():
-    """Every tool is a GET; a leftover body would be sent to an endpoint ignoring it."""
-    specs = load_catalog(FP_SOURCE.catalog_path)
-    assert [s.name for s in specs if s.json_body is not None] == []
-    assert {s.method.upper() for s in specs} == {"GET"}

@@ -863,8 +863,11 @@ class StatsNHL(Stats):
                 abbr = team_code("NHL", abbr)
                 if abbr in self.upcoming_games:
                     continue
-                idx = game["gameId"]
-                details = scraper.get(f"{_DOBBERSPORTS_API}/game/{idx}")
+                page = f"{_DOBBERSPORTS_API}/game/{game['gameId']}"
+                details = scraper.get(page)
+                # ``Scrape.get`` answers a fetch it gave up on with nothing.
+                if not details:
+                    raise RuntimeError(f"dobbersports game page unavailable: {page}")
                 if (
                     datetime.strptime(
                         details.get("data", {}).get("gameDate"), "%Y-%m-%dT%H:%M:%S%z"

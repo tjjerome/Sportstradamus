@@ -45,6 +45,7 @@ from sportstradamus.helpers.io import (
     model_pickle_path,
     resolve_model_version,
 )
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.model.book_quotes import (
@@ -60,7 +61,6 @@ from sportstradamus.model.offer_records import (
     col_or_none,
     finalize_records,
 )
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import earliest_last
 from sportstradamus.training.baselines import decode_model_params, serve_offset_mode
 from sportstradamus.training.group_conditional_cdf import (
@@ -1085,7 +1085,7 @@ def _offer_frame_for_market(offers: list[dict], market: str) -> pd.DataFrame:
     offer_df.index = offer_df.Player
     if "yards" in market:
         offer_df = offer_df.loc[
-            (offer_df.Player.str.contains("vs.")) | (offer_df.Line > _MIN_YARDS_LINE)
+            (offer_df.Player.str.contains("vs.", regex=False)) | (offer_df.Line > _MIN_YARDS_LINE)
         ]
     return offer_df
 

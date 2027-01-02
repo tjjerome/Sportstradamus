@@ -29,6 +29,11 @@ names**. Name each spec `player_<tool>` or `team_<tool>` so it routes to
 `{season}` where savant's URL takes the year. Savant's `player_name` column is
 typically `"Last, First"`; account for that when pinning the join key below.
 
+`meditate` runs `savant fetch` all year, and a run whose every endpoint comes back
+empty fails ([data_collectors.md](data_collectors.md)). With the first endpoint, give
+`SAVANT_SOURCE` an `in_season` if a leaderboard answers empty between January and
+opening day; what it answers then is unverified.
+
 ### Verify locally
 
 ```bash

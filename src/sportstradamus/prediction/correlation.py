@@ -25,6 +25,7 @@ from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import pair_correlation, team_legs
 from sportstradamus.prediction.game_correlation import with_simulation
@@ -38,7 +39,6 @@ from sportstradamus.prediction.parlay import (
     resolve_leg_stat,
 )
 from sportstradamus.prediction.payouts import MAX_PRODUCT_BOOST, payout_curve_for
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import pair_links
 from sportstradamus.stats.base import earliest_last
 
@@ -498,6 +498,12 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
     """
     C, M, lift = g.C, g.M, g.lift
     in_pool = game_df.index.isin(pool.index)
+    # A (Player, Market) pair can span more than one row (Sleeper alt lines), and
+    # the same pair plays again on a series' next date, which is another game.
+    # Grouped once a game, not masked once a leg: the board holds thousands of rows.
+    board_rows = df.groupby(["Player", "Market", "Date"], sort=False).indices
+    no_rows = np.array([], dtype=np.intp)
+    partners: dict[int, tuple[list[dict], list[dict]]] = {}
     for i, offer in game_df.iterrows():
         # M is 0 on the leg itself, on its player's other legs and on a banned pair.
         indices = in_pool & (C[:, i] > _DISPLAY_CORR_FLOOR) & (M[:, i] > 0)
@@ -506,22 +512,21 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
         corr = corr.sort_values("Corr Mult", ascending=False).groupby("Player").head(1)
         same = corr.loc[corr["Team"] == offer["Team"]]
         other = corr.loc[corr["Team"] != offer["Team"]]
-        # A (Player, Market) pair can span more than one row (Sleeper alt lines), and
-        # the same pair plays again on a series' next date, which is another game.
-        # Every matched row gets the list, assigned as a same-length Series: a bare
-        # list is cast to a 2D array, which mis-shapes on an empty partner list.
-        mask = (
-            (df["Player"] == offer["Player"])
-            & (df["Market"] == offer["Market"])
-            & (df["Date"] == offer["Date"])
-        )
+        rows = board_rows.get((offer["Player"], offer["Market"], offer["Date"]), no_rows)
         for key in ("Game ID", "Game Option ID"):
             if pd.notna(offer.get(key)) and offer[key]:
-                mask &= df[key].eq(offer[key])
-        same_partners = corr_partners(same, market_map)
-        other_partners = corr_partners(other, market_map)
-        df.loc[mask, "Corr Same"] = pd.Series([same_partners] * mask.sum(), index=df.index[mask])
-        df.loc[mask, "Corr Opp"] = pd.Series([other_partners] * mask.sum(), index=df.index[mask])
+                rows = rows[df[key].iloc[rows].eq(offer[key]).to_numpy()]
+        # A later leg of the same rows has the last word.
+        pair = corr_partners(same, market_map), corr_partners(other, market_map)
+        partners.update(dict.fromkeys(rows.tolist(), pair))
+    # Rows were found by position and are written by position, a cell at a time: a label
+    # can repeat on a frame stacked from two platforms, and a list assigned to several cells
+    # at once is cast to a 2D array, which mis-shapes on an empty partner list.
+    for column, side in (("Corr Same", 0), ("Corr Opp", 1)):
+        cells = df[column].to_numpy(dtype=object, copy=True)
+        for row, pair in partners.items():
+            cells[row] = pair[side]
+        df[column] = cells
 
 
 def _collect_game_corr(game_df, C, M, platform, league, date, game_label, market_map):

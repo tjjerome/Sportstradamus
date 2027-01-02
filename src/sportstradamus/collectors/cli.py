@@ -59,6 +59,10 @@ class Source:
     # Date sources only: ``after_write(spec, df, season)`` runs after a non-empty table's
     # parquet is written (never on a skip), to refresh a file kept outside the snapshots.
     after_write: AfterWrite | None = None
+    # Whether the source can hold rows yet for the period asked for (the run context's
+    # ``season`` / ``week`` / ``mode``). Set by a source that is asked for periods not yet
+    # played, where every reply is rightly empty; ``None`` means rows are always expected.
+    in_season: Callable[..., bool] | None = None
 
     def client(self, *, inter_request_sleep_s: float | None = None) -> Any:
         resolved = (
@@ -67,6 +71,10 @@ class Source:
             else ResolvedAuth(None, None, None)
         )
         return self.make_client(resolved, inter_request_sleep_s)
+
+    def expects_rows(self, **context: Any) -> bool:
+        """Whether a walk of this period that ends with no rows at all is a failure."""
+        return self.in_season is None or self.in_season(**context)
 
 
 def build_source_cli(source: Source) -> click.Group:

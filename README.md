@@ -110,7 +110,8 @@ sportstradamus
 │   ├── graduation        Gate-2 graduation check
 │   ├── config            generate/validate the ship config
 │   └── sweep             model-strategy sweep across cells
-└── admin                 archive + data maintenance (merge-archives, ...)
+├── admin                 archive + data maintenance (merge-archives, ...)
+└── report                diagnostic reads (tail-scorecard, realized-replay, play-replay, feature-parity)
 ```
 
 `--help` on any node lists its flags. `meditate --help` shows the production

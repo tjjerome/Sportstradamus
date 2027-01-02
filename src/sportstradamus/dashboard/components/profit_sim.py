@@ -19,6 +19,7 @@ import streamlit as st
 
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
+from sportstradamus.dashboard.columns import BLANK_CELL
 from sportstradamus.dashboard.components.hero import empty_mark, section
 from sportstradamus.dashboard.data import get_filtered_history
 from sportstradamus.helpers.config import OWNER_ZONE
@@ -49,12 +50,14 @@ _HORIZON_LABELS = {
 # Control settings kept: enough to flip between a few bankrolls or windows.
 _SIM_CACHE_ENTRIES = 4
 
-# One distinct line color per strategy for the Monte-Carlo fan chart (brand gold leads).
-_STRATEGY_COLORS = {
-    "Flat · Conservative": "#4F86C6",
-    "Flat · Moderate": "#3FA796",
-    "Kelly · Conservative": "#C9A227",
-    "Kelly · Moderate": "#D98E04",
+# Each strategy's line on the Monte-Carlo fan chart: slots 6, 1, 5 and 3 of config.toml's
+# chartCategoricalColors, which skip its green and red (win and loss on this dashboard). Gold is
+# never a data mark (DESIGN.md §2).
+STRATEGY_COLORS = {
+    "Flat · Conservative": "#CC79A7",
+    "Flat · Moderate": "#2E6BE6",
+    "Kelly · Conservative": "#56B4E9",
+    "Kelly · Moderate": "#E69F00",
 }
 
 
@@ -149,7 +152,7 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
             )
             .reset_index()
         )
-        color = _STRATEGY_COLORS[name]
+        color = STRATEGY_COLORS[name]
         fig_bank.add_trace(
             go.Scatter(
                 x=pd.concat([agg["date"], agg["date"][::-1]]),
@@ -172,7 +175,10 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
             )
         )
     fig_bank.add_hline(
-        y=initial_bankroll, line_dash="dash", line_color="gray", annotation_text="Starting bankroll"
+        y=initial_bankroll,
+        line_dash="dash",
+        line_color=theme.GRAY,
+        annotation_text="Starting bankroll",
     )
     fig_bank.update_layout(
         xaxis_title="Date",
@@ -316,9 +322,6 @@ def render_entry_results(results: pd.DataFrame) -> None:
         "three": "3 per day",
         "profitable": "Profitable days",
         "drawdown": "Drawdown (u)",
-        "flex": "Flex",
-        "sleeper": "Sleeper",
-        "estimated": "Estimated payouts",
     }
     formats = {key: "{:.1f}" for key in names if key != "interval"}
     formats.update(dict.fromkeys(["expected", "roi"], "{:+.1%}"))
@@ -326,9 +329,18 @@ def render_entry_results(results: pd.DataFrame) -> None:
     st.dataframe(
         table[list(names)]
         .rename(columns=names)
-        .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
+        .style.format({names[k]: v for k, v in formats.items()}),
         width="stretch",
+        placeholder=BLANK_CELL,
     )
+    # The entry mix is the table's least-read part; beside the rest it ran off the right edge.
+    mix = {"flex": "Flex", "sleeper": "Sleeper", "estimated": "Estimated payouts"}
+    with st.expander("Flex, Sleeper and estimated payouts"):
+        st.dataframe(
+            table[list(mix)].rename(columns=mix).style.format("{:.1f}"),
+            width="stretch",
+            placeholder=BLANK_CELL,
+        )
     with st.expander("Cumulative"):
         daily = (
             selected.groupby(["day", "strategy"])
@@ -339,10 +351,10 @@ def render_entry_results(results: pd.DataFrame) -> None:
         )
         st.line_chart(daily, y_label="Cumulative profit (units)")
         st.download_button(
-            ":material/download:",
+            "Download entry results",
             partial(selected.to_csv, index=False),
             "entry_results.csv",
             "text/csv",
-            help="Download entry results",
+            icon=":material/download:",
             type="tertiary",
         )

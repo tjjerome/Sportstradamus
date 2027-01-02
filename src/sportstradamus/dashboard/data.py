@@ -19,7 +19,6 @@ from sportstradamus.dashboard.components import constellation_shapes
 from sportstradamus.dashboard.components.constellation_slate import GameShape, slate_shapes
 from sportstradamus.dashboard.components.hero import section
 from sportstradamus.dashboard.components.lab_filters import FILTER_AXES
-from sportstradamus.dashboard.slip_engine import modifier_map, rho_map
 from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
     CURRENT_GAME_CONTEXT_PATH,
@@ -61,6 +60,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.history_schema import DECISION_COLS, PREDICTION_KEY, PREDICTION_LEVEL_COLS
 from sportstradamus.realized import last_scored_lines, settled_offers
+from sportstradamus.strategies.slip_engine import modifier_map, rho_map
 
 # Column names that differ across league gamelog parquets.
 # Keys: player, date, opp (None if not available), home (None if not available).
@@ -133,8 +133,16 @@ _STATIC_CONFIG_TTL_SECONDS = 3600
 # only research reads, to hold down a frame of about 1 GB. realized.last_scored_lines counts a
 # moved prop once by Scored At. A game line settles by its own result at its posted price
 # (analysis.annotate_offer_outcomes, realized.settled_offers): without the Game columns it reads
-# as a player prop, graded on Actual against Line and paid at the pick'em baseline.
-_PAGE_DECISION_COLS = ("Scored At", "Game Market", "Game Result", "Game ID", "Game Option ID")
+# as a player prop, graded on Actual against Line and paid at the pick'em baseline. Interval
+# coverage (analysis.interval_hits) draws a SkewNormal row by its Served Skew.
+_PAGE_DECISION_COLS = (
+    "Scored At",
+    "Game Market",
+    "Game Result",
+    "Game ID",
+    "Game Option ID",
+    "Served Skew",
+)
 
 # Graded offer frames kept per filter setting: each is a few hundred MB pickled, and a few
 # cover flipping between the Receipts and Diagnostics filters.
@@ -738,9 +746,9 @@ def load_stat_tooltips() -> dict[str, dict[str, str]]:
 
 
 def load_resolve_meta() -> dict:
-    """Load nightly resolution metadata (last run time, counts).
+    """Load nightly resolution metadata (last run time, counts, what failed).
 
-    Returns a dict with keys: last_run, history_resolved, parlays_resolved.
+    Returns a dict with keys: last_run, history_resolved, parlays_resolved, failed.
     Returns empty dict if file doesn't exist (nightly hasn't run yet).
     """
     meta_path = pkg_resources.files(data) / "runtime" / "resolve_meta.json"
@@ -749,6 +757,16 @@ def load_resolve_meta() -> dict:
             return json.load(f)
     except FileNotFoundError:
         return {}
+
+
+def warn_failed_resolution(meta: dict) -> None:
+    """Warn when the nightly run behind ``meta`` failed a grade or settle stage.
+
+    Its timestamp is fresh all the same, so without this the page reads as up to date. A file
+    an older run wrote has no ``failed`` key.
+    """
+    if meta.get("failed"):
+        st.warning(f"The nightly run failed to resolve: {', '.join(meta['failed'])}.")
 
 
 def sport_filtered(df: pd.DataFrame, sport: str | None = None) -> pd.DataFrame:
@@ -801,10 +819,7 @@ def get_filtered_history(
         df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
         df = df.loc[(df["_date"] >= date_range[0]) & (df["_date"] <= date_range[1])]
     if min_model_p is not None:
-        prob_col = (
-            "Win Prob" if "Win Prob" in df.columns and df["Win Prob"].notna().any() else "Model EV"
-        )
-        df = df.loc[df[prob_col] >= min_model_p]
+        df = df.loc[df["Win Prob"] >= min_model_p]
 
     return df
 
@@ -933,6 +948,7 @@ def load_resolved_history_or_stop() -> pd.DataFrame:
     meta = load_resolve_meta()
     if meta.get("last_run"):
         st.caption(format_ts(meta["last_run"]))
+    warn_failed_resolution(meta)
     return history
 
 

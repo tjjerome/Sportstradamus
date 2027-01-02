@@ -109,6 +109,23 @@ def test_piecewise_transform_uses_role_position_boundary_and_positive_map():
     )
 
 
+def test_a_positive_value_in_a_group_the_blob_never_fitted_raises():
+    """A row above its zero boundary needs its group's positive map; without one nothing
+    was written to its slot and the caller read whatever the allocation held."""
+    blob = _manual_blob()
+    unfitted = max(receiving.TWO_PART_POSITION_CODES) + 1
+    f0 = np.array([0.2, 0.2])
+    roles = np.array(["low", "low"])
+    positions = np.array([2, unfitted])
+
+    with pytest.raises(ValueError, match=rf"no positive CDF map for \['low_pos{unfitted}'\]"):
+        receiving.apply_two_part_cdf(blob, np.array([0.6, 0.6]), f0, roles, positions)
+
+    # At or under the boundary only the role's own map is read, so the row still prices.
+    under = receiving.apply_two_part_cdf(blob, np.array([0.6, 0.1]), f0, roles, positions)
+    assert under[1] == pytest.approx(expit(logit(0.2) - 0.4) * 0.5)
+
+
 def test_line_apply_maps_endpoints_first_and_pools_only_authentic_quotes():
     blob = _manual_blob()
     low = np.array([0.35, 0.65, 0.3])

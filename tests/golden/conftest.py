@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pandas as pd
+import pyarrow as pa
 import pytest
 
 from sportstradamus.helpers.locks import LOCK_DIR_ENV
@@ -41,6 +43,22 @@ def archive_mode_restored(monkeypatch) -> None:
         "SPORTSTRADAMUS_ARCHIVE_READ_ONLY",
         os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY", "0"),
     )
+
+
+@pytest.fixture
+def printed_cells():
+    """Reads an ``AppTest`` dataframe's cells as the page prints them: its Styler's text, and
+    for a missing cell the element's placeholder ("None" unless one is set), since the grid
+    paints that over whatever the Styler wrote there.
+    """
+
+    def read(frame) -> pd.DataFrame:
+        proto = frame.proto
+        printed = pa.ipc.open_stream(proto.arrow_data.styler.display_values).read_all().to_pandas()
+        placeholder = proto.placeholder if proto.HasField("placeholder") else "None"
+        return printed.mask(frame.value.isna().to_numpy(), placeholder)
+
+    return read
 
 
 @pytest.fixture

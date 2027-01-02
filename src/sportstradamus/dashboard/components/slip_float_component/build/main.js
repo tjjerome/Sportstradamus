@@ -28,6 +28,18 @@
   // A canvas stream sends a frame only when the canvas is drawn on: redraw on a timer so the
   // window never runs dry behind another app, and so the webfont lands if it loaded late.
   const KEEPALIVE_MS = 1000;
+  // What the note says when the window does not open, by the name of the error the browser
+  // gave. A browser with no picture-in-picture has no requestPictureInPicture to call, which is
+  // a TypeError; any other error shows its own message.
+  const NO_WINDOW = "This browser has no floating window (picture-in-picture).";
+  const FAILURES = {
+    TypeError: NO_WINDOW,
+    NotSupportedError: NO_WINDOW,
+    SecurityError: "This page is not allowed to open a floating window.",
+    NotAllowedError: "The browser asked for a fresh tap. Tap the app again.",
+    InvalidStateError: "The slip's picture was not ready. Tap the app again.",
+  };
+  const OTHER_FAILURE = "The floating window did not open: ";
 
   const wrap = document.getElementById("wrap");
   const appsBox = document.getElementById("apps");
@@ -65,7 +77,8 @@
     ctx.fillStyle = token("--text");
     ctx.fillText(tail, WIDTH - PAD, y);
     const sideRight = WIDTH - PAD - ctx.measureText(tail).width;
-    ctx.fillStyle = token(leg.side === "O" ? "--green" : "--red");
+    // The window is a surface panel and its text shrinks with it: the red that clears AA there.
+    ctx.fillStyle = token(leg.side === "O" ? "--green" : "--redtext");
     ctx.fillText(leg.side, sideRight, y);
     const room = sideRight - ctx.measureText(leg.side).width - GAP - PAD;
     let size = ROW_FONT;
@@ -163,6 +176,7 @@
       .catch(function (error) {
         console.error(error);
         stop();
+        note.textContent = FAILURES[error.name] || OTHER_FAILURE + error.message;
         note.hidden = false;
         setFrameHeight();
       });

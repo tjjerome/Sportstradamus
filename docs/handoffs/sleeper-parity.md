@@ -146,7 +146,7 @@ condition (§8).
 | `sportstradamus.prediction` — [`payouts.py`](../../src/sportstradamus/prediction/payouts.py) + [`joint.py`](../../src/sportstradamus/prediction/joint.py) (post seam-split; the per-leg-payout-vector EV path lands here, not in `parlay.py`), [`correlation.py`](../../src/sportstradamus/prediction/correlation.py), [`cli.py`](../../src/sportstradamus/prediction/cli.py), [`persist.py`](../../src/sportstradamus/prediction/persist.py) | New per-leg-payout-vector EV path; platform plumb-through; the pick'em snapshot hook (retired in `1bafd0a5`, §6 stage 5) |
 | `sportstradamus.strategies` — [`underdog_pickem.py`](../../src/sportstradamus/strategies/underdog_pickem.py), [`_pickem_emit.py`](../../src/sportstradamus/strategies/_pickem_emit.py), [`kelly.py`](../../src/sportstradamus/strategies/kelly.py) | The pick'em orchestrator, generalized in place with a platform parameter (stage 2; no sibling module); Kelly is consumed, not rewritten |
 | `sportstradamus.books` | **READ-ONLY** (locked, §4) — the scrape already delivers everything the decision layer needs |
-| [`dashboard/`](../../src/sportstradamus/dashboard/) | The live slip rail's Sleeper pricing (`slip_engine.py`; stage 3 added no surface) |
+| [`dashboard/`](../../src/sportstradamus/dashboard/) | The live slip rail (its Sleeper pricing is `strategies/slip_engine.py`; stage 3 added no surface) |
 | [`tests/golden/`](../../tests/golden/) | New EV-engine and orchestrator tests; existing pickem/kelly/dashboard gates stay green |
 
 This lane touches the serving path (`prophecize` → snapshots): see the
@@ -223,7 +223,7 @@ inference-path compatibility checklist in
 - **Goal:** the dashboard-ux lane retired the batch "Pick'em" page
   (`0caaf0e feat(dashboard-ux): fold Games into Slips, retire the Pick'em
   surface`) in favor of a live interactive slip-builder rail
-  (`dashboard/slip_engine.py`, `dashboard/components/slip_builder.py` +
+  (`strategies/slip_engine.py`, `dashboard/components/slip_builder.py` +
   `slip_state.py`) embedded in the `Board`/`Games` surfaces. No dashboard
   code read `current_pickem.parquet` (retired in `1bafd0a5`) — pick'em
   entries are CLI/ledger-only (`sportstradamus bet pickem`), and the
@@ -236,7 +236,7 @@ inference-path compatibility checklist in
   ([`AGENTS.md`](../../AGENTS.md) "Hard rules"; pinned by
   [`tests/golden/test_dashboard_no_archive_lock.py`](../../tests/golden/test_dashboard_no_archive_lock.py)).
 - **Entry:** stage 2 merged.
-- **Scope:** `dashboard/slip_engine.py`, `dashboard/components/slip_builder.py`,
+- **Scope:** `strategies/slip_engine.py`, `dashboard/components/slip_builder.py`,
   `prediction/payouts.py` (one shared constant promoted from `correlation.py`),
   `prediction/correlation.py` (constant rename only), their golden tests.
 - **Acceptance:** the live rail prices a Sleeper slip with the real Max/Flex

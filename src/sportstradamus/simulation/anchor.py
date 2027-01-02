@@ -20,6 +20,7 @@ import numpy as np
 from scipy.optimize import brentq, minimize_scalar
 
 from sportstradamus.simulation.draws import GameDraws
+from sportstradamus.simulation.failures import RefitRefused
 
 # Simulated games of a pilot run: enough to place a team's mean score within about 1 %.
 PILOT_SIMS = 2_000
@@ -329,8 +330,17 @@ def fit_lean(told: Iterable[np.ndarray], drawn_at: float) -> float:
 
     Returns:
         The spread, held inside ``FORM_RANGE`` of ``drawn_at``.
+
+    Raises:
+        RefitRefused: The leans carried nothing into the values, so no spread reads back
+            through them.
     """
     carried, rest, missed = sum(told)
+    if carried <= 0:
+        raise RefitRefused(
+            f"the pilots' leans carried {carried:.3g} of their values' spread, none to read "
+            "a lean spread through"
+        )
     wider = np.sqrt(max(missed - rest, 0.0) / carried) / drawn_at
     return float(drawn_at * np.clip(wider, *FORM_RANGE))
 

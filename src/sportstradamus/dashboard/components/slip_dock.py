@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import html
 from collections.abc import Sequence
-from decimal import Decimal
 
 import streamlit as st
 
@@ -34,10 +33,10 @@ from sportstradamus.dashboard.components.slip_state import (
     remove_leg,
 )
 from sportstradamus.dashboard.data import load_pair_modifiers, load_pair_rho
-from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import SURFACE, TEXT
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
+from sportstradamus.strategies.slip_engine import SlipScore, score_slip
 
 _OPEN = "slip_dock_open"
 
@@ -48,16 +47,19 @@ _DOCK_CSS = """
 <style>
 .st-key-slip_dock{position:fixed;left:0;right:0;bottom:0;z-index:400;
   background:__SURFACE__;border-top:1px solid rgba(201,162,39,.42);border-radius:4px 4px 0 0;
-  box-shadow:0 -4px 18px rgba(0,0,0,.45);padding:8px 12px 10px !important;
+  box-shadow:0 -4px 18px rgba(0,0,0,.45);padding:8px 12px 12px !important;
   max-height:70vh;overflow-y:auto;overflow-x:hidden}
-.st-key-slip_dock [data-testid="stVerticalBlock"]{gap:.35rem}
+.st-key-slip_dock [data-testid="stVerticalBlock"]{gap:4px}
 /* Streamlit stacks st.columns under ~640px (each column goes flex-basis:100%); the
    summary+chevron bar must stay one row, so pin the row nowrap and re-flex the columns:
    text column grows, control columns shrink to content. */
 .st-key-slip_dock [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;align-items:center}
 .st-key-slip_dock [data-testid="stColumn"]{flex:0 0 auto;width:auto !important;min-width:0}
 .st-key-slip_dock [data-testid="stColumn"]:first-child{flex:1 1 auto}
-.slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:__TEXT__;margin:2px 0;
+/* The toggle's label is its name for a screen reader; the chevron alone shows. */
+.st-key-slip_dock_toggle button [data-testid="stMarkdownContainer"]{position:absolute;width:1px;
+  height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:__TEXT__;margin:4px 0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-testid="stMainBlockContainer"]{padding-bottom:120px}
 </style>
@@ -78,10 +80,12 @@ def render_slip_dock() -> None:
             unsafe_allow_html=True,
         )
         opened = st.session_state.get(_OPEN, False)
+        says = "Close the slip" if opened else "Open the slip"
         if toggle_col.button(
-            ":material/expand_less:" if not opened else ":material/expand_more:",
+            says,
+            icon=":material/expand_more:" if opened else ":material/expand_less:",
             key="slip_dock_toggle",
-            help="Close the slip" if opened else "Open the slip",
+            help=says,
         ):
             st.session_state[_OPEN] = not opened
             st.rerun()
@@ -98,7 +102,7 @@ def _price(legs: Sequence[dict]) -> SlipScore | None:
         load_pair_rho(),
         load_pair_modifiers(),
         platform=st.session_state[PLATFORM],
-        bankroll=Decimal(str(st.session_state[BANKROLL])),
+        bankroll=st.session_state[BANKROLL],
         shrinkage=slip_shrinkage(legs),
         mixed_quote=active_mixed_quote(legs, st.session_state[PLATFORM]),
         payout_tiers=active_payout_tiers(legs, st.session_state[PLATFORM]),

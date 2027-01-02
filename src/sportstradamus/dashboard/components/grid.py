@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
-from st_aggrid import AgGrid, GridOptionsBuilder, GridUpdateMode, JsCode
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.narrative import bet_arrow
@@ -28,10 +28,13 @@ _PERCENT_FORMATTER = JsCode(
 )
 # Same as above but a leading "+" on positives — the edge columns read as signed deltas
 # (a +6.0% edge, a -3.5% edge). The plain formatter is for always-positive percents (Win %).
-_SIGNED_PERCENT_FORMATTER = JsCode(
-    "function(params){if(params.value==null||isNaN(params.value))return '';"
-    "return (params.value>0?'+':'')+params.value.toFixed(1)+'%';}"
+# The second prints a blank as a dash, for an edge that has no number rather than none yet.
+_SIGNED_PERCENT_JS = (
+    "function(params){if(params.value==null||isNaN(params.value))return '%s';"
+    "return (params.value>0?'+':'')+params.value.toFixed(1)+'%%';}"
 )
+_SIGNED_PERCENT_FORMATTER = JsCode(_SIGNED_PERCENT_JS % "")
+_SIGNED_PERCENT_DASH_FORMATTER = JsCode(_SIGNED_PERCENT_JS % "—")
 # Fixed 3-decimal display for score columns (e.g. the gate matrix's Brier Skill Score)
 # that otherwise render as long floats. The value stays numeric so the grid still sorts.
 _FIXED3_FORMATTER = JsCode(
@@ -59,10 +62,13 @@ _COUNTDOWN_FORMATTER = JsCode(
     "return h?h+'h '+String(m).padStart(2,'0')+'m':m+'m';}"
 )
 
-# The sparkline cell holds a fixed 78px SVG box (spark_svg's geometry) plus the signed delta.
-# fit_columns_on_grid_load sizes every other column from its header text, which would clip
-# the trace, so this column states its own width and holds it as the flex floor.
-_SPARK_COL_WIDTH = 140
+# The Board's grid overflows its width at 1440px, so its trace is drawn narrower than
+# spark_svg's 78px box, which the hover card keeps: the SVG stretches to any width.
+_SPARK_WIDTH = 48
+# The sparkline cell holds the trace plus a signed delta of up to six characters. The grid fits
+# its columns to its width (``autoSizeStrategy``), sharing it out from each header's text, which
+# would clip the trace, so this column states its own width and holds it as the flex floor.
+_SPARK_COL_WIDTH = 120
 # A fitted Board grid otherwise squeezes its first column into one letter per line.
 _BOARD_MIN_WIDTH = 56
 # Keep Board rows single-line. AG Grid measures wrapped cells before the spark renderer settles.
@@ -80,14 +86,19 @@ _BOARD_WIDTHS = {
     "Boost": 82,
 }
 
-# Light text (textColor token) reads on every painted bucket because only the saturated
-# ramp ends are painted — the near-neutral band stays unpainted.
-_HEAT_TEXT = theme.TEXT
-# Saturated diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the
-# centre (negative edge), mild/strong blue above it. The deepest ramp ends ([0]/[9]) and
-# the neutral middle stay unpainted so only genuine outliers carry a tint.
-_NEG_STRONG, _NEG_MILD = theme.DIVERGING_COLORS[1], theme.DIVERGING_COLORS[2]
-_POS_MILD, _POS_STRONG = theme.DIVERGING_COLORS[6], theme.DIVERGING_COLORS[7]
+# Diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the centre (negative
+# edge), mild/strong blue above it. The neutral middle stays unpainted so only genuine
+# outliers carry a tint. Each is a step whose text clears WCAG AA (4.5:1): the light text
+# token on the two deep steps (6.27 and 5.94), the dark background token on the two light
+# ones (6.25 and 7.93). On the steps between ([1] and [7]) neither token reaches 4.2.
+_NEG_STRONG, _NEG_MILD = theme.DIVERGING_COLORS[0], theme.DIVERGING_COLORS[2]
+_POS_MILD, _POS_STRONG = theme.DIVERGING_COLORS[6], theme.DIVERGING_COLORS[8]
+_HEAT_INK = {
+    _NEG_STRONG: theme.TEXT,
+    _NEG_MILD: theme.BACKGROUND,
+    _POS_MILD: theme.BACKGROUND,
+    _POS_STRONG: theme.TEXT,
+}
 # Absolute |edge − centre| thresholds (in the heatmap column's own units — percentage
 # points for the by-side panel's ROI) that split the buckets: below MILD stays unpainted,
 # MILD..STRONG paints the mild bucket, at/beyond STRONG the saturated one. Absolute, not a
@@ -105,6 +116,12 @@ _HEAT_STRONG_EDGE = 10.0
 # engraved header degrades to a serif; small-caps + tracking + the engrave shadow carry it. Every
 # color is a design token: the slab is surface/background, gold is chrome only (frame, brackets,
 # rules, hover — never a data mark, DESIGN §2/§6), header ink is the neutral gray token.
+# The body face is the one the iframe loads for itself. st-aggrid writes each key below as a
+# rule's selector into one sheet, and an @import counts only ahead of every rule, so it leads
+# the first key.
+_SPECTRAL_IMPORT = (
+    "@import url('https://fonts.googleapis.com/css2?family=Spectral:wght@400;600&display=swap');"
+)
 _SLAB_GRADIENT = f"linear-gradient(158deg,{theme.SURFACE} 0%,{theme.BACKGROUND} 100%)"
 _FRAME_GOLD = "rgba(201,162,39,0.45)"  # 1px tablet frame (the GOLD token in rgba form)
 _FRAME_HALO = "rgba(201,162,39,0.12)"  # faint ring just outside the frame
@@ -131,7 +148,7 @@ _CORNER_BRACKETS = ", ".join(
 # variable (set on .ag-root-wrapper) plus a gold first-cell rail; both are painted by AG Grid's
 # hover class client-side, so they never trigger a Streamlit rerun.
 _OBSIDIAN_CSS = {
-    ".ag-root-wrapper": {
+    _SPECTRAL_IMPORT + " .ag-root-wrapper": {
         "background": _SLAB_GRADIENT,
         "border": "1px solid " + _FRAME_GOLD,
         "border-radius": "4px",
@@ -177,9 +194,9 @@ _OBSIDIAN_CSS = {
     },
     # Manuscript type (DESIGN §2): text cells take the serif body face; numeric cells carry their own
     # inline Plex Mono (set per-column below), which beats this class rule so figures stay tabular.
-    # The grid runs in an isolated iframe the parent @import can't reach, so Spectral resolves to the
-    # web-safe Georgia serif here -- the same graceful degrade as the Cinzel headers.
+    # Georgia stands in until the sheet's own Spectral import lands, and if it never does.
     ".ag-cell": {"font-family": "'Spectral', Georgia, serif"},
+    ".spark svg": {"width": f"{_SPARK_WIDTH}px"},
     ".ag-row-even": {"background-color": _ZEBRA_WASH},
     ".ag-row-hover .ag-cell:first-child": {"box-shadow": "inset 3px 0 0 " + theme.GOLD},
     ".ag-row.row-corr": {"background-color": _GLOW_WASH},
@@ -224,11 +241,13 @@ def _spark_cellrenderer(svg_col: str) -> JsCode:
     renderer returning an SVG string renders it as an *escaped* text node in AG Grid 34.
     The SVG rides in its own (hidden) row-data column so the cell's *value* stays the
     numeric signed move and the column click-sorts on it. ``components.spark_svg`` stays
-    the one source of the geometry — no sparkline is drawn in JavaScript.
+    the one source of the geometry — no sparkline is drawn in JavaScript; the skin's
+    ``.spark svg`` rule only sets the width it is stretched to.
     """
     return JsCode(
         "class SparkCellRenderer{init(p){"
         "this.eGui=document.createElement('span');"
+        "this.eGui.className='spark';"
         "this.eGui.innerHTML=(p.data[" + repr(svg_col) + "]||'')+' '+(p.valueFormatted||'');"
         "}getGui(){return this.eGui;}}"
     )
@@ -239,7 +258,7 @@ def _heat_expr(bg: str) -> str:
         "{'backgroundColor':'"
         + bg
         + "','color':'"
-        + _HEAT_TEXT
+        + _HEAT_INK[bg]
         + "','textAlign':'right','fontFamily':'IBM Plex Mono, monospace'}"
     )
 
@@ -499,7 +518,8 @@ def build_themed_grid_options(
     ``countdown_cols`` holds a start in epoch milliseconds and reads the time left on the
     browser's clock as "2h 05m", "Live" once started. A column in
     several format buckets takes the first of signed percent, percent, decimal, countdown and
-    dash.
+    dash, but a signed percent column that is also a dash column keeps its format and prints
+    its blank as "—".
     Pure — no Streamlit call.
 
     ``arrow_col`` prefixes that column's cells with the row's Over/Under arrow, keyed
@@ -534,6 +554,9 @@ def build_themed_grid_options(
         **dict.fromkeys(decimal_cols, _FIXED3_FORMATTER),
         **dict.fromkeys(percent_cols, _PERCENT_FORMATTER),
         **dict.fromkeys(signed_percent_cols, _SIGNED_PERCENT_FORMATTER),
+        **dict.fromkeys(
+            set(signed_percent_cols).intersection(dash_cols), _SIGNED_PERCENT_DASH_FORMATTER
+        ),
     }
     present = set(df.columns)
     has_bet = "Bet" in present
@@ -552,7 +575,11 @@ def build_themed_grid_options(
     gb.configure_selection(selection_mode=selection_mode, use_checkbox=False)
     # enableBrowserTooltips renders the header tooltips as native browser titles (reliable;
     # AG Grid's own tooltip component otherwise needs extra wiring and a long show delay).
-    grid_opts = {"rowStyle": {"cursor": "pointer"}, "enableBrowserTooltips": True}
+    grid_opts = {
+        "rowStyle": {"cursor": "pointer"},
+        "enableBrowserTooltips": True,
+        "autoSizeStrategy": {"type": "fitGridWidth"},
+    }
     grid_opts.update(_row_style_options(flag_col, flag_below, rail_col, rail_colors))
     if glow_col is not None:
         grid_opts["rowClassRules"] = {
@@ -659,8 +686,8 @@ def render_themed_grid(
     grid = AgGrid(
         df,
         gridOptions=options,
-        update_mode=GridUpdateMode.SELECTION_CHANGED,
-        fit_columns_on_grid_load=True,
+        # A row click is all the page reads back: a sort or a filter stays in the browser.
+        update_on=["selectionChanged"],
         allow_unsafe_jscode=True,
         custom_css=_OBSIDIAN_CSS,
         height=height,

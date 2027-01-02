@@ -241,14 +241,14 @@ priced at .5, where the model's tail is calibrated against its own average, whil
 pick'em lines it is 13–15 pp over-confident (October 2026 NBA;
 [handoffs/live-gap-2.md](handoffs/live-gap-2.md) §5 item 5), so read any tail by `QuoteAuthenticity`
 and price band, never pooled.
-`sportstradamus admin tail-scorecard` replays the 5 %-edge rule on the held-out test rows
+`sportstradamus report tail-scorecard` replays the 5 %-edge rule on the held-out test rows
 at the DFS rungs the archive held and reports that selected-tail gap. It is a training-time
 diagnostic and an acceptance input for model-information work
 ([handoffs/honest-receipts.md](handoffs/honest-receipts.md) §6). It is never a gate, and nothing in
 it demotes or withholds a cell.
 
 **The gates score training-matrix features, not served ones.** Every gate reads the held-out test
-set, whose rows carry the features the training matrix built. `sportstradamus admin feature-parity`
+set, whose rows carry the features the training matrix built. `sportstradamus report feature-parity`
 compares what serving fed each model (the serve-time feature log) with the matrix row for the same
 player and game, feature by feature and by the model's own probability, and flags a cell whose
 difference has a root mean square above one percentage point. It is a dev-side diagnostic like the
@@ -256,9 +256,10 @@ tail scorecard: never a gate, and nothing in it demotes or withholds a cell.
 
 ### The realized replay and the L2 column (report only)
 
-`sportstradamus admin realized-replay` reads offline recommended legs against the live record's
+`sportstradamus report realized-replay` reads offline recommended legs against the live record's
 recommended even-pick legs, per cell and league (`data/training/realized_replay.parquet`;
 `gap = read − hit`, the sign of `live_gap_per_cell.parquet`; `gap_delta` = offline gap − live gap).
+A `--league` run replaces its own leagues' rows in the parquet and keeps the rest.
 
 Its `posted` scope is the one the tolerance reads. Each dump row is priced at the Underdog and
 Sleeper rungs the archive ladder held for it, by the dump's own pickle (`--models-dir`); only the
@@ -288,7 +289,7 @@ plus pick'em rows of cells whose test over-rate sits in [.40, .60], the recommen
 claimed mean plus the one-sided 90 % lower bound of `hit − read`) and
 `l2_flag = implied_live_hit_lb > 1/1.83`. Its
 pre-registered read: over six league-windows (two 30-day windows each for NBA, NFL, NHL, run with
-`--live-since`/`--live-until`) the flag agrees with live's side of .5464 in ≥ 5 of 6 and the gaps sit
+`--live-start`/`--live-end`) the flag agrees with live's side of .5464 in ≥ 5 of 6 and the gaps sit
 within .03 in ≥ 4 of 6; killed at ≤ 3 of 6 or misses > .05 in ≥ 3 of 6. Never a gate.
 
 ### The priced-row verdict (`ship priced`)
@@ -382,7 +383,7 @@ holdout-blind runs refuse it; the hidden `meditate --refit` flag overrides it in
 
 Offline, a refit pickle scores no row dated on or before its `refit_through`
 (`scripts/tail_pricing.out_of_sample`: `ship priced`, the replay's `posted` scope,
-`tail_scorecard`, `admin feature-parity`). A refit is therefore judged on rows after its cut
+`tail_scorecard`, `report feature-parity`). A refit is therefore judged on rows after its cut
 only: arms refit at a cut and read the forward window, or a pseudo-forward window at an earlier
 cut, never their own test half. For the same reason every sweep trial and confirm run is
 knob-off (`model_strategy.registry.meditate_command` passes `--refit none`): the trials are
@@ -399,13 +400,13 @@ Closed by the owner on 2026-11-11 after look 1, which killed by construction (th
 covers the books' lean): [handoffs/live-gap-2.md](handoffs/live-gap-2.md) §5 item 5. Its command,
 `admin books-lean`, was deleted on 2026-12-01; git history holds it.
 
-### The money table and the EV fit (`admin play-replay`, report only)
+### The money table and the EV fit (`report play-replay`, report only)
 
 `reflect` writes two tables every night. `data/runtime/play_record.parquet` scores each named
 pick rule ("play") per league and pick kind in money over the trailing 90 days;
 `data/runtime/live_fit.parquet` holds the weights the settled posted picks put on the app's fair
 price, the sportsbooks' same-line price and the model's probability, which price each offer's
-`EV`. `sportstradamus admin play-replay` scores the plays over any window of a history; with
+`EV`. `sportstradamus report play-replay` scores the plays over any window of a history; with
 `--walk-forward` it prices each game date's `EV` from fits on earlier dates and prints the fit's
 own checks. Neither table gates a cell: the weights are the model lane's scoreboard, and the
 money table becomes the input of `main`'s money test when that is built. Design, evidence and
@@ -559,14 +560,14 @@ consult.
 
 ### Column groups
 
-One row per cell, ~127 columns.
+One row per cell, about 130 columns.
 
 | Group | Columns | Owner |
 |---|---|---|
 | Identity | `league`, `market`, `distribution`, `shipped` | `meditate` + `stat_meta.json` |
 | Sample | `n_validation`, `historical_zero_rate` | `meditate` + scorecard |
 | Scoring | `brier_book`, `brier_model`, `brier_skill_score` (↑), `log_loss_book`, `log_loss_model`, `nll` | `meditate` |
-| ECE | `ece_equal_mass`, `ece_null_bias`, `ece_debiased` (↓) | `training.gate_rows.compute_gates` |
+| ECE | `ece_equal_mass`, `ece_null_bias`, `ece_debiased` (↓): the gate layer's `g5_ece`, `g5_ece_null_bias` and `g5_ece_debiased` under the table's own names (`training.report.GATE_TWIN_COLUMNS`) | `training.gate_rows.compute_gates` |
 | Discrimination | `roc_auc` (↑), `accuracy` (↑), `precision_over` (↑), `precision_under` (↑), `prediction_std` | `meditate` |
 | Over rates | `predicted_over_rate`, `empirical_over_rate`, `over_pct_ev_gt` (↑), `over_pct_ev_lt` (↓) | `meditate` |
 | EV / line | `model_ev`, `mean_line`, `result_mean`, `mean_ev_diff` (↑), `median_ev_diff` (↑), `frac_ev_gt_line` | `meditate` |
@@ -575,7 +576,7 @@ One row per cell, ~127 columns.
 | Kelly | `kelly_shrinkage` (↑), `model_weight`, `n_authentic_validation` (sportsbook-priced validation rows; `pickem` DFS-only rows excluded), `n_blend_fit_clusters` (rows and distinct clusters behind the weight fit; below the cluster floor `model_weight` is 1.0 and the skill / Kelly columns are NaN) | `meditate` |
 | Book level (report-only) | `book_citl_offline` (mean book P(over) − outcome on the test half's sportsbook rows), `book_citl_native` / `_redecoded` / `_ladder` and `book_share_*` (the same, split by the quote's I6d levelling class) | `meditate` |
 | Shape | `model_shape`, `empirical_shape`, `shape_ratio`, `marginal_shape`, `dispersion_cal` | `meditate` |
-| Ship gates | `g1_brier_diff_mean` (↓), `g1_brier_diff_ci_lo/hi`, `g1_brier_diff_mean_oracle` (+ oracle CI), `g2_star_z` (↓), `g3_bench_z` (↓), `g4_pit_ks`/`g4_pit_ks_max` (↓; `g4_iqr_ratio` reported), `g5_ece_debiased` (↓), `g6_star_ci_hi`/`g6_star_ref`, `g6_citl_ci_hi`, `g6_over_ci_lo` (all cells), `g1_book_thin`, `g1_pass`…`g6_pass`, `ship` | `training.gate_rows.compute_gates` |
+| Ship gates | `g1_brier_diff_mean` (↓), `g1_brier_diff_ci_lo/hi` (repeated as `g1_ci_lo/hi`), `g1_brier_diff_mean_oracle` (+ oracle CI, repeated as `g1_ci_lo/hi_oracle`), `g2_star_z` (↓), `g3_bench_z` (↓), `g4_pit_ks`/`g4_pit_ks_max` (↓; `g4_iqr_ratio` reported), `g5_ece_debiased` (↓), `g6_star_ci_hi`/`g6_star_ref`, `g6_citl_ci_hi`, `g6_over_ci_lo` (all cells), `g1_book_thin`, `g1_pass`…`g6_pass`, `ship` | `training.gate_rows.compute_gates` |
 | HP | `hp_rounds`, `hp_leaves`, `hp_lr`, `hp_min_child`, `hp_l1`, `hp_l2` | `meditate` |
 | Calibration | `cv`, `std` (from `stat_calibration.json`); `temperature` (the over-probability temperature; at its cap meditate's ship-gate warnings list the cell even when every gate passes) | `meditate` |
 

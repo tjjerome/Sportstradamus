@@ -285,6 +285,7 @@ def test_write_resolve_meta_includes_ledger_resolved_field(monkeypatch, tmp_path
         n_resolved_slips=1,
         n_cleared_slips=1,
         n_resolved_ledger=5,
+        failed=[],
     )
 
     meta = json.loads((tmp_path / "runtime" / "resolve_meta.json").read_text())
@@ -406,6 +407,43 @@ def test_late_copy_of_a_settled_candidate_settles_only_since_policy_v4(
             settled = pd.read_parquet(tmp_path / "settled_entries.parquet")
             assert settled["replicate_id"].tolist() == [0, 1][: 1 + late_copy_settles]
             assert nightly.resolve_ledger(stats, history_only=False) == 0
+
+
+def test_a_bankroll_row_counts_its_slates_entries_still_unsettled(monkeypatch, tmp_path) -> None:
+    """Once a 0 on every row. A cross-game entry waits for its second game. A record up
+    to policy_v3 that a settled id holds back never settles, so it is not waiting."""
+    _redirect(monkeypatch, tmp_path)
+    two_games = [_BOTH_HIT[0], _leg("Player E", "PTS", 10.5, "Over", "NYK/CHI")]
+    v4, v3 = (_SINCE_V2 | {"policy_version": version} for version in ("policy_v4", "policy_v3"))
+    ledger_store.append_entries(
+        DATE,
+        [
+            _record("landed", _BOTH_HIT) | v4,
+            _record("waiting", two_games) | v4,
+            _record("other-copy", two_games, replicate_id=1) | v4,
+            _record("shared", _BOTH_HIT) | v3,
+            _record("waiting-v3", two_games, replicate_id=1) | v3,
+        ],
+    )
+    counts = ["policy_version", "replicate_id", "n_entries_settled", "n_entries_pending"]
+
+    assert nightly.resolve_ledger({"NBA": _StubStats(_GAMELOG)}, history_only=False) == 2
+    bankroll = pd.read_parquet(tmp_path / "bankroll.parquet")
+    assert bankroll[counts].to_numpy().tolist() == [["policy_v4", 0, 1, 1], ["policy_v3", 0, 1, 0]]
+
+    held_back = _record("shared", _BOTH_HIT, replicate_id=1, run_slot="afternoon") | v3
+    ledger_store.append_entries(DATE, [held_back])
+    second_game = pd.DataFrame(
+        [{"DATE": "2026-07-12", "TEAM": "NYK", "PLAYER": "Player E", "PTS": 12, "AST": 1}]
+    )
+    both_games = {"NBA": _StubStats(pd.concat([_GAMELOG, second_game], ignore_index=True))}
+    assert nightly.resolve_ledger(both_games, history_only=False) == 3
+    bankroll = pd.read_parquet(tmp_path / "bankroll.parquet")
+    assert bankroll[counts].to_numpy().tolist()[2:] == [
+        ["policy_v4", 0, 1, 0],
+        ["policy_v4", 1, 1, 0],
+        ["policy_v3", 1, 1, 0],
+    ]
 
 
 def test_day_file_of_an_older_policy_version_settles_as_before(
@@ -709,6 +747,9 @@ THIRD_DATE = datetime.date(2026, 7, 14)
 
 
 def _redirect_bankroll(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        ledger_store, "entries_path", lambda date: tmp_path / f"{date.isoformat()}.jsonl"
+    )
     monkeypatch.setattr(
         ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "settled_entries.parquet"
     )

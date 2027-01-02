@@ -233,6 +233,47 @@ def test_warm_start_seed_below_a_log_floor_is_clamped_into_the_search_space():
     assert best["opt_rounds"] == 2
 
 
+def test_the_search_samples_each_parameter_on_its_own(monkeypatch):
+    """optuna 5 made the joint (multivariate) TPE the default; every stored model was tuned by
+    the independent one, which never hands the sampler a joint search space. Both sampler
+    branches of ``run_hyper_opt`` are read: the plain search and the calibration-gated one."""
+    from types import SimpleNamespace
+
+    import optuna
+
+    from sportstradamus.training.hyperparams import run_hyper_opt
+
+    studies = []
+    create_study = optuna.create_study
+    monkeypatch.setattr(
+        optuna,
+        "create_study",
+        lambda **kwargs: studies.append(create_study(**kwargs)) or studies[-1],
+    )
+
+    class _Model:
+        dist = SimpleNamespace(loss_fn="crps")
+
+        def cv(self, params, train_set, **kwargs):
+            return {"valid crps-mean": [0.5, 0.4, 0.45], "cvbooster": None}
+
+    hp_dict = {
+        "lambda_l1": ["float", {"low": 1e-6, "high": 10, "log": True}],
+        "num_leaves": ["int", {"low": 8, "high": 127, "log": False}],
+    }
+    for gate in (None, lambda params, **cv_artifacts: 0.01):
+        run_hyper_opt(
+            _Model(),
+            hp_dict,
+            SimpleNamespace(data=range(8)),
+            n_trials=2,
+            calibration_penalty=gate,
+            penalty_threshold=0.05,
+        )
+        study = studies.pop()
+        assert study.sampler.infer_relative_search_space(study, study.trials[-1]) == {}
+
+
 def test_meditate_trains_a_cell_on_its_persisted_knobs_unless_a_flag_overrides(
     monkeypatch, tmp_path
 ):

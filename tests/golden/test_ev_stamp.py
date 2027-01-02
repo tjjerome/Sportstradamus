@@ -513,6 +513,20 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(monkeypat
     assert forecast["First Home Score"] <= forecast["Home Score"]
 
 
+def test_a_tilt_the_optimiser_cannot_fit_says_so_and_keeps_the_untilted_scores(monkeypatch, caplog):
+    def failed(objective, start, **_options):
+        return SimpleNamespace(success=False, message="ABNORMAL", x=start)
+
+    monkeypatch.setattr(game_lines, "minimize", failed)
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        underdog, _ = _priced_game_lines(monkeypatch, [_FIT_ROW])
+
+    # The simulation's untilted draws: half over the 10, a quarter on it.
+    assert underdog[0]["Fit Prob"] == pytest.approx(0.5 / 0.75)
+    assert "NFL 2026_11_NE_BUF: game-line tilt failed (ABNORMAL)" in caplog.text
+
+
 def test_an_unvalidated_fit_prices_a_line_off_the_apps_price_but_never_picks_it(monkeypatch):
     underdog, _ = _priced_game_lines(monkeypatch, [_FIT_ROW | {"game_validated": False}])
     full_row = underdog[0]

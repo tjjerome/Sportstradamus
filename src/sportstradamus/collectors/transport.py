@@ -7,8 +7,7 @@ endpoints directly. This client receives already-resolved credentials —
 resolution from env / keys.json lives in :mod:`collectors.auth` — plus the
 source's ``Referer`` / ``Origin`` (the app's own origin).
 
-Both GET and POST are supported; POST carries the per-tool query as a JSON
-body. Inter-request sleep keeps a catalog walk well under any natural
+Every request is a GET. Inter-request sleep keeps a catalog walk well under any natural
 browsing rate; retries on 429 and 5xx use exponential backoff; 401/403
 raise :class:`CollectorAuthError` so the caller can prompt for a fresh
 token.
@@ -22,8 +21,8 @@ from typing import Literal
 
 import requests
 
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import BROWSER_USER_AGENT, REQUEST_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 
 # A 2 s pause between catalog endpoints keeps a weekly walk of ~50 tools
 # well under any plausible rate ceiling.
@@ -139,8 +138,23 @@ class CookieClient:
         headers: dict | None = None,
         accept: Accept = "json",
     ) -> dict | list | str | bytes:
-        """GET ``url`` with auth, inter-request pause, and backoff."""
-        return self._request("GET", url, params=params, headers=headers, accept=accept)
+        """GET ``url`` with auth, inter-request pause, and backoff.
+
+        Raises:
+            CollectorAuthError: When the source returns 401 or 403.
+            requests.HTTPError: When retries are exhausted on another
+                non-2xx status.
+        """
+        if not self._authorization and not self._cookie:
+            raise CollectorAuthError(
+                "collector credentials are empty — no Authorization or Cookie set. "
+                "Paste them from a logged-in DevTools session into creds/keys.json "
+                "(or set the source's env var)."
+            )
+        if not self._first_call:
+            sleep(self._sleep_s)
+        self._first_call = False
+        return self._send_with_retries(url, self._build_request_headers(headers), params, accept)
 
     def refresh_credentials(
         self,
@@ -167,72 +181,10 @@ class CookieClient:
         # while pasting the curl.
         self._first_call = True
 
-    def post(
-        self,
-        url: str,
-        json_body: dict | list | None = None,
-        params: dict | None = None,
-        headers: dict | None = None,
-        accept: Accept = "json",
-    ) -> dict | list | str | bytes:
-        """POST ``url`` with a JSON body."""
-        return self._request(
-            "POST",
-            url,
-            params=params,
-            json_body=json_body,
-            headers=headers,
-            accept=accept,
-        )
-
-    def _request(
-        self,
-        method: str,
-        url: str,
-        *,
-        params: dict | None = None,
-        json_body: dict | list | None = None,
-        headers: dict | None = None,
-        accept: Accept = "json",
-    ) -> dict | list | str | bytes:
-        """Common loop: inter-request pause, header merge, backoff, decode.
-
-        Args:
-            method: HTTP verb (``"GET"`` or ``"POST"``).
-            url: Absolute URL.
-            params: Query parameters.
-            json_body: Optional JSON body (POST only — passed via
-                ``requests``' ``json=`` kwarg so Content-Type and
-                serialization are handled automatically).
-            headers: Extra headers merged on top of the defaults.
-            accept: Decode body as ``json``, ``text``, or raw ``bytes``.
-
-        Returns:
-            Decoded body per ``accept``.
-
-        Raises:
-            CollectorAuthError: When the source returns 401 or 403.
-            requests.HTTPError: When retries are exhausted on another
-                non-2xx status.
-        """
-        if not self._authorization and not self._cookie:
-            raise CollectorAuthError(
-                "collector credentials are empty — no Authorization or Cookie set. "
-                "Paste them from a logged-in DevTools session into creds/keys.json "
-                "(or set the source's env var)."
-            )
-        if not self._first_call:
-            sleep(self._sleep_s)
-        self._first_call = False
-        merged = self._build_request_headers(headers, json_body)
-        return self._send_with_retries(method, url, merged, params, json_body, accept)
-
-    def _build_request_headers(self, headers: dict | None, json_body) -> dict:
+    def _build_request_headers(self, headers: dict | None) -> dict:
         merged = self._default_headers()
         if headers:
             merged.update(headers)
-        if json_body is not None and "Content-Type" not in merged:
-            merged["Content-Type"] = "application/json"
         # Defense-in-depth: even if an old catalog entry still carries
         # browser-style Accept-Encoding (gzip, deflate, br, zstd), strip
         # it before the call so the server replies with gzip/identity
@@ -241,7 +193,7 @@ class CookieClient:
         # blows up with "Expecting value: line 1 column 1".
         return {k: v for k, v in merged.items() if k.lower() != "accept-encoding"}
 
-    def _send_with_retries(self, method, url, merged, params, json_body, accept):
+    def _send_with_retries(self, url, merged, params, accept):
         """Issue the request, retrying retryable statuses on the backoff schedule.
 
         Returns the decoded 2xx body; raises CollectorAuthError on 401/403 and
@@ -251,16 +203,11 @@ class CookieClient:
         backoffs = iter(_RETRY_BACKOFF_S)
         while True:
             response = requests.request(
-                method,
-                url,
-                headers=merged,
-                params=params,
-                json=json_body,
-                timeout=REQUEST_TIMEOUT_S,
+                "GET", url, headers=merged, params=params, timeout=REQUEST_TIMEOUT_S
             )
             if response.status_code in _AUTH_STATUSES:
                 raise CollectorAuthError(
-                    f"Source returned {response.status_code} for {method} {url} — "
+                    f"Source returned {response.status_code} for GET {url} — "
                     "Authorization token is expired or missing. Refresh the "
                     "source's auth credentials in creds/keys.json."
                 )
@@ -273,11 +220,10 @@ class CookieClient:
                 response.raise_for_status()
                 # raise_for_status passes a 1xx or 3xx, which holds no body to decode either.
                 raise requests.HTTPError(
-                    f"Source returned {response.status_code} for {method} {url}", response=response
+                    f"Source returned {response.status_code} for GET {url}", response=response
                 )
             logger.warning(
-                "collector %s %s returned %s, retrying in %.1fs",
-                method,
+                "collector GET %s returned %s, retrying in %.1fs",
                 url,
                 response.status_code,
                 backoff,

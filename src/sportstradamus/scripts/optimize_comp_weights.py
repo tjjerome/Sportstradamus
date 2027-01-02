@@ -677,7 +677,7 @@ def main():
         help="Leagues to optimize (default: all)",
     )
     parser.add_argument(
-        "--output", default=None, help="Output file path (default: print to stdout)"
+        "--out", dest="output", default=None, help="Output file path (default: print to stdout)"
     )
     parser.add_argument(
         "--save", action="store_true", help="Overwrite playerCompStats.json with optimized weights"

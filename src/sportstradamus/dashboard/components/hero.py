@@ -7,8 +7,12 @@ import streamlit as st
 
 from sportstradamus.dashboard.components.glyphs import ECLIPSE
 from sportstradamus.dashboard.narrative import script_label
-from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import GRAY, GREEN, RED_TEXT
 from sportstradamus.dashboard.viewport import is_mobile
+
+# A hover title never shows on a phone or to a keyboard, so a mark that carries one is a tab
+# stop: theme.APP_CSS prints the title under the mark that holds focus.
+_NOTED = 'tabindex="0"'
 
 
 def page_hero(kicker: str, updated: str | None = None) -> None:
@@ -36,9 +40,9 @@ def section(text: str, hint: str | None = None) -> None:
     """Render a section heading as a gold Cinzel kicker trailed by a fading gold rule.
 
     ``hint`` carries the longer wording (what the section used to say in a caption) as the
-    heading's hover title.
+    heading's hover title, which a tap or a Tab onto the heading prints under it.
     """
-    title = f' title="{html.escape(hint, quote=True)}"' if hint else ""
+    title = f' {_NOTED} title="{html.escape(hint, quote=True)}"' if hint else ""
     st.markdown(
         f'<div class="section-kicker" role="heading" aria-level="2"{title}>'
         f"◈ {html.escape(text)}</div>",
@@ -50,7 +54,8 @@ def empty_mark(title: str) -> None:
     """A faint eclipse in place of an empty-state sentence; the sentence rides its hover title."""
     name = html.escape(title, quote=True)
     st.markdown(
-        f'<div class="empty-mark" title="{name}" role="img" aria-label="{name}">{ECLIPSE}</div>',
+        f'<div class="empty-mark" title="{name}" role="img" aria-label="{name}" {_NOTED}>'
+        f"{ECLIPSE}</div>",
         unsafe_allow_html=True,
     )
 
@@ -62,7 +67,7 @@ def reading(text: str, marks: str = "") -> None:
     """
     name = html.escape(text, quote=True)
     st.markdown(
-        f'<div class="reading" title="{name}">'
+        f'<div class="reading" title="{name}" {_NOTED}>'
         f'<span class="reading-seal" role="img" aria-label="{name}">◈</span>{marks}</div>',
         unsafe_allow_html=True,
     )
@@ -72,7 +77,7 @@ def legend_mark(glyph: str, color: str, name: str) -> str:
     """One legend glyph for :func:`reading`, in ``color``, naming itself on hover."""
     named = html.escape(name, quote=True)
     return (
-        f'<span style="color:{color}" title="{named}" role="img" aria-label="{named}">'
+        f'<span style="color:{color}" title="{named}" role="img" aria-label="{named}" {_NOTED}>'
         f"{glyph}</span>"
     )
 
@@ -95,14 +100,14 @@ class Stat:
 
 
 def _stat_html(stat: Stat) -> str:
-    title = f' title="{html.escape(stat.title, quote=True)}"' if stat.title else ""
+    title = f' title="{html.escape(stat.title, quote=True)}" {_NOTED}' if stat.title else ""
     value_style = f' style="color:{stat.color}"' if stat.color else ""
     note = ""
     if stat.note:
         arrow, tone = "", GRAY
         if stat.good is not None:
             arrow = "▼ " if stat.note.lstrip().startswith(("-", "−")) else "▲ "
-            tone = GREEN if stat.good else RED
+            tone = GREEN if stat.good else RED_TEXT
         note = f'<div class="stat-note" style="color:{tone}">{arrow}{html.escape(stat.note)}</div>'
     return (
         f'<span class="stat"{title}><div class="stat-label">{html.escape(stat.label)}</div>'
@@ -130,10 +135,10 @@ def desk_only_notice() -> None:
 def kicker_stat(label: str, value: str) -> str:
     """One Cinzel-kicker stat span: a small-caps label over its Plex Mono value."""
     return (
-        f"<span><div style=\"font-family:'Cinzel',serif;font-size:9px;"
+        f"<span><div style=\"font-family:'Cinzel',serif;font-size:11px;"
         f'letter-spacing:.14em;text-transform:uppercase;color:{GRAY}">{label}</div>'
         f"<div style=\"font-family:'IBM Plex Mono',monospace;font-size:16px;"
-        f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
+        f'font-weight:600">{html.escape(value)}</div></span>'
     )
 
 
@@ -149,4 +154,4 @@ def script_stats(
     stats = kicker_stat(label, f"{chance:.0%}")
     if script:
         stats += kicker_stat(f"If {script_label(script, team, mark)}", f"{inside:.0%}")
-    return f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin:6px 0 8px">{stats}</div>'
+    return f'<div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin:4px 0 8px">{stats}</div>'

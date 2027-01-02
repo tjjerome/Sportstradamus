@@ -11,7 +11,6 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.assets import ambient_css, constellation_credit
-from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
@@ -29,8 +28,12 @@ from sportstradamus.dashboard.components.slip_state import (
     EDIT_ID,
     LEGS,
     PLATFORM,
+    REPLACE_ARMED_LABEL,
+    armed,
     load_story,
     platform_toggle,
+    press_to_replace,
+    replace_confirmed,
 )
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -129,7 +132,7 @@ def _render_hero(
     home: str,
     away: str,
 ) -> None:
-    """Nebula game hero: matchup, shape glyph, prophecy subline, Total/Spread/Shape.
+    """Nebula game hero: matchup, shape glyph, prophecy subline, and the books' Total and Spread.
 
     ``strip`` is the game's :func:`narrative.context_strip` read; the hero is blank on a
     game with no context row (an unknown game). The matchup line speaks full team names (:func:`theme.team_name`, abbrev
@@ -138,13 +141,15 @@ def _render_hero(
     """
     if not strip:
         return
-    fav, spread = strip["fav_team"], strip["spread"]
-    if pd.isna(spread):
-        spread_text = "—"
-    elif fav and spread > 0:
-        spread_text = f"{fav} -{spread:.1f}"
-    else:
-        spread_text = "Even"
+    fav, spread, total = strip["fav_team"], strip["spread"], strip["game_total"]
+    # A figure no book has posted is left out: a dash here sat over the forecast panel's own.
+    stats = "" if pd.isna(total) else kicker_stat("Total", f"{total:.1f}")
+    if pd.notna(spread):
+        stats += kicker_stat("Spread", f"{fav} -{spread:.1f}" if fav and spread > 0 else "Even")
+    if stats:
+        stats = (
+            f'<div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:12px">{stats}</div>'
+        )
     headline = game_headline(
         stories, parlays, league=league, game=game, date=date, platform=platform
     )
@@ -152,20 +157,14 @@ def _render_hero(
     glyph = game_shape_glyph(shape, size=_HERO_GLYPH_SIZE)
     shape_title = html.escape(f"{SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY['even'])}: {SHAPE_HELP}")
     subline = (
-        '<div class="celestial-headline" style="font-size:17px;margin-top:2px">'
+        '<div class="celestial-headline" style="font-size:17px;margin-top:4px">'
         f"{html.escape(headline)}</div>"
         if headline
         else ""
     )
-    stats = "".join(
-        (
-            kicker_stat("Total", number_text(strip["game_total"], ".1f")),
-            kicker_stat("Spread", spread_text),
-        )
-    )
     st.markdown(
         f'<div style="overflow:hidden;border:1px solid {BORDER};border-radius:4px;'
-        f'padding:16px 18px;background:{_HERO_BG}">'
+        f'padding:16px;background:{_HERO_BG}">'
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">'
         '<div style="min-width:0">'
         f'<div style="font-size:20px;font-weight:700;letter-spacing:.01em">'
@@ -174,8 +173,7 @@ def _render_hero(
         f"{html.escape(team_name(league, home))}</div>"
         f"{subline}</div>"
         f'<div class="game-hero-glyph" title="{shape_title}" role="img" '
-        f'aria-label="{shape_title}">{glyph}</div></div>'
-        f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div></div>',
+        f'aria-label="{shape_title}">{glyph}</div></div>{stats}</div>',
         unsafe_allow_html=True,
     )
 
@@ -252,8 +250,17 @@ def _render_story(
         label_visibility="collapsed",
     )
     preset = rows.loc[rows["objective"] == objective].iloc[0]
-    # Loading replaces the slip; choosing a script alone leaves it untouched.
-    if st.button("Load into constellation", key="cascade_load", type="primary"):
+    # Loading replaces the slip, so over legs it takes a second press; choosing a script alone
+    # leaves the slip untouched.
+    load = f"load {story_id} {objective}"
+    st.button(
+        REPLACE_ARMED_LABEL if armed(load) else "Load into constellation",
+        key="cascade_load",
+        type="primary",
+        on_click=press_to_replace,
+        args=(load,),
+    )
+    if replace_confirmed(load):
         load_story(preset["legs"], platform, offers)
         st.rerun()
 
@@ -294,6 +301,8 @@ def _game_select(games: dict[str, dict], legs: list[dict]) -> GameKey | None:
 # when active via theme's shared selected-state rule. Each option maps to a
 # session-state bool (`lens_deep` / `lens_wider`) that render_constellation_builder reads.
 _LENS_LABELS = {"lens_deep": "Look deeper", "lens_wider": "Look wider"}
+# The lock toggle's name, for a screen reader and in the hover title of its lock.
+_HIDE_LOCKED = "Hide locked player stats"
 
 
 def _render_lens_toggles() -> None:
@@ -411,9 +420,15 @@ if focus:
     offers = offers[offers["Date"].astype(str).eq(focus_date)]
     with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
         _render_lens_toggles()
-        hide_locked = st.toggle(
-            ":material/lock:", value=True, key="games_hide_locked", help="Hide locked player stats"
-        )
+        with st.container(
+            horizontal=True, vertical_alignment="center", gap="xsmall", width="content"
+        ):
+            # A toggle's label is read out as typed, icon code and all, so the label is the
+            # words, unseen, and the lock stands beside the switch.
+            hide_locked = st.toggle(
+                _HIDE_LOCKED, value=True, key="games_hide_locked", label_visibility="collapsed"
+            )
+            st.markdown(":material/lock:", help=_HIDE_LOCKED, width="content")
     if hide_locked:
         offers = unlocked(offers, load_user_slips(), st.session_state[EDIT_ID])
 render_constellation_builder(

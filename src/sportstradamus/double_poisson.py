@@ -27,6 +27,8 @@ from lightgbmlss.distributions.distribution_utils import DistributionClass
 from lightgbmlss.utils import softplus_fn
 from torch.distributions import constraints
 
+from sportstradamus.helpers.distributions import DP_PHI_CEILING, DP_PHI_FLOOR
+
 # Support-grid sizing for the exact normalizer: at least _DP_KMAX_MIN terms so
 # low-mean cells still cover the tail, extend to mu + _DP_GRID_SIGMAS·sd for
 # high-mean rows (kernel terms decay super-factorially past the mode), and cap
@@ -39,10 +41,9 @@ _DP_KMAX_CAP = 1024
 # Hard parameter bounds applied inside the distribution (torch.clamp — gradient
 # is zero when railed, which is visible in diagnostics and preferable to a
 # silent numerical explosion). The cohort needs phi ≈ 0.5–3 (V/M 0.36–1.45 at
-# the screened means); the bounds sit far outside that.
+# the screened means); the phi bounds, DP_PHI_FLOOR and DP_PHI_CEILING of
+# ``helpers.distributions``, sit far outside that.
 _DP_MU_FLOOR = 1e-6
-_DP_PHI_FLOOR = 0.02
-_DP_PHI_CEILING = 25.0
 
 
 class DoublePoissonTorch(D.Distribution):
@@ -80,7 +81,7 @@ class DoublePoissonTorch(D.Distribution):
             torch.as_tensor(phi, dtype=torch.float32),
         )
         self.mu = torch.clamp(mu, min=_DP_MU_FLOOR)
-        self.phi = torch.clamp(phi, min=_DP_PHI_FLOOR, max=_DP_PHI_CEILING)
+        self.phi = torch.clamp(phi, min=DP_PHI_FLOOR, max=DP_PHI_CEILING)
         super().__init__(batch_shape=self.mu.shape, validate_args=validate_args)
 
     def _log_kernel(self, value):

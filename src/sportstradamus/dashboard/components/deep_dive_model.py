@@ -15,7 +15,7 @@ from sportstradamus.blend import fit_curve
 from sportstradamus.dashboard.components.deep_dive_charts import SIDE_COLOR, app_line_rule, side
 from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.narrative import bet_arrow
-from sportstradamus.dashboard.theme import GRAY, PILLAR_COLORS
+from sportstradamus.dashboard.theme import GRAY, PILLAR_COLORS, TEXT
 from sportstradamus.game_lines import WINDOW_PREFIX
 from sportstradamus.helpers import market_display_name
 from sportstradamus.leg_schema import line_teams
@@ -167,7 +167,7 @@ def curve_bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.Data
 def _chart(
     curve: fit_curve.Curve, line: float, consensus: float, market: str, median: float
 ) -> alt.LayerChart:
-    """The fit's bars, the two lines as rules, and the board's median as a white point."""
+    """The fit's bars, the two lines as rules, and the board's median as a point in the text token."""
     fit = (
         alt.Chart(curve_bars(curve, line, consensus))
         .mark_bar()
@@ -203,7 +203,7 @@ def _chart(
         pd.DataFrame({"Projection": [median], "Chance": [0.0], "Label": [f"proj {median:.2f}"]})
     )
     point = projection.mark_point(
-        shape="triangle-up", filled=True, opacity=1, size=_PROJECTION_SIZE, color="#FFFFFF"
+        shape="triangle-up", filled=True, opacity=1, size=_PROJECTION_SIZE, color=TEXT
     ).encode(
         x="Projection:Q",
         y="Chance:Q",
@@ -215,7 +215,7 @@ def _chart(
         align="left" if above else "right",
         baseline="bottom",
         dx=_LABEL_GAP if above else -_LABEL_GAP,
-        color="#FFFFFF",
+        color=TEXT,
         font="IBM Plex Mono",
     ).encode(x="Projection:Q", y="Chance:Q", text="Label:N")
     return alt.layer(fit, *rules, app_line_rule(line, "x"), point, label)

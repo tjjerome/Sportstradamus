@@ -34,8 +34,8 @@ from sportstradamus.collectors.weather import (
     window_rows,
 )
 from sportstradamus.helpers.io import WEATHER_CAPTURE_DIR
+from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import CAPTURE_TIMEOUT_S
-from sportstradamus.spiderLogger import logger
 
 if TYPE_CHECKING:
     from sportstradamus.stats import Stats

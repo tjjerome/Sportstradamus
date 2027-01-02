@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
+from sportstradamus.helpers.frames import concat_rows
 from sportstradamus.helpers.io import LINEUP_CAPTURE_DIR, newest_capture
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import listed_roster
@@ -104,7 +105,8 @@ def inputs(league: League, game: Game, at: pd.Timestamp) -> BasketballInputs:
     """
     history, code = league.history, game.league
     listed = resolved(history.names, listed_statuses(code, at), TEAM_CODES[code])
-    report = pd.concat([_inactive(game, at), listed], ignore_index=True)
+    # A sheet that lists nobody out for the game has no row, and its column types no say.
+    report = concat_rows([_inactive(game, at), listed], ignore_index=True)
     lead = None if game.start is None else game.start - at
     shares = at_lead(league.rates["play_share"], lead)
     return build_inputs(league, game, listed_roster(history, game, report, shares))
