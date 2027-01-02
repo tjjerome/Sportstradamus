@@ -46,6 +46,7 @@ from sportstradamus.model.offer_records import (
     MAX_CONFIDENCE,
     SCORED_RECORD_COLS,
     finalize_records,
+    gated_records,
 )
 from sportstradamus.realized import cohort_summary, settled_offers
 from sportstradamus.scripts.tail_information import DAY_RESAMPLES, information_table
@@ -239,6 +240,8 @@ def replay_edge_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
             knobs["model_version"],
             knobs["pit_recal_blob"],
         )
+        # Only a scoring run stores what the gate drops; here it would pile up, rung by rung.
+        gated_records.clear()
         live_picks = pd.DataFrame(records, columns=SCORED_RECORD_COLS)
         # Typed, so a slate that keeps nothing concatenates like one that does.
         live_picks = live_picks[["Player", "Line", "Bet", "Win Prob", "Market Prob"]].astype(

@@ -234,6 +234,23 @@ def test_a_two_sided_row_names_the_side_the_fit_prices_higher(fit_path):
         assert record["Fit Prob"] == pytest.approx(0.55, abs=0.02)
 
 
+def test_an_offer_held_off_the_board_is_priced_at_the_boards_margin():
+    """A lone side's cut is its board's mean, so the same offer reads the same on it and off it."""
+
+    def lone():
+        return _record("Ann", "Over", boost_over=1.7, boost_under=0)
+
+    board = [lone(), *(_record(name, "Over", boost_over=1.75, boost_under=1.9) for name in "BCD")]
+    stamp_records(board, "Underdog", SCORED_AT, _Ladder({}), {})
+    before = [dict(record) for record in board]
+
+    gated = [lone()]
+    stamp_records(gated, "Underdog", SCORED_AT, _Ladder({}), {}, board=board)
+
+    assert gated[0]["EV"] == pytest.approx(board[0]["EV"], rel=1e-12)
+    pd.testing.assert_frame_equal(pd.DataFrame(board), pd.DataFrame(before))
+
+
 @pytest.mark.parametrize("players", [[], ["Ann"]], ids=["alone", "beside_a_players_line"])
 def test_a_team_line_is_stamped_with_no_curve_and_costs_a_players_curve_nothing(players, caplog):
     # A level no model scores: its records carry none of the columns a curve is drawn from.

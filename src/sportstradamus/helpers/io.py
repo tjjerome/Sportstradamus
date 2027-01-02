@@ -36,6 +36,7 @@ _TRAINING_DIR = pkg_resources.files(data) / "training"
 HISTORY_PATH = _RUNTIME_DIR / "history.parquet"
 # The offers model.offer_records' unquoted gate kept off the board, in history's columns and
 # graded with it. A file of its own, so no count, fit or page that reads history can take one.
+# Its Fit Prob and EV are each offer's own price, read off no player-market curve.
 GATED_OFFERS_PATH = _RUNTIME_DIR / "gated_offers.parquet"
 # Legacy single-file parlay history. Reads fall back to it until the first
 # upsert_parlay_hist migrates its rows into PARLAY_HIST_DIR and deletes it.

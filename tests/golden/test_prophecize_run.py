@@ -629,7 +629,9 @@ def test_an_offer_the_gate_dropped_is_kept_in_a_file_of_its_own(monkeypatch, tmp
         **{"Uncut Win Prob": 0.93, "Player": "Dropped Skater", "Market": "Assists"}
     )
     record = dropped.iloc[0].to_dict()
-    stamped = Mock(side_effect=lambda records, *_: [r.update({"Book Class": "C"}) for r in records])
+    stamped = Mock(
+        side_effect=lambda records, *_, **__: [r.update({"Book Class": "C"}) for r in records]
+    )
     monkeypatch.setattr(prediction_cli, "stamp_records", stamped)
 
     result, writers = _run_board(
@@ -637,6 +639,9 @@ def test_an_offer_the_gate_dropped_is_kept_in_a_file_of_its_own(monkeypatch, tmp
     )
 
     assert result.exit_code == 0, result.output
+    # Priced beside the board of its own platform, whose margins price a lone side.
+    board_records = writers.price_curves.call_args.args[0]["Underdog"]
+    assert stamped.call_args.kwargs["board"] is board_records
     board = writers.write_current_offers.call_args.args[0]
     (recorded, *to_history), (gated, path) = (
         call.args for call in writers.write_history.call_args_list

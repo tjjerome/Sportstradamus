@@ -48,8 +48,9 @@ CDF_STAGE: frozenset[str] = frozenset({"cdf_recal_isotonic"})
 # validates and the sweep/CLI Choice enumerate them as mutually-exclusive pool members.
 STRUCTURAL_STAGE: frozenset[str] = frozenset({TWO_PART_STRATEGY, AFFINE_STRATEGY})
 # Per-market level-and-slope maps of the over-probability, removed 2027-01-02: every stage takes
-# them as ``none``. The pickles of the cells last trained with one are signed with its name, so it
-# stays valid until they are retrained; then delete this and what reads it.
+# them as ``none``. A retrain signs its pickle with the cell's ``posthoc`` in stat_meta.json, and
+# serving refuses a pickle signed with a name not listed here. So first set those cells to ``none``
+# there, then retrain them, then delete this, what reads it and ``tail_pricing.served_over``.
 RETIRED_SLUGS: tuple[str, ...] = ("prob_recal_platt", "prob_recal_book_citl")
 POSTHOC_SLUGS: frozenset[str] = frozenset(
     PROB_STAGE | MEAN_STAGE | CDF_STAGE | STRUCTURAL_STAGE | {"none", *RETIRED_SLUGS}

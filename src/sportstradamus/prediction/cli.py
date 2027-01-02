@@ -394,6 +394,7 @@ def main(progress, contest_variant, log_level):
         stages.run(
             "gated offers",
             record_gated_offers,
+            records,
             stats,
             scored_at,
             published_at,
@@ -688,17 +689,25 @@ def record_history(
     write_history(history, path)
 
 
-def record_gated_offers(stats: dict, scored_at: pd.Timestamp, published_at: pd.Timestamp) -> None:
+def record_gated_offers(
+    boards: dict[str, list[dict]],
+    stats: dict,
+    scored_at: pd.Timestamp,
+    published_at: pd.Timestamp,
+) -> None:
     """Keep what the unquoted gate dropped this run (``offer_records.gated_records``).
 
-    Stamped and stored as history's own rows are, so the two can be scored alike, but after the
-    board is out and in ``GATED_OFFERS_PATH``. ``Pick`` ranks these offers among themselves. An
-    offer a book quoted in one run and not in another is in both files; history's row is the bet.
+    Stored as history's own rows are, after the board is out and in ``GATED_OFFERS_PATH``, each
+    stamped at the margins of its platform's board in ``boards``. ``Fit Prob`` and ``EV`` are the
+    offer's own price, history's ``Offer Fit Prob``: a gated line steers no curve, since in the
+    curves' input it would move the published prices. ``Pick`` ranks these offers among
+    themselves. An offer a book quoted in one run and not in another is in both files; history's
+    row is the bet.
     """
     gated = []
     for platform, records in offer_records.gated_records.items():
         if records:
-            stamp_records(records, platform, scored_at, archive, stats)
+            stamp_records(records, platform, scored_at, archive, stats, board=boards[platform])
             gated.append(_as_posted(pd.DataFrame(records), platform))
     if gated:
         record_history(gated, pd.DataFrame(), scored_at, published_at, path=GATED_OFFERS_PATH)

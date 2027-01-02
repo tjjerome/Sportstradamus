@@ -13,7 +13,7 @@ Projection. The records carry all of it to the board snapshot
 and to history (docs/handoffs/profit-engine.md 5.1, 5.3).
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from itertools import chain
 
 import numpy as np
@@ -55,7 +55,7 @@ _SIDE_CHANCES = [
 ]
 
 
-def _offers(records: list[dict], platform: str) -> pd.DataFrame:
+def _offers(records: Sequence[dict], platform: str) -> pd.DataFrame:
     """One platform's records as the fit reads them, with ``Stat``, the archive's market name.
 
     The archive files a ladder, and the simulation a leg, under the league's own market key,
@@ -110,6 +110,8 @@ def stamp_records(
     scored_at: pd.Timestamp,
     archive,
     stats: Mapping[str, Stats],
+    *,
+    board: Sequence[dict] = (),
 ) -> None:
     """Add ``EV_STAMP_COLS`` to each of one platform's scored records, in place.
 
@@ -136,6 +138,8 @@ def stamp_records(
         archive: A loaded ``Archive``.
         stats: The run's loaded ``Stats`` by league, which the simulation builds its games
             from.
+        board: The platform's stamped board, for records held off it: a lone side's margin is
+            the mean of the offers it is priced beside (``live_fit.score``).
     """
     offers = _offers(records, platform)
     games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
@@ -151,7 +155,10 @@ def stamp_records(
         simulation.stamp(named, scored_at, stats, archive)
     )
     table = read_parquet_safe(LIVE_FIT_PATH)
-    priced = simulated.join(live_fit.score(simulated, table))
+    beside = simulated
+    if board:
+        beside = pd.concat([simulated, _offers(board, platform)], ignore_index=True)
+    priced = simulated.join(live_fit.score(beside, table))
     players = priced.loc[priced["Market Level"].eq("player")]
     stamped = priced.join(fit_curve.shares(players, table)).assign(
         **{"Offer Fit Prob": priced["Fit Prob"], "Fit Mean": np.nan, "Fit Median": np.nan},

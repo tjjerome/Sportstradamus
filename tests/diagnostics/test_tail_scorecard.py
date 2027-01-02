@@ -348,6 +348,7 @@ def test_replay_recommends_what_finalize_records_keeps(monkeypatch):
     rungs = slates.drop(columns="p_over").assign(League=_LEAGUE, Market=_MARKET, Projection=np.nan)
 
     replayed = replay_edge_rule(rungs, slates["p_over"], _REPLAY_KNOBS)
+    assert not any(offer_records.gated_records.values())
     replayed = replayed[replayed["Recommended"]]
     expected = _recommended_by_finalize(slates)
 
