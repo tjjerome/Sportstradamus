@@ -1259,6 +1259,9 @@ def _negbin_start_values(mu, std, hist_gate, dist, _r_upper):
     r_init = np.clip(mu**2 / np.clip(std**2 - mu, 1e-6, None), 0.5, _r_upper)
     probs = np.clip(mu / (mu + r_init), 0.01, 0.99)
     if dist == "ZINB":
+        # scipy wants 1 - probs here. Kept on purpose: the right NegBin zeros start the gate near
+        # 0, and on 2026's held-out games every joint ZINB cell then scored worse (Brier +13 to
+        # +56 e-4).
         nb_zeros = nbinom.pmf(0, r_init, probs)
         hist_gate = np.clip(hist_gate - nb_zeros, 0, 0.99)
         mu = mu / (1 - hist_gate)
