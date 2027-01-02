@@ -88,7 +88,6 @@ class StatsWNBA(StatsNBA):
         self.league = "WNBA"
         self.positions = ["G", "F", "C"]
         self._set_season_start(datetime(2026, 5, 8).date())
-        self.default_total = 81.667
 
         self.gamelog.columns = [stat.replace("_48", "_40") for stat in self.gamelog.columns]
         self.stat_types = [stat.replace("_48", "_40") for stat in self.stat_types]

@@ -62,6 +62,7 @@ from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     BOOK_CONSENSUS_PATH,
     CALIBRATION_SUMMARY_PATH,
+    DEFAULT_TOTALS_PATH,
     GAME_APP_REPLAY_DIR,
     GAME_APP_REPLAY_SCORECARD_PATH,
     HISTORY_PATH,
@@ -78,6 +79,7 @@ from sportstradamus.helpers.io import (
     atomic_write_json,
     atomic_write_parquet,
     read_history,
+    read_json,
     read_parlay_hist,
     read_user_slips,
     write_history,
@@ -521,6 +523,16 @@ def refit_book_consensus(stats):
     )
 
 
+def refit_default_totals(stats):
+    fitted = read_json(DEFAULT_TOTALS_PATH, {}) | {
+        league: stat_data.average_team_total()
+        for league, stat_data in stats.items()
+        if not stat_data.gamelog.empty
+    }
+    atomic_write_json(fitted, DEFAULT_TOTALS_PATH)
+    logger.info(f"Default totals: wrote {len(fitted)} leagues to {DEFAULT_TOTALS_PATH.name}")
+
+
 def _fold_overrides():
     folded = fold_overlay()
     if folded["pairs"] or folded["rakes"]:
@@ -592,6 +604,7 @@ def run(league, skip_update, history_only, log_level):
     recent = stages.run("ev fit", precompute_live_fit, history, stats, needs=graded)
     stages.run("game app replay", _precompute_game_app_replay, stats, history)
     stages.run("book weights", refit_book_consensus, stats)
+    stages.run("default totals", refit_default_totals, stats)
     if not skip_update:
         stages.run("pair links", pair_links.update, stats)
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)

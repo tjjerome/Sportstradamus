@@ -247,7 +247,6 @@ class StatsNFL(Stats):
         self.depth_quoted_markets = frozenset(NFL_FANTASY_RECEPTION_POINTS)
         # The season whose plays ``parse_pbp`` holds; None until an update's first parse.
         self.pbp_season: int | None = None
-        self.default_total = 22.668
         self.positions = ["QB", "WR", "RB", "TE"]
         self.league = "NFL"
         self.log_strings = {
@@ -319,6 +318,7 @@ class StatsNFL(Stats):
         ):
             self.players = players
         self._coerce_numeric_gamelog()
+        self._adopt_logged_opener()
 
     def _update(self):
         self.pbp_season = None

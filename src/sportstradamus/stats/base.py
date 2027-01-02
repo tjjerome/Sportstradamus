@@ -25,7 +25,11 @@ from sportstradamus.helpers import (
     stat_cv,
     stat_dist,
 )
-from sportstradamus.helpers.archive import GAME_LINE_TRAINING_CUTOFF, TRAINING_LOOKBACK
+from sportstradamus.helpers.archive import (
+    DEFAULT_TEAM_TOTALS,
+    GAME_LINE_TRAINING_CUTOFF,
+    TRAINING_LOOKBACK,
+)
 from sportstradamus.helpers.io import read_gamelog
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.training_quotes import (
@@ -75,6 +79,10 @@ SEASON_ROLLOVER_MONTH: int = 8
 # the season start a class holds opens a new season, a nearer one is a mid-season capture, and
 # a season start further than this behind today belongs to a season that is over.
 SEASON_MAX_DAYS: int = 300
+
+# The days of game log a league's average team total is taken over: a season from every part of
+# the year, so that no one month's scoring moves it.
+_AVERAGE_TOTAL_DAYS: int = 365
 
 # Days ahead (including today) that the NBA, WNBA and MLB schedule fetches cover.
 # Three days covers today + tomorrow + day-after so late-night runs don't miss
@@ -202,20 +210,27 @@ clean_data = False
 pd.set_option("future.no_silent_downcasting", True)
 
 
+def _season_starts(game_dates: pd.Series) -> pd.Series:
+    """A game log's season starts, in order.
+
+    The log's first game day, and each one after more than ``odds_budget.OFFSEASON_GAP_DAYS``
+    without a game.
+    """
+    days = pd.to_datetime(game_dates.drop_duplicates()).dt.normalize().sort_values()
+    gaps = days.diff()
+    return days[gaps.isna() | (gaps > pd.Timedelta(days=odds_budget.OFFSEASON_GAP_DAYS))]
+
+
 def opening_day(day: date, season_start: date, game_dates: pd.Series) -> date:
     """The opening day of the season ``day`` falls in.
 
     ``season_start``, the opener a class holds, while ``day`` is at most ``SEASON_MAX_DAYS``
     past it, so serving and the current season never scan the gamelog. Otherwise (a training
-    row of an earlier season) the latest season start in ``game_dates`` on or before ``day``:
-    the log's first game day, or one after more than ``odds_budget.OFFSEASON_GAP_DAYS``
-    without a game.
+    row of an earlier season) the latest of ``game_dates``'s season starts on or before ``day``.
     """
     if 0 <= (day - season_start).days <= SEASON_MAX_DAYS:
         return season_start
-    days = pd.to_datetime(game_dates.drop_duplicates()).dt.normalize().sort_values()
-    gaps = days.diff()
-    starts = days[gaps.isna() | (gaps > pd.Timedelta(days=odds_budget.OFFSEASON_GAP_DAYS))]
+    starts = _season_starts(game_dates)
     return starts[starts <= pd.Timestamp(day)].iloc[-1].date()
 
 
@@ -467,6 +482,28 @@ class Stats:
         self.gamelog = league_data["gamelog"]
         self.teamlog = league_data["teamlog"]
         self.players = league_data["players"]
+        self._adopt_logged_opener()
+
+    def _adopt_logged_opener(self) -> None:
+        """Start the season on the game log's latest opening day.
+
+        The date a class is built with stands only for a box with no log of the league yet.
+        """
+        if not self.gamelog.empty:
+            starts = _season_starts(self.gamelog[self.log_strings["date"]])
+            self._set_season_start(starts.iloc[-1].date())
+
+    def average_team_total(self) -> float:
+        """The mean implied team total over the log's last ``_AVERAGE_TOTAL_DAYS`` days.
+
+        Each team counts once a game. The log holds each total as it stood at the training
+        cutoff; a game no book quoted holds the average of the day it was logged.
+        """
+        names = self.log_strings
+        games = self.gamelog.drop_duplicates([names["game"], names["team"]])
+        dates = pd.to_datetime(games[names["date"]])
+        recent = dates > dates.max() - pd.Timedelta(days=_AVERAGE_TOTAL_DAYS)
+        return float(games.loc[recent, "totals"].mean())
 
     def _set_season_start(self, day):
         """Adopt a season start date. Leagues with a derived season label
@@ -1021,9 +1058,10 @@ class Stats:
         _denom = (_n_p * _SX2 - _SX**2).replace(0, np.nan)
         self.playerProfile["moneyline gain"] = (_n_p * _SXY - _SX * _SY) / _denom
 
-        _tot_filled = _filtered["totals"].fillna(self.default_total).astype(float)
+        _tot_unit = DEFAULT_TEAM_TOTALS[self.league]
+        _tot_filled = _filtered["totals"].fillna(_tot_unit).astype(float)
         _tot_mean_p = _tot_filled.groupby(_filtered[_pc]).transform("mean")
-        _X_tot = _tot_filled / self.default_total - _tot_mean_p
+        _X_tot = _tot_filled / _tot_unit - _tot_mean_p
         _SXY_t = (_X_tot * _Y_p).groupby(_filtered[_pc]).sum()
         _SX_t = _X_tot.groupby(_filtered[_pc]).sum()
         _SX2_t = (_X_tot**2).groupby(_filtered[_pc]).sum()
@@ -1046,9 +1084,9 @@ class Stats:
         _denom_def = (_n_def * _SX2_def - _SX_def**2).replace(0, np.nan)
         self.defenseProfile["moneyline gain"] = (_n_def * _SXY_def - _SX_def * _SY_def) / _denom_def
 
-        _def_tot = _dg["totals"].fillna(self.default_total).astype(float)
+        _def_tot = _dg["totals"].fillna(_tot_unit).astype(float)
         _def_tot_mean = _def_tot.groupby(_dg[_opp_col]).transform("mean")
-        _X_def_tot = _def_tot / self.default_total - _def_tot_mean
+        _X_def_tot = _def_tot / _tot_unit - _def_tot_mean
         _SXY_dt = (_X_def_tot * _Y_def).groupby(_dg[_opp_col]).sum()
         _SX_dt = _X_def_tot.groupby(_dg[_opp_col]).sum()
         _SX2_dt = (_X_def_tot**2).groupby(_dg[_opp_col]).sum()

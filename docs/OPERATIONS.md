@@ -19,12 +19,16 @@ League activity — which leagues `confer` polls and `prophecize`/`meditate` upd
 is derived automatically from the Odds API events feed, so season starts and ends
 need no manual edits. The feed's opening night is captured once a season, when a
 league comes back from an off-season (more than 60 days between games), and is kept
-through breaks and idle spells. `Stats.adopt_feed_opener` (run by `Stats.update`, and by
-`meditate --full-rebuild` after `load()`) adopts it as the season start only when it
-falls more than 300 days after the hand-set `season_start` constant in the
-Stats class: a nearer one was captured inside the season the constant already
-names, and the constant stands. To force a gamelog update in the offseason, set
-`SPORTSTRADAMUS_FORCE_UPDATE=1`.
+through breaks and idle spells. `Stats.load` starts the season on the gamelog's latest
+opening day (its last game day after more than 60 days without one), and
+`Stats.adopt_feed_opener` (run by `Stats.update`, and by `meditate --full-rebuild` after
+`load()`) moves it to the feed's opening night only when that falls more than 300 days
+later: a nearer one was captured inside the season the log already holds. The date typed
+in each Stats class is read only by a box with no gamelog of the league, and by
+`meditate`'s first check that a league is in season. At a season's turn the feed is the
+only way in: with its snapshot missing or stale the log's last season stands until the
+next `confer` refreshes it. To force a
+gamelog update in the offseason, set `SPORTSTRADAMUS_FORCE_UPDATE=1`.
 
 Pre-season is never priced: a game dated before the feed's opening night for its
 league is archived and not scored (`_in_season_markets` in `model/serve.py`).
@@ -80,7 +84,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 |---|---|---|---|
 | `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
-| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
+| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
 | `vigil` | every 10 min, game hours | 5 min | each game's lines once, 66 to 94 min before its start: ahead of the last `prophecize` run that can record it and of its training read; no-op tick when nothing is due or spooled |
 
@@ -312,7 +316,7 @@ ride existing jobs: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`, and the NFL simulation's weekly refit tops up its
 weather history inside `reflect` (below).
 
-Four fitted tables refit inside the recurring jobs, with no step of their own:
+Five fitted tables refit inside the recurring jobs, with no step of their own:
 
 - **The book weights** behind the EV stamp's `Book Prob` refit nightly in `reflect`, after
   the EV fit's table (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
@@ -322,6 +326,12 @@ Four fitted tables refit inside the recurring jobs, with no step of their own:
   the dev box with the rest of `data/runtime/`. History keeps the price each run stamped,
   so a refit moves only the offers scored after it
   ([handoffs/profit-engine.md](handoffs/profit-engine.md) §7, M1).
+- **The average team totals** refit nightly in `reflect` (`Stats.average_team_total`, the mean
+  of the gamelog's implied totals over its last 365 days), into
+  `data/runtime/default_totals.json`. A game no book quoted reads its league's average, and the
+  history's `O/U` ratio, MLB's market anchor and a short slate's game shape are taken over it.
+  A league the file does not name reads the total typed in `helpers/archive.py`
+  (`DEFAULT_TEAM_TOTALS`).
 - **The pair model's tables** refit weekly inside `meditate`: a pass with no `--market`
   ends, once every league has trained, by refitting each league's table on the matrices it
   just refreshed (`training/pair_fit.py`; about 10 minutes for the five leagues, 7 of them

@@ -80,6 +80,7 @@ Sportstradamus/
 | `config/playerCompStats.json` | Learned player comp weights per league/position |
 | `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
 | `runtime/book_consensus.json` | **Gitignored.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Refit nightly by `reflect` (`book_consensus.refit`); read by `book_consensus.tables`. The committed `config/book_consensus.json` is the table a box reads until its first `reflect` |
+| `runtime/default_totals.json` | **Gitignored.** Each league's average team total. Refit nightly by `reflect` (`nightly.refit_default_totals`); read by `Archive.default_totals`, over the typed `DEFAULT_TEAM_TOTALS` a box reads until its first `reflect` |
 | `leagues/{league}/corr_pairs.json` | **Gitignored.** The league's pair model table: the correlation of two legs of one game by scope, role and market (market pairs and the role cells around them, the NFL's slopes on a catcher's trailing target share beside his own quarterback, and the NHL's and NBA's on two teammates' play-by-play link). Refit by `meditate` at the end of a whole-league pass (`training/pair_fit.py`) and sent to prod by `scripts/sync_to_prod.sh`; read by `prediction.pair_correlation.tables`. Every league's same-game entries are priced from its table. The committed `config/pair_correlation.json` carries a league's first table: it is read until that league's weekly file reaches the box |
 | `leagues/{league}/sim_tables.json` | **Gitignored.** A simulated league's weekly table: its play tables and league rates, the half-lives and priors behind a player's shares and efficiencies, the home edge, how often a listed player plays by report status, weather's pull and the weight on the book's team totals. Refit by `reflect` where one is due (`simulation.refit_due`) and by `meditate` at the end of a whole pass (`simulation.LEAGUES[league].refit`); sent by `scripts/sync_to_prod.sh`; read by the league's `load`. No first table is committed: a box without one prices no `Sim Prob` for the league until its first refit ([docs/simulation.md](simulation.md) §6, §9) |
 | `leagues/{league}/corr_market_summary.parquet` + `corr_metadata.json` | Market-pair correlations by scope (`same_team`, `opposing`, `same_player`) from residualized game logs, written by `training/correlate.py`: the Lab's heat map and the combined markets' same-player ρ |
@@ -409,7 +410,7 @@ stability as a gate before `scripts/optimize_comp_weights.py --save`.
 | Tune the Kelly sizing constants | `strategies/kelly.py` — `DEFAULT_KELLY_FRACTION`, `MAX_FRACTION_OF_BANKROLL`, `NO_EVIDENCE_SHRINKAGE` |
 | Change the Optuna hyperparameter search | `training/hyperparams.py` → `run_hyper_opt` |
 | Change how distributions blend with bookmaker lines | `helpers/distributions.py` → `fused_loc` |
-| Update the season start date for a league | Usually nothing: `Stats.adopt_feed_opener` (run by `Stats.update` and by `meditate --full-rebuild`) adopts the feed-observed opening night (`helpers/odds_budget.py:season_opener`) when it falls more than 300 days after the `Stats{League}.season_start` constant ([OPERATIONS.md](OPERATIONS.md)) |
+| Update the season start date for a league | Nothing: `Stats.load` reads it off the gamelog, and `Stats.adopt_feed_opener` moves it to the feed's opening night when a new season nears ([OPERATIONS.md](OPERATIONS.md)) |
 | Run a `Stats.update()` in the offseason | `SPORTSTRADAMUS_FORCE_UPDATE=1` — bypasses the season window (`helpers/odds_budget.py:update_window_open`) |
 | Refresh the per-cell SHAP diagnostic CSVs | `training/shap.py:see_features` — diagnostics only; training uses the full unfiltered candidate feature set |
 | Change book reliability weights | `training/calibration.py` → `fit_book_weights`, or edit `data/config/book_weights.json` |
@@ -458,7 +459,7 @@ change is about the seam.
 ## Adding a New League
 
 1. **Create `stats/{league}.py`** — subclass `Stats` from `stats/base.py`:
-   - seed `self.league` and the `season_start` fallback constant
+   - seed `self.league` and the `season_start` a box with no gamelog yet falls back on
    - implement `_update()` and the game parser it calls (`parse_game` in MLB and NHL) —
      parse one raw API game into the standard gamelog columns
    - override `load()` / `update()` only for league-specific post-processing;

@@ -18,6 +18,7 @@ from tqdm import tqdm
 
 from sportstradamus import data
 from sportstradamus.helpers import combo_props, get_ev, get_odds, remove_accents, stat_cv, stat_dist
+from sportstradamus.helpers.archive import DEFAULT_TEAM_TOTALS
 from sportstradamus.helpers.combined_markets import POST_RNG_SEED
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
@@ -87,7 +88,6 @@ SLOT_STD_UNKNOWN = 1.0
 LG_AVG_OBP = (
     0.315  # mean team OBP (teamlog scale; matches teamProfile["OBP"] the offense adjustment reads)
 )
-LG_AVG_TEAM_TOTAL = 4.671  # mirrors archive default_totals["MLB"] so unquoted games -> neutral 1.0
 OBP_ADJ_WEIGHT = 0.70
 MARKET_ADJ_WEIGHT = 0.30
 OFFENSE_ADJ_CLIP = (0.92, 1.08)
@@ -359,7 +359,6 @@ class StatsMLB(Stats):
             "pitching": ["FIP", "WHIP", "ERA", "K9", "BB9", "PA9", "IP"],
         }
         self.volume_stats = VOLUME_STATS["MLB"]
-        self.default_total = 4.671
         self.log_strings = {
             "game": "gameId",
             "date": "gameDate",
@@ -1006,7 +1005,7 @@ class StatsMLB(Stats):
         seen this run keeps his box-score value until the next cycle. The season
         is ``season_start.year`` because :meth:`Stats.update`'s season gate and
         opener adoption hold ``season_start`` on the season being fetched; a
-        forced replay of an older window asks for the hand-set constant's season
+        forced replay of an older window asks for the season the log ends in
         instead, which is harmless because handedness is career-stable.
         """
         feed = mlb.get(
@@ -1180,6 +1179,7 @@ class StatsMLB(Stats):
                 - 1
             )
 
+            total_unit = DEFAULT_TEAM_TOTALS["MLB"]
             self.playerProfile["moneyline gain"] = playerGroups.apply(
                 lambda x: np.polyfit(
                     x.moneyline.fillna(0.5).values.astype(float) / 0.5
@@ -1192,8 +1192,8 @@ class StatsMLB(Stats):
 
             self.playerProfile["totals gain"] = playerGroups.apply(
                 lambda x: np.polyfit(
-                    x.totals.fillna(self.default_total).values.astype(float) / self.default_total
-                    - x.totals.fillna(self.default_total).mean(),
+                    x.totals.fillna(total_unit).values.astype(float) / total_unit
+                    - x.totals.fillna(total_unit).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
                 )[0],
@@ -1211,8 +1211,8 @@ class StatsMLB(Stats):
 
             self.defenseProfile["totals gain"] = defenseGroups.apply(
                 lambda x: np.polyfit(
-                    x.totals.fillna(self.default_total).values.astype(float) / self.default_total
-                    - x.totals.fillna(self.default_total).mean(),
+                    x.totals.fillna(total_unit).values.astype(float) / total_unit
+                    - x.totals.fillna(total_unit).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
                 )[0]
@@ -1229,8 +1229,8 @@ class StatsMLB(Stats):
 
             self.pitcherProfile["totals gain"] = pitcherGroups.apply(
                 lambda x: np.polyfit(
-                    x.totals.fillna(self.default_total).values.astype(float) / self.default_total
-                    - x.totals.fillna(self.default_total).mean(),
+                    x.totals.fillna(total_unit).values.astype(float) / total_unit
+                    - x.totals.fillna(total_unit).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
                 )[0]
@@ -1382,7 +1382,7 @@ class StatsMLB(Stats):
     def _market_factor(self, team, date):
         """Book-implied team runs relative to league average (neutral 1.0 when unquoted)."""
         date_str = date.strftime("%Y-%m-%d") if not isinstance(date, str) else date
-        return archive.get_total(self.league, date_str, team) / LG_AVG_TEAM_TOTAL
+        return archive.get_total(self.league, date_str, team) / archive.default_totals["MLB"]
 
     def check_combo_markets(self, market, player, date):
         player_games = self.short_gamelog.loc[

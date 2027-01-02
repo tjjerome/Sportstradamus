@@ -61,6 +61,7 @@ def _stored_artifacts():
     gamelog = pd.DataFrame(
         {
             "gameId": [2025020001, 2026020001, 2026020001],
+            "gameDate": ["2025-10-07", "2026-09-29", "2026-09-29"],
             "playerId": [STUTZLE, STUTZLE, MCDAVID],
             "playerName": ["Tim Stutzle", "Tim Sttzle", "Connor Mcdavid"],
             "shots": [3.0, 4.0, 5.0],
@@ -110,6 +111,7 @@ def test_load_keeps_a_stored_name_that_is_not_a_string(monkeypatch):
     gamelog = pd.DataFrame(
         {
             "gameId": [2026020001, 2026020001],
+            "gameDate": "2026-09-29",
             "playerId": [STUTZLE, MCDAVID],
             "playerName": ["Tim Sttzle", None],
         }

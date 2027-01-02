@@ -52,6 +52,7 @@ from sportstradamus.helpers.distributions import (
     ev_ceiling,
     get_ev,
 )
+from sportstradamus.helpers.io import DEFAULT_TOTALS_PATH, read_json
 from sportstradamus.helpers.text import remove_accents
 from sportstradamus.helpers.training_quotes import (
     DFS_PLATFORM_BOOKS,
@@ -123,9 +124,11 @@ _LOCK_WAIT_SECONDS_DEFAULT: float = 120.0
 _LOCK_BACKOFF_INITIAL: float = 2.0
 _LOCK_BACKOFF_MAX: float = 16.0
 
-# League-average team totals: what a game no book quoted reads as (``Archive.get_total``),
-# so the gamelog's training feature and the served one agree on the miss value.
-_DEFAULT_TEAM_TOTALS = {
+# Typed team totals, used in two places. ``Archive.default_totals`` reads one for a league
+# ``reflect`` has fitted no average for yet: a box with no game log. ``totals gain`` is a slope
+# per this many points (``Stats.profile_market``): a unit, which the trained trees split on and
+# the stored matrices hold, so it stays put where the average moves.
+DEFAULT_TEAM_TOTALS = {
     "MLB": 4.671,
     "NBA": 111.667,
     "WNBA": 81.667,
@@ -399,7 +402,9 @@ class Archive:
         ):
             self._upgrade_schema()
 
-        self.default_totals = _DEFAULT_TEAM_TOTALS
+        # What a game no book quoted reads as (:meth:`get_total`), in serving and in the rows the
+        # gamelog gains. A row logged earlier keeps the value of its day.
+        self.default_totals = DEFAULT_TEAM_TOTALS | read_json(DEFAULT_TOTALS_PATH, {})
 
         # Pending-write buffers. Append-only since observed_at distinguishes
         # successive observations; flushed in bulk by :meth:`write`.

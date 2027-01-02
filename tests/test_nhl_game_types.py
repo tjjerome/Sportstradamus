@@ -22,7 +22,12 @@ GAME_IDS = [PRESEASON, REGULAR, PLAYOFF, FOUR_NATIONS, FOUR_NATIONS_FINAL]
 
 def test_load_drops_stored_rows_of_other_game_types(monkeypatch):
     gamelog = pd.DataFrame(
-        {"gameId": GAME_IDS, "playerId": ["8478402"] * 5, "playerName": ["Connor Mcdavid"] * 5}
+        {
+            "gameId": GAME_IDS,
+            "gameDate": "2025-02-12",
+            "playerId": ["8478402"] * 5,
+            "playerName": ["Connor Mcdavid"] * 5,
+        }
     )
     teamlog = pd.DataFrame({"gameId": GAME_IDS, "team": ["EDM", "EDM", "EDM", "CAN", "CAN"]})
     monkeypatch.setattr(

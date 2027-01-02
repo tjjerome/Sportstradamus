@@ -467,7 +467,6 @@ class StatsNBA(Stats):
         ]
 
         self.volume_stats = VOLUME_STATS["NBA"]
-        self.default_total = 111.667
         self.log_strings = {
             "game": "GAME_ID",
             "date": "GAME_DATE",

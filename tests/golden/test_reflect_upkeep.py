@@ -41,6 +41,7 @@ NIGHTLY_STAGES = [
     "ev fit",
     "game app replay",
     "book weights",
+    "default totals",
     "pair links",
     "sim replay",
     "pair mix",
@@ -97,6 +98,7 @@ def reflect(monkeypatch):
         "precompute_play_record",
         "_precompute_game_app_replay",
         "refit_book_consensus",
+        "refit_default_totals",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
     monkeypatch.setattr(nightly, "precompute_live_fit", steps.fit)

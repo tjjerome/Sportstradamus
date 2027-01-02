@@ -134,6 +134,9 @@ PILLAR_CALIBRATION_PATH = _RUNTIME_DIR / "pillar_calibration.parquet"
 # Each league's sportsbook weights (`book_consensus.refit`); the scoring run pools a line's
 # book quotes with them. Written nightly by reflect.
 BOOK_CONSENSUS_PATH = _RUNTIME_DIR / "book_consensus.json"
+# Each league's average team total (`Stats.average_team_total`): what a game no book quoted
+# reads as, and what the history's O/U ratio is over. Written nightly by reflect.
+DEFAULT_TOTALS_PATH = _RUNTIME_DIR / "default_totals.json"
 # Precomputed reliability (prob bin x alt-line split) grid (Receipts reads it instead
 # of re-binning history at page load). Written nightly by reflect.
 CALIBRATION_SUMMARY_PATH = _RUNTIME_DIR / "calibration_summary.parquet"

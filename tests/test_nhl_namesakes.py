@@ -18,7 +18,12 @@ GAME_A, GAME_B = 2025020001, 2025020002
 
 def test_load_gives_the_lesser_quoted_namesake_his_distinct_name(monkeypatch):
     gamelog = pd.DataFrame(
-        {"gameId": [GAME_A, GAME_A], "playerId": [str(CENTER), str(DEFENSEMAN)], "playerName": NAME}
+        {
+            "gameId": [GAME_A, GAME_A],
+            "gameDate": "2025-10-09",
+            "playerId": [str(CENTER), str(DEFENSEMAN)],
+            "playerName": NAME,
+        }
     )
     roster = {CENTER: {"playerName": NAME}, DEFENSEMAN: {"playerName": NAME}}
     monkeypatch.setattr(
