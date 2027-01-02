@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "Sportstradamus"
-version = "5.1.0"
+version = "5.2.0"
 description = "Scrape Sportsbooks Odds and Player Stats and surface +EV bets in a Streamlit dashboard"
 authors = ["Trevor Jerome <trevor81994@gmail.com>"]
 license = "MIT"
