@@ -1417,7 +1417,7 @@ the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. W
 4.6 % played, and margins of one to three fell from 5.3 % each to 3.8 %, 4.3 % and 5.0 %
 (played 3.7 %, 4.5 %, 4.5 %).
 
-**The play-by-play store.** Four files under `data/leagues/<code>/`, every team under the gamelog's code:
+**The play-by-play store.** Files live under `data/leagues/<code>/` with the gamelog’s team codes.
 
 - `pbp_events.parquet`: one row an action (shot, heave, free throw, rebound, turnover, foul,
   steal, block, substitution, jump ball, violation, timeout, a period's start and end) with
@@ -1429,6 +1429,10 @@ the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. W
   twos` (his made twos he was fouled on) and `technical throws`. A scoring run reads this
   file alone.
 - `pbp_refused.parquet`: one row each time a game was refused, with the reason.
+- `pbp_refused_scores.parquet` retains the NBA scoreboard at each period end when
+  player reconciliation fails. A retry replaces that period’s scores. Verify the final
+  against the official team log before using these rows for replay. The simulation
+  continues to exclude the refused player events.
 
 A game is stored only when every name the feed gives in text alone (a passer, a player
 brought on) fits one player and no stat of any of its gamelog rows misses the events' sum by

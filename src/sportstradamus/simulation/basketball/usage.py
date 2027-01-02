@@ -9,6 +9,7 @@ from collections.abc import Iterable
 
 import pandas as pd
 
+from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation import play_store
 from sportstradamus.simulation.basketball import pbp
 
@@ -49,12 +50,30 @@ def update(league: str, payloads: Iterable[tuple[str, dict]], gamelog: pd.DataFr
     log = gamelog[_GAMELOG_COLUMNS]
     names, played = pbp.team_names(log), dict(iter(log.groupby("GAME_ID")))
 
+    refused_scores = []
+
     def parse(game_id: str, payload: dict) -> dict[str, pd.DataFrame] | str:
         events, stints = pbp.parse(payload, played[game_id], names, league)
-        return pbp.reconcile(events, stints, played[game_id]) or {
+        reason = pbp.reconcile(events, stints, played[game_id])
+        if reason:
+            # A disputed player credit does not erase the scoreboard at the horn.
+            if league == "NBA":
+                refused_scores.append(
+                    events.loc[
+                        events["kind"].eq("period end"),
+                        ["game_id", "period", "away_score", "home_score"],
+                    ]
+                )
+            return reason
+        return {
             "stints": stints,
             "box": pbp.box(events, stints),
             play_store.EVENTS: events,
         }
 
-    return play_store.add(league, payloads, parse, _FRAMES)
+    stored = play_store.add(league, payloads, parse, _FRAMES)
+    if refused_scores:
+        path = LEAGUES_DIR / league.lower() / "pbp_refused_scores.parquet"
+        scores = pd.concat([read_parquet_safe(path), *refused_scores], ignore_index=True)
+        atomic_write_parquet(scores.drop_duplicates(["game_id", "period"], keep="last"), path)
+    return stored
