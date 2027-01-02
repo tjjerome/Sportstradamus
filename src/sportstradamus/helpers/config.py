@@ -294,6 +294,11 @@ with (_config_dir / "model_changes.json").open() as infile:
     model_changes: list[dict[str, str]] = json.load(infile)
 
 
+# What a pair direction nobody has quoted (null in the table) prices at: untaxed, as the app
+# quoted every such direction it was later read on (docs/PARLAY_AUDIT.md §1.3).
+UNKNOWN_DIRECTION_MODIFIER = 1.0
+
+
 def apply_modifier_overrides(base: dict, overrides: dict) -> None:
     """Overlay dashboard-captured pair modifiers onto the committed baseline.
 
@@ -302,7 +307,9 @@ def apply_modifier_overrides(base: dict, overrides: dict) -> None:
     ``helpers.io.MODIFIER_OVERRIDES_PATH``) instead of ``banned_combos.json``,
     so scoring picks corrections up on the next load without dirtying the
     committed file; ``helpers.parlay_modifiers.fold_overlay`` folds entries
-    into the committed configs (nightly reflect, post-pull, dev sync).
+    into the committed configs (nightly reflect, post-pull, dev sync). A
+    direction the overlay holds as null was not quoted and keeps the
+    baseline's value.
     """
     for platform_name, leagues in overrides.items():
         for league_name, relations in leagues.items():
@@ -310,7 +317,12 @@ def apply_modifier_overrides(base: dict, overrides: dict) -> None:
                 league_name, {"team": {}, "opponent": {}}
             )
             for relation, pairs in relations.items():
-                slot.setdefault(relation, {}).update(pairs)
+                table = slot.setdefault(relation, {})
+                for key, pair in pairs.items():
+                    kept = table.get(key, [None, None])
+                    table[key] = [
+                        old if new is None else new for old, new in zip(kept, pair, strict=True)
+                    ]
 
 
 _overrides_path = _config_dir.parent / "runtime" / "modifier_overrides.json"
@@ -321,13 +333,14 @@ if _overrides_path.is_file():
 # Banned combos ship with player-name keys joined by " & "; rewrite as
 # frozensets so parlay-leg comparisons are order-independent.
 for platform in banned:
-    for league in list(banned[platform].keys()):
-        banned[platform][league]["team"] = {
-            frozenset(k.split(" & ")): v for k, v in banned[platform][league]["team"].items()
-        }
-        banned[platform][league]["opponent"] = {
-            frozenset(k.split(" & ")): v for k, v in banned[platform][league]["opponent"].items()
-        }
+    for league in banned[platform]:
+        for relation in ("team", "opponent"):
+            banned[platform][league][relation] = {
+                frozenset(k.split(" & ")): [
+                    UNKNOWN_DIRECTION_MODIFIER if m is None else m for m in v
+                ]
+                for k, v in banned[platform][league][relation].items()
+            }
 
 with (_config_dir / "name_map.json").open() as infile:
     name_map = json.load(infile)

@@ -16,6 +16,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - History keeps the model's side of such an offer, priced at that side, and the side the board named in a new `Board Bet` column: Gate 2, Receipts, the live gap and the model-edge play score the model's own bets as before, and the pick and EV plays score the side the board named.
 
 ### Fixed
+- A pair direction nobody quoted is stored as `null` in `banned_combos.json`, not as a quote of 1.0 (320 Underdog directions), and the Modifiers page solves it from the first quote that isolates it. It still prices at 1.0, so no entry moves: the typical quoted modifier missed the three such directions later read in the app by 0.123 on average, 1.0 by nothing. Each pair has one key; 210 pairs had two, and a correction saved under the first never reached the price.
 - The correlation cache counts each game once: a warm start rebuilt the latest cached date on top of itself, and the NFL's table held one week twice (48 of 464 team-games, pair correlations off by 0.02 on average). Each cached team-game names its game; a cache written before that is built again at the next `meditate`.
 - Receipts' By side table and the nightly realized-by-side file count a game line under the side it names (Under, Away, Home); every one counted as an Over.
 - A zero-heavy count's line of exactly 0 takes half of the whole zero atom as its push; it left the gate's mass whole (0.434 under where 0.259 is right). No prop on record was posted at 0.

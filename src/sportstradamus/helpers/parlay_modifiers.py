@@ -71,8 +71,9 @@ def slip_pairs(legs: list[Leg], platform_mods: dict) -> list[Pair]:
     (league -> team/opponent tables). Cross-game pairs are skipped (modifier 1
     by construction); same-game legs share a league. Slot 0 is
     same-direction, slot 1 opposite — the ``_leg_pair_corr_boost`` contract.
-    A banned (0.0) modifier reads as unknown, because a real app quote on
-    that pair proves the ban stale.
+    A direction nobody quoted is null in the table and reads as unknown. So
+    does a banned (0.0) one, because a real app quote on that pair proves the
+    ban stale.
     """
     pairs = []
     for i, j in combinations(range(len(legs)), 2):
@@ -96,25 +97,34 @@ def reconcile(legs, pairs, rake, actual, expected):
 
     kind: "match" | "rake" | "solve" | "drift" | "ambiguous" | "uncalibrated"
     """
-    if abs(actual / expected - 1) < MATCH_TOLERANCE:
+    unknown = Counter(p.group_key() for p in pairs if p.value is None)
+    is_match = abs(actual / expected - 1) < MATCH_TOLERANCE
+    if is_match and len(unknown) != 1:
         return "match", None, None
     if not pairs:
         return "rake", len(legs), actual / math.prod(leg.mult for leg in legs)
     if rake is None:
         return "uncalibrated", len(legs), None
-    unknown = Counter(p.group_key() for p in pairs if p.value is None)
     if len(unknown) > 1:
         return "ambiguous", sorted(unknown), None
     ratio = actual / expected
     if len(unknown) == 1:
         ((target, count),) = unknown.items()
-        return "solve", target, ratio ** (1 / count)
+        # ``expected`` leaves the unknown pair out, so a quote that matches it reads 1.0.
+        return "solve", target, 1.0 if is_match else ratio ** (1 / count)
     known = Counter(p.group_key() for p in pairs)
     if len(known) != 1:
         return "ambiguous", sorted(known), None
     ((target, count),) = known.items()
     old = next(p.value for p in pairs)
     return "drift", target, old * ratio ** (1 / count)
+
+
+def _carries(committed: list | None, quoted: list) -> bool:
+    """Whether the committed pair holds every direction the overlay quoted."""
+    return committed is not None and all(
+        new is None or new == old for old, new in zip(committed, quoted, strict=True)
+    )
 
 
 def _prune_synced_modifiers(modifiers: dict, combos: dict) -> int:
@@ -124,7 +134,7 @@ def _prune_synced_modifiers(modifiers: dict, combos: dict) -> int:
         for league, relations in list(leagues.items()):
             for relation, entries in list(relations.items()):
                 committed = combos.get(platform, {}).get(league, {}).get(relation, {})
-                for key in [k for k, v in entries.items() if committed.get(k) == v]:
+                for key in [k for k, v in entries.items() if _carries(committed.get(k), v)]:
                     del entries[key]
                     pruned += 1
                 if not entries:

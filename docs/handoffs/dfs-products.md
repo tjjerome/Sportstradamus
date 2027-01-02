@@ -133,7 +133,7 @@ relevant stage-0 capture, revise this brief in place, resume.
   modifier mechanism applies to plain fantasy parlays; the hand-documented map is
   `data/config/banned_combos.json` (platform × league × team/opponent ×
   `"POS.market & POS.market"` → `[same-direction, opposite-direction]` modifiers,
-  `0.0` = hard ban) — it drifts and has no prediction-market pairs yet; the stage-0
+  `0.0` = hard ban, `null` = never quoted) — it drifts and has no prediction-market pairs yet; the stage-0
   modifier-extraction harness owns refreshing it; the tax itself is now readable from
   the API (`GET /v3/entry_slips/estimate`, token + `UD-User-ID`) and its mechanism is
   mapped in [underdog_api.md §6.8](../underdog_api.md#68-entry-slip-pricing): the

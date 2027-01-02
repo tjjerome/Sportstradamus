@@ -77,10 +77,21 @@ Cap rule: no Underdog value in the committed file exceeds 1.0. Underdog pays the
 entry × the picks' own multipliers × a per-game modifier `m ≤ 1`, and quotes opposite
 sides and negatively associated pairs at exactly 1.0
 ([underdog_api.md §6.8](underdog_api.md#68-entry-slip-pricing)), so a value above 1.0 is
-a bonus the app does not pay. `tests/golden/test_correlation_helpers.py` holds the
-committed file to the cap. The runtime overlay of captured quotes is merged on top
-unchanged, and a capture stores the pair's whole `[same, opposite]` list, so the slot
-it did not quote keeps the value it had at the capture.
+a bonus the app does not pay. `tests/test_parlay_modifiers.py` holds the committed file
+to the cap and to one key a pair.
+
+A direction nobody has quoted is `null`: neither 1.0, which is a quote, nor the `0.0` ban.
+320 of Underdog's directions are null. 315 of them held a 2024 bonus above 1.0 that the cap
+rule had turned into 1.0; the other five were typed 1.0 beside a tax. Pricing reads null as 1.0
+(`helpers.config.UNKNOWN_DIRECTION_MODIFIER`), and the reconciler solves it from the first quote
+that isolates it, a quote of 1.0 included. Pricing it at the typical quoted modifier of its
+league, relation and direction was tried and predicts worse: the three such directions the app
+was later read on (2026-09-10) all paid 1.0 and the typical modifier misses them by 0.123 on
+average, and on the 35 pair types first typed on three later 2024 dates, capped the same way, it
+misses by 0.134. No pair on record is taxed both ways (321 of 324 are taxed one way, 3 neither).
+
+The runtime overlay of captured quotes holds only the directions it quoted, null in the other
+slot, and is merged on top one direction at a time.
 
 The map is hand-documented and drifts. Disposition: corrections come from real app
 quotes through the Modifiers reconciler (dfs-products brief §3 and §4); the sub-1
