@@ -281,6 +281,30 @@ def serve(
     return p_over, served_mean(base, gate), sd
 
 
+def served_over(rows: pd.DataFrame, dump: Path, models_dir: Path | None = None) -> pd.Series:
+    """A dump's ``P`` as serving prices its rows now; every reader of a dump's ``P`` takes it here.
+
+    A dump written before 2027-01-02 by a cell of ``posthoc.RETIRED_SLUGS`` holds ``P`` with a map
+    applied that nothing serves any more. Its rows are priced again under the training convention,
+    without the map. Any other dump's ``P`` comes back as it stands.
+
+    ``rows`` are the dump's, with the columns ``serve`` reads. The pickle that wrote them is in
+    ``models_dir``; unnamed, it is beside the dump (a confirm walk's snapshot) or in the
+    ``models`` folder next to the dump's own, and a dump with neither is a trial of today's code.
+    """
+    name = f"{dump.stem}.mdl"
+    folders = [dump.parent, dump.parent.parent / "models"] if models_dir is None else [models_dir]
+    pickle_path = next((folder / name for folder in folders if (folder / name).is_file()), None)
+    if pickle_path is None:
+        return rows["P"]
+    with pickle_path.open("rb") as infile:
+        filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
+    if (filedict.get("posthoc_blob") or {}).get("kind") != "platt":
+        return rows["P"]
+    book = rows["Book_EV"].to_numpy(float)
+    return pd.Series(serve(rows, filedict, _training_weight(rows, filedict), book)[0], rows.index)
+
+
 def reconstruction_error(rows: pd.DataFrame, knobs: dict) -> float:
     """Max |P_rebuilt - P| over test rows re-served under the training convention.
 
@@ -402,11 +426,8 @@ def load_cell(path: Path, models_dir: Path = SERVED_MODELS_DIR) -> tuple[pd.Data
     rows = pd.read_csv(path, usecols=needed)
     if set(rows["StructuralStrategy"].dropna()) - {BASE_STRUCTURAL_STRATEGY}:
         raise CellExcludedError("structural strategy, skipped")
-    if (knobs["posthoc_blob"] or {}).get("kind") == "platt":
-        # This dump's P holds the map posthoc.RETIRED_SLUGS names, which nothing serves now: the
-        # cell is scored on P without it, and the check below says nothing until its retrain.
-        book = rows["Book_EV"].to_numpy(float)
-        rows["P"] = serve(rows, knobs, _training_weight(rows, knobs), book)[0]
+    # On a dump served_over prices again, the check below says nothing until the cell retrains.
+    rows["P"] = served_over(rows, path, models_dir)
     error = reconstruction_error(rows, knobs)
     if not error <= RECONSTRUCTION_TOL:
         raise CellExcludedError(f"reconstruction max |dP| {error:.1e} > {RECONSTRUCTION_TOL:.0e}")

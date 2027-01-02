@@ -19,6 +19,7 @@ from scipy.special import expit, logit
 
 from sportstradamus.helpers.training_quotes import AUTHENTIC
 from sportstradamus.model.offer_records import book_over_prob
+from sportstradamus.scripts.realized_replay import load_offline
 from sportstradamus.scripts.tail_pricing import (
     RECONSTRUCTION_TOL,
     CellExcludedError,
@@ -26,7 +27,14 @@ from sportstradamus.scripts.tail_pricing import (
     serve,
     serve_live,
 )
+from sportstradamus.training.model_strategy import (
+    artifact_identity_columns,
+    build_artifact_identity,
+    get_strategy,
+)
+from sportstradamus.training.model_strategy.registry import incumbent_controls
 from sportstradamus.training.posthoc import RETIRED_SLUGS
+from sportstradamus.training.testset import load_test_set
 
 # A ZINB cell whose temperature binds, with the names load_cell reads off its dump's path.
 _KNOBS = {
@@ -140,7 +148,7 @@ def test_a_dump_training_pulled_reconstructs_only_under_the_pull(tmp_path):
         load_cell(path, tmp_path)
 
 
-def test_a_dump_written_under_a_retired_map_is_scored_on_the_prices_served_now(tmp_path):
+def test_every_reader_of_a_dump_written_under_a_retired_map_reads_the_prices_served_now(tmp_path):
     weight = np.where(_OWN_AUTHENTIC, _KNOBS["weight"], 1.0)
     unmapped = serve(_OWN, _KNOBS, weight, _OWN["Book_EV"].to_numpy(float))[0]
     retired = {
@@ -149,18 +157,45 @@ def test_a_dump_written_under_a_retired_map_is_scored_on_the_prices_served_now(t
         "book_pull": None,
         "model_version": "fixture",
     }
-    with (tmp_path / "MLB_stolen-bases.mdl").open("wb") as outfile:
-        pickle.dump(_KNOBS | retired, outfile)
-    path = tmp_path / "MLB_stolen-bases.csv"
-    _OWN.assign(
-        Player="A",
+    written = expit(0.68 * logit(unmapped) - 0.18)
+    controls = incumbent_controls(get_strategy("ZINB"), {"dist": "ZINB"})
+    identity = build_artifact_identity(
+        "ZINB", "MLB", "stolen bases", controls, matrix_hash="d" * 64
+    )
+    players = ["A", "B", "C"]
+    dump = _OWN.assign(
+        Player=players,
         Date="2026-11-01",
         Result=1.0,
-        P=expit(0.68 * logit(unmapped) - 0.18),
+        MeanYr=1.0,
+        Blended_EV=_OWN["EV"],
+        P=written,
         P_standalone=0.5,
-        StructuralStrategy="none",
-    ).to_csv(path, index=False)
+        **artifact_identity_columns(identity.as_model_blob()),
+    )
+    # The served layout, a confirm walk's snapshot, and a trial of today's code, which has no
+    # pickle where the other two keep theirs.
+    dumps, models, snapshot, trial = (tmp_path / d for d in ("test_sets", "models", "s/a", "s/b"))
+    for folder in (dumps, models, snapshot, trial):
+        folder.mkdir(parents=True)
+    for folder in (models, snapshot):
+        with (folder / "MLB_stolen-bases.mdl").open("wb") as outfile:
+            pickle.dump(_KNOBS | retired, outfile)
+    for folder in (dumps, snapshot, trial):
+        dump.to_csv(folder / "MLB_stolen-bases.csv", index=False)
+    served, kept, new = (d / "MLB_stolen-bases.csv" for d in (dumps, snapshot, trial))
 
-    rows, _, _ = load_cell(path, tmp_path)
+    offline, skipped = load_offline([served], models, pd.Timestamp("2026-12-01"))
 
-    np.testing.assert_allclose(rows["P"], unmapped, rtol=1e-12)
+    assert not skipped
+    over = offline["Bet"].eq("Over")
+    replayed = offline["Win Prob"].where(over, 1 - offline["Win Prob"]).set_axis(offline["Player"])
+    assert len(replayed)
+    for read, prices in {
+        "load_cell": load_cell(served, models)[0]["P"],
+        "load_test_set": load_test_set(served, "Blended_EV")["P"],
+        "load_test_set on a snapshot": load_test_set(kept, "Blended_EV")["P"],
+    }.items():
+        np.testing.assert_allclose(prices, unmapped, rtol=1e-12, err_msg=read)
+    np.testing.assert_allclose(replayed, pd.Series(unmapped, players)[replayed.index], rtol=1e-12)
+    np.testing.assert_allclose(load_test_set(new, "Blended_EV")["P"], written, rtol=1e-12)

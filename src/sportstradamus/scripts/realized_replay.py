@@ -56,6 +56,7 @@ from sportstradamus.scripts.tail_pricing import (
     dump_paths,
     open_archive,
     price_dumps,
+    served_over,
 )
 from sportstradamus.scripts.tail_scorecard import (
     DEFAULT_ARCHIVE,
@@ -300,16 +301,18 @@ def posted_table(legs: pd.DataFrame, rows: pd.DataFrame, live: pd.DataFrame) -> 
     return pd.DataFrame(records)
 
 
-def load_offline(paths: list[Path], before: pd.Timestamp) -> tuple[pd.DataFrame, list[str]]:
+def load_offline(
+    paths: list[Path], models_dir: Path, before: pd.Timestamp
+) -> tuple[pd.DataFrame, list[str]]:
     """Every cell's market-line offers dated before ``before``, plus the dumps that could not be read."""
     frames, skipped = [], []
     for path in paths:
         league, slug = path.stem.split("_", 1)
-        columns = set(pd.read_csv(path, nrows=0).columns)
-        if missing := sorted(set(_TEST_COLUMNS) - columns):
+        test = pd.read_csv(path)
+        if missing := sorted(set(_TEST_COLUMNS) - set(test.columns)):
             skipped.append(f"{path.stem}: no {', '.join(missing)}")
             continue
-        test = pd.read_csv(path, usecols=_TEST_COLUMNS)
+        test = test.assign(P=served_over(test, path, models_dir))[_TEST_COLUMNS]
         test = test[pd.to_datetime(test["Date"]) < before]
         market = archive_market(league, slug.replace("-", " "))
         offers = replay_offers(test, league, market, path.stem)
@@ -495,7 +498,7 @@ def main(
     paths = dump_paths(test_sets_dir, asked)
     history = read_history()
     live = live_recommended(history, since, until)
-    offline, skipped = load_offline(paths, before)
+    offline, skipped = load_offline(paths, models_dir, before)
     for reason in skipped:
         click.echo(f"skipped {reason}")
     legs, rows = posted_legs(paths, models_dir, archive, history, since, until)
