@@ -24,6 +24,7 @@ NIGHTLY_STAGES = [
     "load NFL",
     "update NFL",
     "grade history",
+    "grade gated offers",
     "closing lines",
     "grade parlays",
     "grade slips",
@@ -41,6 +42,8 @@ NIGHTLY_STAGES = [
     "ev fit",
     "game app replay",
     "book weights",
+    "default totals",
+    "game line spread",
     "pair links",
     "sim replay",
     "pair mix",
@@ -80,7 +83,7 @@ def reflect(monkeypatch):
         health=MagicMock(return_value="Simulation health: ok"),
         upkeep=MagicMock(),
     )
-    monkeypatch.setattr(nightly, "_grade_history", steps.grade)
+    monkeypatch.setattr(nightly, "grade_history", steps.grade)
     monkeypatch.setattr(nightly, "_close_history", lambda history: history)
     for step in (
         "_resolve_parlays",
@@ -95,8 +98,11 @@ def reflect(monkeypatch):
         "precompute_calibration",
         "_fold_overrides",
         "precompute_play_record",
+        "grade_gated_offers",
         "_precompute_game_app_replay",
         "refit_book_consensus",
+        "refit_default_totals",
+        "refit_game_line_spread",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
     monkeypatch.setattr(nightly, "precompute_live_fit", steps.fit)
@@ -213,7 +219,7 @@ def test_a_failed_grade_or_settle_stage_reads_failed_in_the_closing_line_and_the
             "History: 4 resolved. Parlays: failed. Slips: 2 graded, 1 cleared. Ledger: failed.",
         ),
         (
-            {"_grade_history": ValueError("history.parquet is empty or missing")},
+            {"grade_history": ValueError("history.parquet is empty or missing")},
             ["history"],
             "History: failed. Parlays: 0 resolved.",
         ),

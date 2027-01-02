@@ -40,6 +40,9 @@ class StubStats:
         self.cutoffs.append(cutoff)
         return self.matrix.copy()
 
+    def restate_stored_rows(self, matrix):
+        return matrix
+
 
 def prepare_matrix(stats, filename, league, market, *, dist=None, cv=1.0, **modes):
     """One cell through the matrix stage; ``modes`` are the run-mode flags meditate passes."""

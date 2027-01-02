@@ -1,0 +1,22 @@
+{
+  "MLB": {
+    "total": 4.36,
+    "margin": 4.47
+  },
+  "NBA": {
+    "total": 17.91,
+    "margin": 14.01
+  },
+  "NFL": {
+    "total": 12.31,
+    "margin": 11.52
+  },
+  "NHL": {
+    "total": 2.3,
+    "margin": 2.56
+  },
+  "WNBA": {
+    "total": 16.49,
+    "margin": 12.22
+  }
+}

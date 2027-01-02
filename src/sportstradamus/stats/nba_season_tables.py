@@ -25,6 +25,11 @@ from sportstradamus.stats import nba_client
 # stats.wnba.com's per-game table misstates the corner threes and its per-40 table every zone.
 _SHOT_PER_MODE = {"NBA": "PerGame", "WNBA": "Totals"}
 
+# Each zone's place among the shot table's eight FGM / FGA / FG_PCT triples, in the order its
+# SHOT_CATEGORY header names them: Restricted Area, In The Paint (Non-RA), Mid-Range, Left Corner
+# 3, Right Corner 3, Above the Break 3, Backcourt, Corner 3. The last is both corners as one zone.
+RESTRICTED_AREA, PAINT, MID_RANGE, ABOVE_BREAK_3, CORNER_3 = 0, 1, 2, 5, 7
+
 
 def read(league: str, season: str | int, day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The season's player bios and shot locations, counting its games through ``day``.

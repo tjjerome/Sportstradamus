@@ -20,8 +20,8 @@ TEAM_TOTALS = "Totals"
 # Its market of a team's chance to win, the hold removed.
 MONEYLINE = "Moneyline"
 # The leagues whose margin is read off the moneyline. The archive's hockey and baseball team
-# totals split a game's by the 1.5-goal puck line and the 1.5-run line, whose margin runs two
-# thirds too wide (the NHL's 2022-23 to 2026-27, MLB's 2024 to 2026).
+# totals split a game's by the 1.5-goal puck line and the 1.5-run line, and in the rows stored
+# before 2027 that margin runs two thirds too wide.
 WIN_PRICED = ("NHL", "MLB")
 # The lowest and the highest chance to win a book quotes a team of theirs at before a game;
 # one taken while a game is played runs past them.

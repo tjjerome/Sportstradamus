@@ -130,3 +130,26 @@ def test_nhl_combo_opponent_uses_upcoming_games_key(monkeypatch):
 
     assert ev == 5.5
     assert captured["opponent"] == "TOR"
+
+
+def test_an_nfl_sum_the_books_left_unpriced_takes_its_components_archived_means(monkeypatch):
+    from sportstradamus.stats import combo_quote, nfl
+
+    class _Archive(_FakeArchive):
+        def get_training_quote_inputs(self, league, market, date, players, *, at, levelled):
+            return {player: ([], None) for player in players}
+
+    archive = _Archive({"passing yards": 240.0, "rushing yards": 20.0})
+    monkeypatch.setattr(base, "archive", archive)
+    monkeypatch.setattr(combo_quote, "archive", archive)
+    frame = pd.DataFrame({"Avg10": [255.5]}, index=["P"])
+
+    quoted = nfl.StatsNFL().resolve_player_market_odds(
+        frame, "qb yards", "2026-01-04", pd.Timestamp("2026-01-03", tz="UTC")
+    )
+
+    assert quoted.loc["P", ["QuoteSource", "QuoteAuthenticity"]].tolist() == [
+        "combo_ev_inversion",
+        "derived",
+    ]
+    assert quoted.loc["P", "EV"] == pytest.approx(260.0)

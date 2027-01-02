@@ -2,10 +2,12 @@
 
 import json
 import math
+from importlib import resources
 
 import pytest
 
-from sportstradamus.helpers.config import apply_modifier_overrides
+from sportstradamus import data
+from sportstradamus.helpers.config import apply_modifier_overrides, banned
 from sportstradamus.helpers.parlay_modifiers import (
     Leg,
     fold_overlay,
@@ -14,6 +16,8 @@ from sportstradamus.helpers.parlay_modifiers import (
 )
 
 MODS = {"MLB": {"team": {"B.hits & B.runs": [0.9, 1.05]}, "opponent": {}}}
+# One direction quoted, the other not.
+HALF_QUOTED = {"MLB": {"team": {"B.hits & B.runs": [0.9, None]}, "opponent": {}}}
 BANNED_MODS = {"MLB": {"team": {"B.hits & B.runs": [0.0, 0.0]}, "opponent": {}}}
 RAKE_3 = 0.962
 
@@ -96,6 +100,27 @@ def test_solves_banned_pair_from_actual_quote():
     assert value == pytest.approx(0.9, abs=0.001)
 
 
+@pytest.mark.parametrize("quoted", [0.85, 1.0])
+def test_first_quote_of_an_unknown_direction_solves_it(quoted):
+    """A direction nobody quoted is solved beside a known pair, a quote of 1.0 included.
+
+    Stored as 1.0 it read as known, so the same slip's quote could not say which of its two
+    pairs had moved ("ambiguous") and a quote of 1.0 taught nothing ("match").
+    """
+    legs = [
+        leg("1", "SD", "B.hits", True, 1.5),
+        leg("1", "SD", "B.runs", False, 1.6),
+        leg("2", "LAD", "B.hits", True, 1.7),
+        leg("2", "LAD", "B.runs", True, 1.8),
+    ]
+    pairs = slip_pairs(legs, HALF_QUOTED)
+    assert [p.value for p in pairs] == [None, 0.9]
+    expected = expected_quote(legs, pairs, RAKE_3)
+    kind, target, value = reconcile(legs, pairs, RAKE_3, expected * quoted, expected)
+    assert (kind, target) == ("solve", ("MLB", "team", "B.hits & B.runs", 1))
+    assert value == pytest.approx(quoted)
+
+
 def test_all_cross_game_slip_calibrates_rake():
     legs = [
         leg("1", "SD", "B.hits", True, 1.5),
@@ -172,7 +197,7 @@ def config_paths(tmp_path):
     return combos, rake
 
 
-NEW_PAIR = {"TEAM.moneyline & P.pitcher strikeouts": [0.94, 1.0]}
+NEW_PAIR = {"TEAM.moneyline & P.pitcher strikeouts": [0.94, None]}
 
 
 def test_fold_overlay_applies_and_keeps_overlay(config_paths, tmp_path):
@@ -188,7 +213,7 @@ def test_fold_overlay_applies_and_keeps_overlay(config_paths, tmp_path):
     combos_d = json.loads(combos.read_text())
     assert combos_d["Underdog"]["MLB"]["team"]["TEAM.moneyline & P.pitcher strikeouts"] == [
         0.94,
-        1.0,
+        None,
     ]
     assert json.loads(rake.read_text())["Underdog"] == {"3": RAKE_3, "4": 0.95}
     assert json.loads(overlay.read_text()) == payload
@@ -201,7 +226,7 @@ def test_fold_overlay_prune_drops_synced_entries(config_paths, tmp_path):
         json.dumps(
             {
                 "modifiers": {
-                    "Underdog": {"MLB": {"team": {"B.hits & B.runs": [0.9, 1.05], **NEW_PAIR}}}
+                    "Underdog": {"MLB": {"team": {"B.hits & B.runs": [0.9, None], **NEW_PAIR}}}
                 },
                 "rake": {"Underdog": {"3": RAKE_3, "4": 0.95}},
             }
@@ -247,12 +272,31 @@ def test_apply_modifier_overrides_merges_in_place():
         base,
         {
             "Underdog": {
-                "MLB": {"team": {"B.hits & B.runs": [0.85, 1.05], "P.walks & B.hits": [0.7, 1.2]}},
+                "MLB": {"team": {"B.hits & B.runs": [0.85, None], "P.walks & B.hits": [0.7, None]}},
                 "NBA": {"opponent": {"G.points & G.assists": [0.8, 1.1]}},
             }
         },
     )
     assert base["Underdog"]["MLB"]["team"]["B.hits & B.runs"] == [0.85, 1.05]
-    assert base["Underdog"]["MLB"]["team"]["P.walks & B.hits"] == [0.7, 1.2]
+    assert base["Underdog"]["MLB"]["team"]["P.walks & B.hits"] == [0.7, None]
     assert base["Underdog"]["NBA"]["opponent"]["G.points & G.assists"] == [0.8, 1.1]
     assert base["Underdog"]["NBA"]["team"] == {}
+
+
+def test_committed_pair_table_says_what_is_known_once():
+    """Each pair sits under one order, no Underdog value pays above the table, and a direction
+    nobody quoted prices at the table."""
+    path = resources.files(data) / "config" / "banned_combos.json"
+    unknown = 0
+    for platform, leagues in json.loads(path.read_text()).items():
+        for league, relations in leagues.items():
+            for relation, entries in relations.items():
+                where = (platform, league, relation)
+                assert len({frozenset(key.split(" & ")) for key in entries}) == len(entries), where
+                priced = banned[platform][league][relation]
+                for key, pair in entries.items():
+                    assert platform != "Underdog" or all(m is None or m <= 1 for m in pair), key
+                    for slot in (s for s in (0, 1) if pair[s] is None):
+                        unknown += 1
+                        assert priced[frozenset(key.split(" & "))][slot] == 1.0, key
+    assert unknown

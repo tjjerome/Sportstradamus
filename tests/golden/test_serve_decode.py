@@ -407,6 +407,34 @@ def test_a_shipped_cell_with_a_pickle_serves_its_model(monkeypatch, tmp_path, sc
     assert stats.built == ["PRA"]
 
 
+def test_a_shipped_cell_with_no_pickle_serves_the_book_and_says_so(
+    monkeypatch, tmp_path, scorers, caplog
+):
+    monkeypatch.setitem(stat_meta["WNBA"]["PRA"], "shipped", "devel")
+    (tmp_path / "models" / "WNBA_PRA.mdl").unlink(missing_ok=True)
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        served = _score("PRA", _Stats())
+
+    assert served == [_BOOK_ROW]
+    assert "WNBA_PRA is shipped but has no model file — serving the book consensus" in caplog.text
+
+
+def test_a_cell_stat_meta_does_not_name_serves_the_book(monkeypatch, tmp_path, scorers, caplog):
+    """Serving is default-deny: a model file alone, with no cell promoting it, is not served."""
+    monkeypatch.delitem(stat_meta["WNBA"], "PRA")
+    _write_pickle(tmp_path, "PRA")
+    stats = _Stats()
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        served = _score("PRA", stats)
+
+    assert served == [_BOOK_ROW]
+    assert scorers == [("book", "PRA")]
+    assert stats.built == []
+    assert "WNBA_PRA not in stat_meta but pickle on disk" in caplog.text
+
+
 def test_a_warning_from_the_feature_build_reaches_the_run(monkeypatch, tmp_path, scorers):
     """``match_offers`` ignored every warning raised under it, so none ever reached a log."""
     monkeypatch.setitem(stat_meta["WNBA"]["PRA"], "shipped", "devel")

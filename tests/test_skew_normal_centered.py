@@ -11,6 +11,7 @@ import math
 import numpy as np
 import pytest
 import torch
+from scipy.stats import norm
 
 from sportstradamus.skew_normal import SkewNormalTorch
 from sportstradamus.skew_normal_centered import (
@@ -29,6 +30,26 @@ def _forward_gamma1(alpha):
     delta = alpha / np.sqrt(1.0 + alpha**2)
     m = delta * math.sqrt(2.0 / math.pi)
     return (4.0 - math.pi) / 2.0 * m**3 / (1.0 - m**2) ** 1.5
+
+
+def test_log_prob_and_its_derivatives_hold_through_the_far_left_tail():
+    """LightGBMLSS boosts on both derivatives of log_prob in float32.
+
+    With alpha 1, loc 0 and scale 1 the density at x is 2 phi(x) Phi(x), whose log has slope
+    -x + m and curvature -1 - m(x + m) in x, m = phi(x) / Phi(x).
+    """
+    grid = np.array([-30.0, -12.0, -9.4, -4.8, -4.2, -1.0, 2.0])
+    mills = np.exp(norm.logpdf(grid) - norm.logcdf(grid))
+    x = torch.tensor(grid, dtype=torch.float32, requires_grad=True)
+
+    log_prob = SkewNormalTorch(0.0, 1.0, 1.0).log_prob(x)
+    slope = torch.autograd.grad(log_prob.sum(), x, create_graph=True)[0]
+    curvature = torch.autograd.grad(slope.sum(), x)[0]
+
+    expected = math.log(2.0) + norm.logpdf(grid) + norm.logcdf(grid)
+    np.testing.assert_allclose(log_prob.detach(), expected, rtol=1e-5)
+    np.testing.assert_allclose(slope.detach(), mills - grid, rtol=1e-4)
+    np.testing.assert_allclose(curvature, -1.0 - mills * (grid + mills), rtol=1e-3)
 
 
 GAMMA1_GRID = [-0.9, -0.5, -0.05, 0.05, 0.3, 0.7, 0.99]

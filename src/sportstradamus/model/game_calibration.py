@@ -9,9 +9,8 @@ from scipy.special import expit, logit
 # NFL moneyline coverage in nflverse, and the odds breakpoint for heavy favorites.
 FIRST_SEASON = 2007
 KNOT = logit(0.75)
-# Gaussian priors for standardized NFL predictors and the unscaled NBA slope change.
+# Gaussian prior for standardized NFL predictors.
 STRENGTH_SD = 0.1
-SLOPE_SD = 0.2
 # A uniform prior equivalent to ten observations per decile stabilizes early releases.
 BINS = 10
 PRIOR = 10
@@ -23,18 +22,14 @@ NORM = 2 * DEGREE + 1
 MIN_WIDTH = 1e-8
 
 
-def _fit(eta, won, predictors, sigma):
+def _fit(eta, won, predictors):
     def objective(beta):
         score = eta + predictors @ beta
-        loss = (np.logaddexp(0, score) - won * score).sum() + 0.5 * (beta @ beta) / sigma**2
-        gradient = predictors.T @ (expit(score) - won) + beta / sigma**2
+        loss = (np.logaddexp(0, score) - won * score).sum() + 0.5 * (beta @ beta) / STRENGTH_SD**2
+        gradient = predictors.T @ (expit(score) - won) + beta / STRENGTH_SD**2
         return loss, gradient
 
     return minimize(objective, np.zeros(predictors.shape[1]), jac=True, method="BFGS").x
-
-
-def fit_slope(log_odds: np.ndarray, won: np.ndarray) -> float:
-    return 1 + _fit(log_odds, won, log_odds[:, None], SLOPE_SD)[0]
 
 
 def _strength(eta, form):
@@ -60,7 +55,7 @@ def fit_strength(schedule: pd.DataFrame, season: int, form: np.ndarray | None = 
     won = scores.home_score.gt(scores.away_score)[use].to_numpy(float)
     features = _strength(eta, form[use.to_numpy()] if form is not None else None)
     rms = np.sqrt((features**2).mean(axis=0))
-    return _fit(eta, won, features / rms, STRENGTH_SD) / rms
+    return _fit(eta, won, features / rms) / rms
 
 
 def adjust_strength(home_chance: float, beta: np.ndarray, form: np.ndarray | None = None) -> float:

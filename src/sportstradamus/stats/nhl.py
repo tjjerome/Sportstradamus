@@ -198,7 +198,6 @@ class StatsNHL(Stats):
             "RG",
         ]
         self.volume_stats = VOLUME_STATS["NHL"]
-        self.default_total = 2.674
         self.positions = ["C", "W", "D", "G"]
         self.league = "NHL"
         self.log_strings = {

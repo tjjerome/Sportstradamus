@@ -72,7 +72,13 @@ At that row the gamma1 head has railed: raw score `atanh_g1 = -64.74`, which
 `tanh` saturates to `gamma1 = -0.99` exactly (the `_GAMMA1_MAX` bound), mapping
 to `alpha = -27.85`. The log-density there is *fine* — `alpha*z = -9.42`,
 `log_ndtr = -47.5859` in both float32 and float64, agreeing to nine digits. **The
-overflow is in the second derivative through the CP→DP map, not in the density.**
+overflow was in the second derivative of `_log_ndtr`, not in the CP→DP map** as this
+brief first said: differentiating its `log(erfc)` twice squared an `erfc` near 1e-20, so
+the curvature was infinite in float32 for arguments of -9.16 to -11.52. Fixed 2027-01-02
+(`torch.special.log_ndtr` in float64): over fixture seeds 1 to 8 the non-finite
+derivative calls fall from 270-297 a seed to none, and all eight train the full 100
+rounds. Centered `nll` still fits badly after
+it, so the lane stays open on the map's own conditioning:
 `radicand = 1 - (pi/2 - 1) r^2` is 3.53e-3 at the bound (giving exactly the
 observed `alpha = 27.85`), and `alpha` differentiates it as `radicand^(-3/2)`
 once and `radicand^(-5/2)` twice — a 1.35e6 amplification before anything else
@@ -199,6 +205,10 @@ stage boundary.
 
 - 2026-08-22 · stage 0 opened · lane split out of the dependabot sweep; first-failure forensics put the non-finite hessian at round 2 (row 394, gamma1 railed to the bound), not at the round-41 stall; float64 variant reaches 100 rounds with identical error, so "damage vs convergence" is unresolved · next: stage 0 NLL trace
 
+- 2027-01-02: the non-finite hessian was `_log_ndtr`'s second derivative, fixed there
+  (`torch.special.log_ndtr` in float64); seeds 1-8 train 100 rounds with no non-finite
+  call. Direct SkewNormal cells refit the same (NFL attempts, WNBA FGA: P(under) moves at
+  most 0.0017). Next: centered `nll` still fits badly, on the map's conditioning.
 - 2026-12-31: brief folded into release 5.1 from pull request #98 (written
   2026-08-22); names, paths and the live cell count trued, measurements not
   rerun. Two neighbours from the 5.0.0 review join the stage 1 brief: the direct

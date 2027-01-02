@@ -51,8 +51,8 @@ components. Pinned by
 
 ## Legacy mechanics (replaced 2026-08-31; the scalar mean is the training rung below the kernel)
 
-`check_combo_markets` (per-league, `stats/{mlb,nba,nhl}.py`; NFL is a stub
-returning 0 "pending reimplementation") produces a single scalar **mean** for a
+`check_combo_markets` (per-league, `stats/{mlb,nba,nfl,nhl}.py`; the NFL's sums
+`combo_props` markets alone) produces a single scalar **mean** for a
 derived market. It fed three consumers:
 
 1. **Training quotes** — `Stats.resolve_player_market_odds`: the combo mean

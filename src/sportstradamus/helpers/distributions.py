@@ -172,6 +172,17 @@ UNDERDOG_EVEN_PICK_MULTIPLIER: float = 1.0
 MAX_FAVORED_PAYOUT: float = 2.5
 
 
+def leg_kelly(model_ev, payout):
+    """A leg's full Kelly fraction from its model EV at a decimal payout.
+
+    Zero outside ``(1, MAX_FAVORED_PAYOUT]``: a payout at or below 1x carries no edge, and
+    none is trusted past the cap. Aligned array-likes.
+    """
+    return np.where(
+        (payout > 1) & (payout <= MAX_FAVORED_PAYOUT), (model_ev - 1) / (payout - 1), 0.0
+    )
+
+
 def platform_payout(boost, platform):
     """Full decimal payout of a persisted DFS leg (``history.parquet`` conventions).
 
@@ -597,9 +608,10 @@ def _negbin_odds(line, ev, cv, r, gate, dist):
     base_cdf = nbinom.cdf(line, r, p)
     base_pmf = nbinom.pmf(line, r, p)
     if gate is not None and dist == "ZINB":
-        # ZI-CDF: gate + (1 - gate) * base_CDF
+        # The gate is an atom at 0: below every line above 0, and at a line of 0 the whole of
+        # it pushes, as get_push_prob counts it.
         base_cdf = gate + (1 - gate) * base_cdf
-        base_pmf = (1 - gate) * base_pmf
+        base_pmf = (1 - gate) * base_pmf + np.where(np.isclose(line, 0.0), gate, 0.0)
     return base_cdf - base_pmf / 2
 
 
@@ -1247,6 +1259,9 @@ def _negbin_start_values(mu, std, hist_gate, dist, _r_upper):
     r_init = np.clip(mu**2 / np.clip(std**2 - mu, 1e-6, None), 0.5, _r_upper)
     probs = np.clip(mu / (mu + r_init), 0.01, 0.99)
     if dist == "ZINB":
+        # scipy wants 1 - probs here. Kept on purpose: the right NegBin zeros start the gate near
+        # 0, and on 2026's held-out games every joint ZINB cell then scored worse (Brier +13 to
+        # +56 e-4).
         nb_zeros = nbinom.pmf(0, r_init, probs)
         hist_gate = np.clip(hist_gate - nb_zeros, 0, 0.99)
         mu = mu / (1 - hist_gate)
@@ -1307,13 +1322,12 @@ def shape_from_moments(
     """Recover a family's shape parameter from a predictive mean/SD pair.
 
     Inverse of :func:`predictive_std`. The volume path publishes only
-    ``proj {market} mean`` / ``proj {market} std`` -- a team-budget-rescaled
-    projection, not fitted distribution parameters -- but ``fused_loc`` blends the
-    family's own shape. Returns the ``(column, values)`` pair the offer frame should
+    ``proj {market} mean`` / ``proj {market} std``, not fitted distribution
+    parameters, but ``fused_loc`` blends the family's own shape. Returns the ``(column, values)`` pair the offer frame should
     carry, or ``None`` for a family whose shape a mean/SD pair cannot pin down.
 
-    SkewNormal resolves to the symmetric case: with no skew to carry through the
-    budget rescale, sigma is the SD itself.
+    SkewNormal resolves to the symmetric case: a mean/SD pair carries no skew, so
+    sigma is the SD itself.
     """
     mean = np.clip(np.asarray(mean, dtype=float), _SHAPE_FLOOR, None)
     var = np.clip(np.asarray(std, dtype=float), _SHAPE_FLOOR, None) ** 2

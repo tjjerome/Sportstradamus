@@ -128,7 +128,9 @@ def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
             f"{html.escape(str(leg['league']))}</div>",
             unsafe_allow_html=True,
         )
-        if rm_col.button(":material/close:", key=f"slip_dock_rm_{i}", help="Remove leg"):
+        if rm_col.button(
+            "Remove leg", icon=":material/close:", key=f"slip_dock_rm_{i}", help="Remove leg"
+        ):
             remove_leg(i)
             st.rerun()
     bankroll_input(key="_bankroll_dock")

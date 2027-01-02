@@ -21,6 +21,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import simulation
+from sportstradamus.blend import live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
@@ -440,9 +441,9 @@ def _date_game_frames(date_df, date):
 def select_bet_offers(game_df):
     """The game's pool, the legs its entries and stories are built from.
 
-    The legs the fit priced, highest ``EV`` first: one side of a line, then as many player
-    legs as the per-player, per-team and per-game caps allow, and beside them the game's
-    best ``team_legs.MAX_GAME_LINES`` team, matchup and game legs. Only main rungs enter (no
+    The legs that may play (``live_fit.playable``), highest ``EV`` first: one side of a line,
+    then as many player legs as the per-player, per-team and per-game caps allow, and beside
+    them the game's best ``team_legs.MAX_GAME_LINES`` team, matchup and game legs. Only main rungs enter (no
     entry suggests an alternate line). No floor applies, so a game whose every leg sits under
     break-even still fills its pool.
     """
@@ -450,8 +451,7 @@ def select_bet_offers(game_df):
     if "Game Option ID" in game_df.columns:
         keys.append("Game Option ID")
     ranked = (
-        game_df.loc[game_df["Main Line"]]
-        .dropna(subset="EV")
+        game_df.loc[game_df["Main Line"] & live_fit.playable(game_df)]
         .sort_values("EV", ascending=False, kind="stable")
         .drop_duplicates(subset=keys)
     )

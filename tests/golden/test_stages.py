@@ -246,10 +246,10 @@ def test_the_ping_opens_with_the_verdict_and_the_stage_summary(fake_box):
         assert url_suffix in url
         assert "job=prophecize host=" in verdict
         assert f"status={status} " in verdict
-        assert "limit=1200s" in verdict
+        assert "limit=1500s" in verdict
         assert summary == summary_line
         deadline = int(re.search(r"deadline=(\d+)", log).group(1))
-        assert abs(deadline - time.time() - 1200) < 60
+        assert abs(deadline - time.time() - 1500) < 60
 
 
 def test_the_shell_takes_its_locks_in_the_folder_python_takes_its_own(fake_box, tmp_path):

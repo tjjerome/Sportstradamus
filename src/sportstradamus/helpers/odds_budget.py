@@ -377,7 +377,7 @@ def classify_tier(days_to_next: float | None, previous_tier: str | None, cfg: di
 def _fresh_leagues() -> dict | None:
     """The activity snapshot's leagues map when fresh, else ``None``.
 
-    ``None`` sends callers to their season-start-constant fallback: the
+    ``None`` sends callers to their fallback to the season start held: the
     snapshot is missing (fresh deploy) or older than ``_ACTIVITY_STALE_DAYS``
     (confer is down), and a stale feed must never freeze the pipelines.
     """
@@ -438,7 +438,7 @@ def update_window_open(league: str, season_start: date) -> bool:
     after its last seen one (post-season ingest tail). Set
     ``SPORTSTRADAMUS_FORCE_UPDATE=1`` to bypass for offseason rebuilds and
     backfills. A league the fresh snapshot has never seen is closed; a
-    missing or stale snapshot falls back to the ``season_start`` constant
+    missing or stale snapshot falls back to the ``season_start`` held
     (which has no season-end memory).
     """
     if os.environ.get("SPORTSTRADAMUS_FORCE_UPDATE"):

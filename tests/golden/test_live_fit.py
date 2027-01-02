@@ -430,20 +430,112 @@ def test_a_lean_in_the_outcomes_moves_no_price_its_sources_do_not():
 
 def test_fit_gives_withheld_cells_their_own_model_weight():
     rng = np.random.default_rng(1)
-    offers = _settled(rng, 60_000, book_class="C", fallback_share=0.4, w_model=0.6, w_fb=-0.5)
+    offers = _settled(rng, 60_000, book_class="C", fallback_share=0.4, w_model=0.6, w_fb=0.15)
 
     row = _stratum(live_fit.fit(offers, prior_legs=1), book_class="C")
 
     assert row["w_model"] == pytest.approx(0.6, abs=0.1)
-    assert row["w_fb"] == pytest.approx(-0.5, abs=0.1)
+    assert row["w_fb"] == pytest.approx(0.15, abs=0.1)
 
 
-def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleeper"]):
-    """Settled lone Sleeper Overs that hit at the chance their price less ``overround`` implies."""
-    payout = rng.uniform(1.1, 1.9, n)
-    x0 = logit(1 / payout / (1 + overround))
+def test_a_pillar_whose_reads_point_the_wrong_way_gets_no_weight():
+    rng = np.random.default_rng(7)
+    # The Over hits less often the further the books put it over the app's price.
+    offers = _settled(rng, 60_000, w_book=-0.5, w_model=0.3)
+    table = live_fit.fit(offers, prior_legs=1)
+    books_alone = offers.iloc[[0]].assign(
+        Bet="Over",
+        **{"Win Prob": 0.5, "Book Prob": 0.62, "Payout Over": 1.83, "Payout Under": 1.83},
+    )
+
+    row = _stratum(table)
+
+    # A pillar moves a price toward its own read or not at all: the fit never bets against one.
+    assert row["w_book"] == 0
+    assert row["se_w_book"] == 0
+    assert row["w_model"] == pytest.approx(0.3, abs=0.08)
+    np.testing.assert_allclose(live_fit.score(books_alone, table)["Fit Prob"], 0.5)
+
+
+def test_a_kinds_slope_is_held_to_its_apps_other_strata_not_to_zero():
+    rng = np.random.default_rng(11)
+    uneven = {"even": False, "w_model": 0.3}
+    agree = pd.concat(
+        [
+            _settled(rng, 40_000, league="NHL", a1=0.25, **uneven),
+            _settled(rng, 40_000, league="NBA", a1=0.25, **uneven),
+            _settled(rng, 1_500, league="NFL", a1=0.25, **uneven),
+        ],
+        ignore_index=True,
+    )
+    differ = pd.concat(
+        [
+            _settled(rng, 40_000, league="NHL", a1=0.30, **uneven),
+            _settled(rng, 40_000, league="NBA", a1=0.0, **uneven),
+        ],
+        ignore_index=True,
+    )
+
+    one_night = _settled(rng, 2_000, league="MLB", a1=0.25, dates=1, **uneven)
+    table = live_fit.fit(agree)
+    thin = _stratum(table, league="NFL", kind="underdog_modified")
+    # A favourite every source prices as the app does: only the slope moves its price.
+    favourite = (
+        agree[agree["League"].eq("NFL")]
+        .iloc[[0]]
+        .assign(
+            Bet="Over",
+            **{"Win Prob": 0.7, "Book Prob": 0.7, "Payout Over": 1.4, "Payout Under": 3.267},
+        )
+    )
+    priced = live_fit.score(favourite, table).iloc[0]
+    beside_one_night = _stratum(
+        live_fit.fit(pd.concat([agree, one_night], ignore_index=True)),
+        league="NFL",
+        kind="underdog_modified",
+    )
+    alone = _stratum(
+        live_fit.fit(agree[agree["League"].eq("NFL")]), kind="underdog_modified", league="NFL"
+    )
+    apart = live_fit.fit(differ)
+
+    # The app prices every league the same way, so a league of few legs reads the slope the
+    # app's other strata show; fitted alone it is pulled toward the app's price.
+    assert thin["a1"] == pytest.approx(0.25, abs=0.05)
+    assert alone["a1"] < 0.15
+    # Where the strata agree within their errors the slope is still known no better than their
+    # mean is, and the price's lower bound carries that.
+    assert priced["Fit Prob"] - priced["Fit Prob Low"] > 0.003
+    # One night's legs have no date-to-date error to show: they count for what their own fit
+    # says of them, and move the app's slope no further.
+    assert beside_one_night["a1"] == pytest.approx(thin["a1"], abs=0.03)
+    # Strata that differ beyond their errors each keep their own.
+    assert _stratum(apart, league="NHL", kind="underdog_modified")["a1"] == pytest.approx(
+        0.30, abs=0.06
+    )
+    assert _stratum(apart, league="NBA", kind="underdog_modified")["a1"] == pytest.approx(
+        0.0, abs=0.06
+    )
+
+
+# The cut the lone-side tests' app takes off an offer it posts both sides of.
+_OVERROUND = 0.126
+
+
+def _beside_a_pair(offers, overround=_OVERROUND):
+    """``offers`` and one offer of the first one's app and league posted both ways."""
+    payout = 2 / (1 + overround)
+    pair = offers.iloc[[0]].assign(**{"Payout Over": payout, "Payout Under": payout})
+    return pd.concat([offers, pair], ignore_index=True)
+
+
+def _lone(rng, n, *, w_model=0.0, a1=0.0, payouts=(1.1, 1.9)):
+    """Settled lone Sleeper Overs that hit at the chance their price less ``_OVERROUND`` implies,
+    moved by ``a1`` more of its logit."""
+    payout = rng.uniform(*payouts, n)
+    x0 = logit(1 / payout / (1 + _OVERROUND))
     model_over = expit(x0 + rng.normal(0, 0.35, n))
-    over_hit = rng.random(n) < expit(x0 + w_model * (logit(model_over) - x0))
+    over_hit = rng.random(n) < expit(x0 + a1 * x0 + w_model * (logit(model_over) - x0))
     return pd.DataFrame(
         {
             "League": "NHL",
@@ -465,18 +557,34 @@ def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleepe
     )
 
 
-def test_fit_reads_a_lone_side_at_its_price_less_the_stored_overround():
+def test_fit_reads_a_lone_side_at_its_price_less_the_apps_overround():
     rng = np.random.default_rng(40)
-    offers = _lone(rng, 60_000, w_model=0.5)
+    offers = _beside_a_pair(_lone(rng, 60_000, w_model=0.5))
 
     row = _stratum(live_fit.fit(offers, prior_legs=1), kind="sleeper_lone", book_class="C")
 
     assert row["n_legs"] == 60_000
     assert abs(row["w_model"] - 0.5) < 4 * row["se_w_model"]
-    # No two-sided offer sits beside them, so the stored overround comes off. The legs hit at
-    # the price less it, so no slope is left to find.
+    # The legs hit at the price less the app's overround, so no slope is left to find.
     assert abs(row["a1"]) < 4 * row["se_a1"]
     assert row["se_a1"] < 0.05
+
+
+def test_a_lone_side_priced_under_even_is_fitted_apart_from_one_priced_over():
+    rng = np.random.default_rng(42)
+    short = _lone(rng, 30_000, w_model=0.5)
+    # Long shots that hit less often than their price says, as an app's alternate rungs do.
+    long = _lone(rng, 60_000, w_model=0.2, a1=0.3, payouts=(3.0, 9.0))
+
+    table = live_fit.fit(_beside_a_pair(pd.concat([short, long])), prior_legs=1)
+
+    over_even = _stratum(table, kind="sleeper_lone", book_class="C")
+    under_even = _stratum(table, kind="sleeper_lone_long", book_class="C")
+    assert (over_even["n_legs"], under_even["n_legs"]) == (30_000, 60_000)
+    assert abs(over_even["a1"]) < 4 * over_even["se_a1"]
+    assert abs(over_even["w_model"] - 0.5) < 4 * over_even["se_w_model"]
+    assert abs(under_even["a1"] - 0.3) < 4 * under_even["se_a1"]
+    assert abs(under_even["w_model"] - 0.2) < 4 * under_even["se_w_model"]
 
 
 def _later(offers: pd.DataFrame, days: int) -> pd.DataFrame:
@@ -512,6 +620,22 @@ def test_a_registered_change_earns_the_model_weight_from_its_date():
     assert earned["w_model_change"] > 0.6
     assert earned["w_model"] - earned["w_model_change"] < 0.15
     assert earned["se_w_model_change"] > 0
+
+
+def test_a_registered_change_that_turns_the_model_against_itself_leaves_it_no_weight():
+    rng = np.random.default_rng(17)
+    before = _settled(rng, 40_000, book_class="C", w_model=0.5, dates=40)
+    after = _later(_settled(rng, 40_000, book_class="C", w_model=-1.0, dates=14), 40)
+    change = {"league": "NHL", "date": after["Date"].min(), "note": "a worse model"}
+
+    row = _stratum(
+        live_fit.fit(pd.concat([before, after], ignore_index=True), changes=[change]),
+        book_class="C",
+    )
+
+    # The weight a leg is priced with is the model's with its change: never below zero.
+    assert row["w_model"] == 0
+    assert row["se_w_model"] == 0
 
 
 def test_score_with_no_fit_is_the_apps_fair_price():
@@ -596,16 +720,31 @@ def test_score_prices_a_lone_side_with_its_own_fit():
     )
     table = live_fit.fit(settled, prior_legs=1)
     row = _stratum(table, kind="sleeper_lone", book_class="C")
-    offers = _lone_offers().iloc[[1]]
 
-    scored = live_fit.score(offers, table)
+    scored = live_fit.score(_beside_a_pair(_lone_offers().iloc[[1]]), table).iloc[0]
 
-    # Scored alone, the offer has the stored overround taken off.
-    x0 = logit(1 / 1.40 / (1 + live_fit.LONE_SIDE_OVERROUND["Sleeper"]))
+    x0 = logit(1 / 1.40 / (1 + _OVERROUND))
     eta = x0 + row["a1"] * x0 + row["w_model"] * (logit(0.66) - x0)
-    np.testing.assert_allclose(scored["Fit Prob"], expit(eta))
-    np.testing.assert_allclose(scored["EV"], expit(eta) * 1.40)
-    assert (scored["Fit Prob Low"] < scored["Fit Prob"]).all()
+    assert scored["Fit Prob"] == pytest.approx(expit(eta))
+    assert scored["EV"] == pytest.approx(expit(eta) * 1.40)
+    assert scored["Fit Prob Low"] < scored["Fit Prob"]
+
+
+def test_a_lone_side_with_no_pair_beside_it_reads_the_cut_the_nightly_fit_measured():
+    rng = np.random.default_rng(43)
+    table = live_fit.fit(_beside_a_pair(_lone(rng, 1_000)))
+    lone = _lone_offers().iloc[[1]]
+
+    alone = live_fit.score(lone, table).iloc[0]
+    beside = live_fit.score(_beside_a_pair(lone, overround=0.25), table).iloc[0]
+
+    # The app's cut is its window's in the table and the board's own where a pair shows it.
+    assert table["overround"].to_numpy() == pytest.approx(_OVERROUND)
+    a1, w_model = _stratum(table, kind="sleeper_lone", book_class="C")[["a1", "w_model"]]
+    for scored, overround in ((alone, _OVERROUND), (beside, 0.25)):
+        x0 = logit(1 / 1.40 / (1 + overround))
+        eta = x0 + a1 * x0 + w_model * (logit(0.66) - x0)
+        assert scored["Fit Prob"] == pytest.approx(expit(eta))
 
 
 def test_score_gives_no_price_to_a_side_that_is_not_posted():

@@ -138,7 +138,9 @@ Altair / Vega-Lite inherit these automatically.
   hover `title`, where no section sits close enough to hold it. A hover title never shows on a
   phone or to a keyboard, so each of these marks that carries one (a hinted `section`, a titled
   stat, `empty_mark`, `reading` and its legend glyphs) is a tab stop, and prints its title
-  under itself while it holds focus, by a tap or a Tab (`theme.APP_CSS`).
+  under itself while it holds focus, by a tap or a Tab (`theme.APP_CSS`). A mark inside a card
+  or a strip (a phone Board card's ring, a Tonight card's foot, the offer dialog's context strip)
+  is a `tap_note` instead: a disclosure that opens the words under it.
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
   (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of
   figures is a `hero.stat_strip` (Cinzel labels over Plex Mono values, a delta colored by its
@@ -264,9 +266,9 @@ are the canonical detail; a designer needs the shape:
 - The skin is injected through st-aggrid's `custom_css` on `.ag-root-wrapper`, not a page-level
   wrapper — CSS on the parent document can't reach inside the iframe, so the frame lives on the
   grid's own DOM.
-- The app's `Cinzel` `@import` is in the parent document and **does not cross into the iframe**, so
-  the engraved header degrades to a generic serif; small-caps + tracking + the engrave text-shadow
-  carry it. Numerals still render mono and right-aligned (§4).
+- The page's fonts **do not cross into the iframe**, so the skin's sheet loads its own: `Cinzel`
+  headers, `Spectral` text, `IBM Plex Mono` numerals, right-aligned (§4). Until they land the
+  header is a generic serif that small-caps, tracking and the engrave text-shadow carry.
 - An SVG cellRenderer must be a **class exposing `getGui()`** — a plain-function renderer's SVG
   renders as escaped text in AG-Grid 34. Row hover drives AG-Grid's own `--ag-row-hover-color`
   variable (plus a gold first-cell rail), not `.ag-row-hover { background }` (v34's `::before`

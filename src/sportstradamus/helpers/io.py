@@ -34,6 +34,10 @@ from sportstradamus.helpers.frames import concat_rows
 _RUNTIME_DIR = pkg_resources.files(data) / "runtime"
 _TRAINING_DIR = pkg_resources.files(data) / "training"
 HISTORY_PATH = _RUNTIME_DIR / "history.parquet"
+# The offers model.offer_records' unquoted gate kept off the board, in history's columns and
+# graded with it. A file of its own, so no count, fit or page that reads history can take one.
+# Its Fit Prob and EV are each offer's own price, read off no player-market curve.
+GATED_OFFERS_PATH = _RUNTIME_DIR / "gated_offers.parquet"
 # Legacy single-file parlay history. Reads fall back to it until the first
 # upsert_parlay_hist migrates its rows into PARLAY_HIST_DIR and deletes it.
 PARLAY_HIST_PATH = _RUNTIME_DIR / "parlay_hist.parquet"
@@ -134,6 +138,12 @@ PILLAR_CALIBRATION_PATH = _RUNTIME_DIR / "pillar_calibration.parquet"
 # Each league's sportsbook weights (`book_consensus.refit`); the scoring run pools a line's
 # book quotes with them. Written nightly by reflect.
 BOOK_CONSENSUS_PATH = _RUNTIME_DIR / "book_consensus.json"
+# Each league's average team total (`Stats.average_team_total`): what a game no book quoted
+# reads as, and what the history's O/U ratio is over. Written nightly by reflect.
+DEFAULT_TOTALS_PATH = _RUNTIME_DIR / "default_totals.json"
+# How far each league's results scatter about its game lines (`game_line_spread.refit`), which
+# turns a posted line and its price into an expected score. Written nightly by reflect.
+GAME_LINE_SPREAD_PATH = _RUNTIME_DIR / "game_line_spread.json"
 # Precomputed reliability (prob bin x alt-line split) grid (Receipts reads it instead
 # of re-binning history at page load). Written nightly by reflect.
 CALIBRATION_SUMMARY_PATH = _RUNTIME_DIR / "calibration_summary.parquet"
@@ -156,6 +166,7 @@ FEATURE_LOG_DIR = _RUNTIME_DIR / "feature_log"
 # T2b popularity reads), per-run game-window weather forecasts and ESPN injury lists (the
 # model build's features). Written only by prophecize; the dashboard never reads them.
 UNDERDOG_CAPTURE_DIR = _RUNTIME_DIR / "underdog_capture"
+SLEEPER_CAPTURE_DIR = _RUNTIME_DIR / "sleeper_capture"
 LINEUP_CAPTURE_DIR = _RUNTIME_DIR / "lineups"
 WEATHER_CAPTURE_DIR = _RUNTIME_DIR / "weather"
 INJURY_CAPTURE_DIR = _RUNTIME_DIR / "injuries"
@@ -371,14 +382,15 @@ def read_json(path, default):
         return json.load(f)
 
 
-def write_history(df: pd.DataFrame) -> None:
-    """Atomically write the prediction history parquet."""
-    atomic_write_parquet(df, HISTORY_PATH)
+def write_history(df: pd.DataFrame, path: Path | None = None) -> None:
+    """Atomically write the prediction history parquet, or the file of its shape at ``path``."""
+    atomic_write_parquet(df, HISTORY_PATH if path is None else path)
 
 
 # What a history file written before a column existed reads as there: every row it holds is a
-# player's, and no run recorded its simulation, its fit distribution (shares, mean, median) or the
-# offer fit's own chance beside the curve's.
+# player's, and no run recorded its simulation, its fit distribution (shares, mean, median), the
+# fit's price and picks, the offer fit's own chance beside the curve's, or a side the board
+# named apart from the row's.
 _HISTORY_FILL = {
     "Market Level": "player",
     **dict.fromkeys(
@@ -391,6 +403,11 @@ _HISTORY_FILL = {
             "Sim Share",
             "Fit Mean",
             "Fit Median",
+            "Fit Prob",
+            "Fit Prob Low",
+            "EV",
+            "Pick",
+            "Board Bet",
         ],
         np.nan,
     ),

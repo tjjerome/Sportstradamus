@@ -7,21 +7,23 @@ records, then flags each slate's picks by that EV. Once every platform is stampe
 ``price_curves`` draws each player-market's one fit distribution over every line both apps post
 of it (``fit_curve``): the model's, the books' and the simulation's distributions pooled by the
 shares of the weight they earned in the fit, and tilted to its offers' fitted chances. Each
-offer's price is then read off its curve and the picks drawn again; the curve's median,
-``Fit Median``, is the board's Projection. The records carry all of it to the board snapshot
+offer's price is then read off its curve, a two-sided offer named at the side that price
+values higher, and the picks drawn again; the curve's median, ``Fit Median``, is the board's
+Projection. The records carry all of it to the board snapshot
 and to history (docs/handoffs/profit-engine.md 5.1, 5.3).
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from itertools import chain
 
 import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
-from sportstradamus import simulation
+from sportstradamus import realized, simulation
 from sportstradamus.blend import fit_curve, game_lines, live_fit
 from sportstradamus.consensus import book_stamp
+from sportstradamus.helpers.distributions import leg_kelly
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.model.model_prob import normalize_market
 from sportstradamus.stats.base import Stats
@@ -41,7 +43,19 @@ EV_STAMP_COLS: list[str] = [
 ]
 
 
-def _offers(records: list[dict], platform: str) -> pd.DataFrame:
+# Each source's chance of the side a record's ``Bet`` names.
+_SIDE_CHANCES = [
+    "Win Prob",
+    "Uncut Win Prob",
+    "Standalone Prob",
+    "Market Prob",
+    "Book Prob",
+    "Book Mean",
+    "Sim Prob",
+]
+
+
+def _offers(records: Sequence[dict], platform: str) -> pd.DataFrame:
     """One platform's records as the fit reads them, with ``Stat``, the archive's market name.
 
     The archive files a ladder, and the simulation a leg, under the league's own market key,
@@ -57,12 +71,47 @@ def _offers(records: list[dict], platform: str) -> pd.DataFrame:
     return offers.assign(Platform=platform, Stat=stat)
 
 
+def _name_higher_ev(offers: pd.DataFrame) -> pd.DataFrame:
+    """Turn each two-sided player offer to its other side where that side's EV is the higher.
+
+    ``finalize_records`` names the model's side where an app sells both. The fit's chance of
+    the other side is the complement, at that side's own payout, so the row names whichever
+    the fit values higher (docs/handoffs/profit-engine.md 5.1). ``offers`` is changed in
+    place: a turned row's side, payout, every source's chance of it, the model's EVs and
+    Kelly, and the fit's price and bound.
+
+    Returns:
+        The turned rows' new values of those columns, on their index.
+    """
+    turn = realized.valued_higher_at_other_side(offers)
+    if not turn.any():
+        return pd.DataFrame()
+    rows = offers.loc[turn]
+    payout = realized.other_payout(rows)
+    # A record built without a value holds None, which a frame of records types as object.
+    chances = 1 - rows[[*_SIDE_CHANCES, "Offer Fit Prob"]].astype(float)
+    model_ev = chances["Win Prob"] * payout
+    sides = chances.join(realized.fit_price_of_other_side(rows, payout)).assign(
+        Bet=np.where(rows["Bet"].eq("Over"), "Under", "Over"),
+        Boost=payout,
+        **{
+            "Model EV": model_ev,
+            "Market EV": chances["Market Prob"] * payout,
+            "Kelly": leg_kelly(model_ev, payout),
+        },
+    )
+    offers.loc[turn, sides.columns] = sides
+    return sides
+
+
 def stamp_records(
     records: list[dict],
     platform: str,
     scored_at: pd.Timestamp,
     archive,
     stats: Mapping[str, Stats],
+    *,
+    board: Sequence[dict] = (),
 ) -> None:
     """Add ``EV_STAMP_COLS`` to each of one platform's scored records, in place.
 
@@ -89,6 +138,8 @@ def stamp_records(
         archive: A loaded ``Archive``.
         stats: The run's loaded ``Stats`` by league, which the simulation builds its games
             from.
+        board: The platform's stamped board, for records held off it: a lone side's margin is
+            the mean of the offers it is priced beside (``live_fit.score``).
     """
     offers = _offers(records, platform)
     games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
@@ -104,7 +155,10 @@ def stamp_records(
         simulation.stamp(named, scored_at, stats, archive)
     )
     table = read_parquet_safe(LIVE_FIT_PATH)
-    priced = simulated.join(live_fit.score(simulated, table))
+    beside = simulated
+    if board:
+        beside = pd.concat([simulated, _offers(board, platform)], ignore_index=True)
+    priced = simulated.join(live_fit.score(beside, table))
     players = priced.loc[priced["Market Level"].eq("player")]
     stamped = priced.join(fit_curve.shares(players, table)).assign(
         **{"Offer Fit Prob": priced["Fit Prob"], "Fit Mean": np.nan, "Fit Median": np.nan},
@@ -127,9 +181,12 @@ def price_curves(
     curve is drawn over every line either app posts of it (``fit_curve.stamp``). Where it
     draws one, an offer's ``Fit Prob`` is the curve's chance of its side, a push voided; its
     ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
-    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. Where no
-    curve fits, only ``Offer Fit Prob`` keeps the preliminary price. ``Pick`` is drawn again
-    off the new ``EV``. A scoring exception leaves the records unchanged.
+    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. An offer
+    whose player-market draws no curve keeps its preliminary price whole, and is never a
+    pick (``live_fit.playable``); so does a posted side that steers no curve
+    (``fit_curve.steers``), which may be one. A two-sided player offer is then named at the
+    side the new price values higher (``_name_higher_ev``), and ``Pick`` is drawn again off
+    the new ``EV``. A scoring exception leaves the records unchanged.
 
     Args:
         records_by_platform: Each platform's stamped records, by the platform that posted
@@ -147,17 +204,17 @@ def price_curves(
         ],
         ignore_index=True,
     )
-    curves = fit_curve.stamp(
-        offers.loc[offers["Market Level"].eq("player")], simulation.legs(scored_at)
-    )
-    read = curves["Curve Prob"]
+    players = offers.loc[offers["Market Level"].eq("player")]
+    curves = fit_curve.stamp(players, simulation.legs(scored_at))
+    # An offer that steers no curve, or whose player-market draws none, keeps its own price.
+    read = curves["Curve Prob"].dropna()
     alone = offers.loc[read.index]
     offers.loc[read.index, "Fit Prob Low"] = expit(
         logit(alone["Fit Prob Low"]) + logit(read) - logit(alone["Fit Prob"])
     )
     offers.loc[read.index, "EV"] = read * alone["EV"] / alone["Fit Prob"]
     offers.loc[read.index, "Fit Prob"] = read
-    offers.loc[read.index, "Push Prob"] = curves["Push Prob"]
+    offers.loc[read.index, "Push Prob"] = curves.loc[read.index, "Push Prob"]
     offers.loc[curves.index, ["Fit Mean", "Fit Median"]] = curves[["Fit Mean", "Fit Median"]]
     games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
     fields = [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob", "Pick"]
@@ -167,14 +224,15 @@ def price_curves(
     if games.any():
         offers["Game Validated"] = False
         offers.loc[games, game_prices.columns] = game_prices
-    offers["Pick"] = live_fit.picks(offers)
+    sides = _name_higher_ev(offers).to_dict("index")
+    offers["Pick"] = live_fit.picks(offers.assign(EV=offers["EV"].where(live_fit.playable(offers))))
     if games.any():
         offers.loc[games & ~(offers["Game Validated"] & offers["EV"].gt(1)), "Pick"] = False
     records = chain.from_iterable(records_by_platform.values())
     for index, (record, stamp) in enumerate(
         zip(records, offers[fields].to_dict("records"), strict=True)
     ):
-        record.update(stamp)
+        record.update(stamp | sides.get(index, {}))
         if games.iat[index]:
             record.update(
                 {

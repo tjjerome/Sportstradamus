@@ -47,8 +47,8 @@ def split_quote_authenticity_mask(splits: dict, split: str) -> np.ndarray:
 def authentic_book_over(splits: dict, split: str) -> np.ndarray:
     """Per-row book over-probability of ``split``, NaN where the row has no authentic quote.
 
-    Synthetic and EV-inverted quotes carry no market opinion. ``fit_posthoc`` (``book=``) and
-    ``apply_book_pull`` both read NaN as "no book".
+    Synthetic and EV-inverted quotes carry no market opinion. ``apply_book_pull`` reads NaN as
+    "no book".
     """
     book = splits[f"B_{split}"]["Odds"].to_numpy(dtype=float)
     return np.where(split_quote_authenticity_mask(splits, split), book, np.nan)

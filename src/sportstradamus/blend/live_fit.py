@@ -2,10 +2,13 @@
 
 A penalized logistic fit per league, app, class of sportsbook coverage and market level gives
 the chance an offer's Over hits: the app's fair price, moved by the books', the model's and the
-simulation's disagreement with it. Each pick kind has its own slope on the app's price, an
-app's kinds share the weights on the pillars, and a registered model change earns its own
-model weight from its date. A lone side, the only one the app posts, is priced from its payout
-less the overround the app books on the two-sided offers beside it, and fitted apart. The fit
+simulation's disagreement with it. Each pick kind has its own slope on the app's price, held
+to the kind's mean over the app's strata; an app's kinds share the weights on the pillars,
+none of them below zero; and a registered model change earns its own model weight from its
+date. A lone side, the only one the app posts, is priced from its payout
+less the overround the app books on the two-sided offers beside it, and fitted apart: one
+priced over even apart from one priced under it, an alternate rung's long shot, which hits
+less often than its price says. The fit
 has no level (intercept) of its own, so an offer leans only as far as its sources do
 (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
@@ -21,7 +24,9 @@ Offers are read under history's column names: ``League``, ``Platform``, ``Market
 ``Model Version`` and ``Book Class`` (the last two as ``book_stamp`` writes them).
 """
 
+from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -49,9 +54,16 @@ TERMS: tuple[str, ...] = ("a1", "w_book", "w_model", "w_fb", "w_sim")
 PILLAR_PROBS: dict[str, str] = {"w_book": "Book Prob", "w_sim": "Sim Prob"}
 # A pick kind's own term; an app's kinds share the weights after it.
 _KIND_TERMS: tuple[str, ...] = TERMS[:1]
-# Settled legs the prior on each coefficient is worth. It pulls the fit to the no-evidence
-# point; walk-forward, 4,000 scored best of 250 to 16,000 and unpenalized lost to the app's price.
+# Settled legs the prior on each pillar's weight is worth, and on a slope fitted in one stratum
+# alone. It pulls the fit to the no-evidence point; walk-forward, 4,000 scored best of 250 to
+# 16,000 and unpenalized lost to the app's price.
 PRIOR_LEGS = 4000
+# The first pass of a slope's prior (``_slope_priors``) reads what each stratum's own legs say:
+# one leg's worth of prior keeps a kind of a few legs finite.
+_LOOSE_PRIOR_LEGS = 1.0
+# Strata whose slopes agree within their errors show no spread and pool whole; the floor keeps
+# that prior's precision finite.
+_MIN_SLOPE_SPREAD = 1e-8
 # Settled legs a league, app, class and market level needs, over the app's pick kinds, before
 # its fit is used.
 MIN_FIT_LEGS = 400
@@ -76,10 +88,6 @@ EV_BAND_EDGES: tuple[float, ...] = (0.0, 0.9, 0.94, 0.97, 1.0, np.inf)
 # place a team. Walk-forward, those picks returned -3.5 % a leg where the board's 5 %-edge rule
 # returned -8.4 %, and three places a game -7.5 % (docs/handoffs/profit-engine.md 5.3).
 PICKS_PER_SLATE = 10
-# The overround taken off a lone side when the offers read with it hold no two-sided offer of
-# its app in its league: each app's mean over the settled offers of 2026-10-09 to 11-28,
-# Underdog's on its modified payouts (docs/handoffs/profit-engine.md 5.1).
-LONE_SIDE_OVERROUND: dict[str, float] = {"Underdog": 0.161, "Sleeper": 0.126}
 
 FIT_COLS: list[str] = [
     "league",
@@ -97,13 +105,14 @@ FIT_COLS: list[str] = [
     "se_w_model_change",
     "cov",
     "game_validated",
+    "overround",
 ]
 # What ``score`` prices an offer with, each for the side ``Bet`` names.
 SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
 GAIN_COLS: list[str] = ["league", "kind", "n_legs", "n_dates", "gain", "gain_lo", "gain_hi"]
 BAND_COLS: list[str] = ["band", "n_legs", "says", "paid", "paid_lo", "paid_hi"]
 
-_GROUP = ["League", "Platform", "Lone", "Book Class", "Market Level"]
+_GROUP = ["League", "Platform", "Sides", "Book Class", "Market Level"]
 _SLATE = ["League", "Date", "Platform"]
 # Probabilities are clipped this far inside (0, 1) before the logit, and before the log in the
 # pillar scorecard's log loss (``pillar_scores``).
@@ -138,19 +147,38 @@ def pick_kind(offers: pd.DataFrame) -> np.ndarray:
     )
 
 
-def _terms(offers: pd.DataFrame) -> pd.DataFrame:
+def long_lone(offers: pd.DataFrame) -> np.ndarray:
+    """Which offers post one side alone and price it under even: an alternate rung's long shot."""
+    payouts = offers[["Payout Over", "Payout Under"]].to_numpy(float)
+    implied = 1 / np.where(payouts > 0, payouts, np.nan)
+    return (np.isnan(implied).sum(axis=1) == 1) & (np.fmax(implied[:, 0], implied[:, 1]) < 0.5)
+
+
+def _two_sided_overround(offers: pd.DataFrame) -> pd.Series:
+    """The cut in each offer's two payouts, NaN on a lone side and on an Underdog even pick.
+
+    An app's lone sides are priced off this cut, and Underdog's are modified payouts.
+    """
+    payouts = offers[["Payout Over", "Payout Under"]]
+    implied = (1 / payouts.where(payouts > 0)).sum(axis=1, skipna=False)
+    return (implied - 1).mask(pick_kind(offers) == "underdog_even")
+
+
+def _terms(offers: pd.DataFrame, app_overround: pd.Series | None = None) -> pd.DataFrame:
     """Each offer's stratum, the app's fair logit of its Over (``x0``) and the fit's regressors.
 
     Two posted sides share the app's cut in proportion. A lone side, the other one unposted,
     has an overround taken off its implied chance: the mean its app books on the two-sided
     offers of its league in ``offers`` (Underdog's on its modified payouts, the kind its lone
-    sides are), or ``LONE_SIDE_OVERROUND`` where ``offers`` holds none. So a fit reads the
-    overround of its window and a scoring run that of its own board. Lone offers are a kind
-    of their own (``<app>_lone``), fitted apart from the app's two-sided ones. With neither
-    side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero: a
-    pillar's where it gave the offer no price (a book without a quote at the line, a game not
-    simulated, no model), the withheld weight on a served row and the model weight on a
-    withheld one.
+    sides are), or the app's in ``app_overround``, by its name in lower case, where ``offers``
+    holds none. So a fit reads the overround of its window and a scoring run that of its own
+    board. Lone offers are kinds
+    of their own, each fitted apart from the app's two-sided ones: ``<app>_lone`` where the
+    posted side is priced at even or over, ``<app>_lone_long`` where it is priced under. With
+    neither side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is
+    zero: a pillar's where it gave the offer no price (a book without a quote at the line, a
+    game not simulated, no model), the withheld weight on a served row and the model weight on
+    a withheld one.
     """
     implied_over = 1 / offers["Payout Over"].where(offers["Payout Over"] > 0).to_numpy(float)
     implied_under = 1 / offers["Payout Under"].where(offers["Payout Under"] > 0).to_numpy(float)
@@ -158,14 +186,12 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     is_game = window.notna().to_numpy()
     lone = (np.isnan(implied_over) != np.isnan(implied_under)) & ~is_game
     kind = pick_kind(offers)
-    # NaN unless both sides are posted, so the mean reads two-sided offers alone. An Underdog
-    # even pick is left out too: its lone sides are modified payouts.
-    overround = pd.Series(implied_over + implied_under - 1).mask(kind == "underdog_even")
-    measured = overround.groupby(
-        [offers["League"].to_numpy(), offers["Platform"].to_numpy()]
-    ).transform("mean")
-    stored = offers["Platform"].map(LONE_SIDE_OVERROUND).to_numpy(float)
-    booked = 1 + np.where(measured.isna(), stored, measured)
+    platform = offers["Platform"].to_numpy(str)
+    sides = np.select([lone & long_lone(offers), lone], ["lone_long", "lone"], "two")
+    overround = _two_sided_overround(offers)
+    in_league = overround.groupby([offers["League"], platform]).transform("mean")
+    in_app = offers["Platform"].str.lower().map({} if app_overround is None else app_overround)
+    booked = 1 + in_league.fillna(in_app).to_numpy(float)
     x0 = _logit(
         np.select(
             [np.isnan(implied_under), np.isnan(implied_over)],
@@ -178,7 +204,6 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
         fair = offers["Game Fair Prob"].to_numpy(float, na_value=np.nan)
         x0[is_game] = _logit(fair[is_game])
         level.loc[is_game] += "_" + window.loc[is_game].astype(str)
-    platform = offers["Platform"].to_numpy(str)
     over = offers["Bet"].eq("Over").to_numpy()
     # Each pillar's logit of the Over less the app's, by the column holding its price.
     gap = {}
@@ -190,8 +215,10 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
         {
             "League": offers["League"].to_numpy(),
             "Platform": platform,
-            "Lone": lone,
-            "Kind": np.where(lone, np.char.add(np.char.lower(platform), "_lone"), kind),
+            "Sides": sides,
+            "Kind": np.where(
+                lone, np.char.add(np.char.add(np.char.lower(platform), "_"), sides), kind
+            ),
             # A game line at the books' own number (A) differs from one of its market's
             # alternates (B) only by the book term, which reads zero where no book prices the
             # line, so the two fit as one stratum; a market no book quotes (C) stays apart.
@@ -225,20 +252,8 @@ def activity_weights(offers: pd.DataFrame) -> np.ndarray:
     return np.where(rank <= RECENT_ACTIVE_WEEKS, RECENT_WEIGHT, 1.0)
 
 
-def _penalized_fit(
-    design: np.ndarray,
-    hit: np.ndarray,
-    offset: np.ndarray,
-    dates: np.ndarray,
-    prior_legs: np.ndarray,
-    weights: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Penalized logistic fit: the coefficients and two covariances of them.
-
-    A Gaussian prior centres every coefficient on zero and is worth its entry of ``prior_legs``
-    in legs that carry its regressor. The first covariance is the fit's own (the inverse
-    Hessian); the second is clustered by game date.
-    """
+def _prior_precision(design: np.ndarray, weights: np.ndarray, prior_legs: np.ndarray) -> np.ndarray:
+    """The precision of a zero-centred Gaussian prior worth ``prior_legs`` on each column."""
     # Each term's mean square over the legs that carry it. Over every leg, a term few legs
     # carry (a league with few withheld cells) is held too loosely and overfits them.
     # Keep the prior in actual legs, regardless of how much of this stratum is recent.
@@ -246,7 +261,24 @@ def _penalized_fit(
     mean_square = (weights @ (design**2)) / (weights @ (design != 0))
     # A leg at chance one half adds a quarter of its regressor's square to the Hessian: this
     # precision is what ``prior_legs`` such legs, each at the mean square, would add.
-    precision = prior_legs * 0.25 * np.maximum(mean_square, _MIN_MEAN_SQUARE)
+    return prior_legs * 0.25 * np.maximum(mean_square, _MIN_MEAN_SQUARE)
+
+
+def _penalized_fit(
+    design: np.ndarray,
+    hit: np.ndarray,
+    offset: np.ndarray,
+    dates: np.ndarray,
+    precision: np.ndarray,
+    weights: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Penalized logistic fit: the coefficients and two covariances of them.
+
+    A Gaussian prior centres every coefficient on zero with its entry of ``precision``. The
+    first covariance is the fit's own (the inverse Hessian); the second is clustered by game
+    date.
+    """
+    weights = weights / weights.mean()
     beta = np.zeros(design.shape[1])
     penalty = np.diag(precision)
     for _ in range(_NEWTON_MAX_ITER):
@@ -264,6 +296,189 @@ def _penalized_fit(
     n_dates = len(date_scores)
     clustered = cov @ (date_scores.T @ date_scores) @ cov * n_dates / max(n_dates - 1, 1)
     return beta, cov, clustered
+
+
+@dataclass
+class _Stratum:
+    """One fit: the settled legs of a league, app, sides, book class and market level.
+
+    ``keys`` names each column of ``design`` by its owner (a pick kind, or None for a term
+    the app's kinds share) and its term. The first ``n_own`` columns are the stratum's own
+    terms; a registered change's model weight follows them.
+    """
+
+    league: str
+    book_class: str
+    level: str
+    legs: pd.DataFrame
+    keys: list[tuple[str | None, str]]
+    design: np.ndarray
+    prior_legs: np.ndarray
+    n_own: int
+
+    def fitted(
+        self, precision: np.ndarray, keep: np.ndarray, centre: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """``_penalized_fit`` over the columns in ``keep``, each coefficient's prior at ``centre``."""
+        legs = self.legs
+        design = self.design[:, keep]
+        moved, cov, clustered = _penalized_fit(
+            design,
+            legs["hit"].to_numpy(),
+            legs["x0"].to_numpy() + design @ centre[keep],
+            legs["Date"].to_numpy(),
+            precision[keep],
+            legs["weight"].to_numpy(),
+        )
+        return centre[keep] + moved, cov, clustered
+
+
+def _design(
+    key: tuple, legs: pd.DataFrame, prior_legs: float, changes: Sequence[Mapping[str, str]]
+) -> _Stratum | None:
+    """A stratum's design: a slope per pick kind, the shared weights, a weight per change."""
+    league, _, _, book_class, level = key
+    kinds = legs["Kind"].to_numpy()
+    columns = {
+        (kind, term): np.where(kinds == kind, legs[term], 0.0)
+        for kind in np.unique(kinds)
+        for term in _KIND_TERMS
+    } | {(None, term): legs[term].to_numpy(float) for term in TERMS[len(_KIND_TERMS) :]}
+    columns = {key: column for key, column in columns.items() if column.any()}
+    if not columns:
+        return None
+    keys, design, priors = list(columns), list(columns.values()), [prior_legs] * len(columns)
+    day = pd.to_datetime(legs["Date"]).to_numpy()
+    served = legs["w_model"].to_numpy() != 0
+    for change in changes:
+        start = np.datetime64(change["date"])
+        since = served & (day >= start) & (legs["earned_at"].to_numpy() >= start)
+        if change["league"] == league and 0 < since.sum() < served.sum():
+            # From the last served date, not the fit's: withheld legs may run on past it.
+            rate_from = day[served].max() - np.timedelta64(CHANGE_RATE_DAYS, "D")
+            lately = served & (day > rate_from)
+            keys.append((None, "w_model"))
+            design.append(np.where(since, legs["w_model"], 0.0))
+            priors.append(CHANGE_PRIOR_SHARE * lately.sum())
+    return _Stratum(
+        league,
+        book_class,
+        level,
+        legs,
+        keys,
+        np.column_stack(design),
+        np.array(priors),
+        len(columns),
+    )
+
+
+def _pooled(found: np.ndarray, error: np.ndarray) -> tuple[float, float, float]:
+    """DerSimonian-Laird: the mean of estimates, the variance between them, the mean's own.
+
+    ``error`` is each estimate's own variance. The spread between the estimates is what they
+    differ by beyond those errors, zero where the errors explain it all.
+    """
+    weight = 1 / error
+    mean = weight @ found / weight.sum()
+    excess = weight @ (found - mean) ** 2 - (len(found) - 1)
+    spread = max(excess / (weight.sum() - weight @ weight / weight.sum()), 0.0)
+    weight = 1 / (error + spread)
+    return weight @ found / weight.sum(), spread, 1 / weight.sum()
+
+
+def _slope_priors(
+    strata: Sequence[_Stratum],
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Each stratum's prior, its slopes' read off the app: per column a centre, a precision
+    and the centre's own error variance, zero where the centre is set.
+
+    A pick kind's slope on the app's price is how that app prices, whatever the league or the
+    books' coverage, so the kind's strata of player offers are read together: a loose first
+    fit gives each stratum's slope and its date-clustered error, and their mean and the spread
+    between them beyond those errors (``_pooled``) are the prior every one of them fits under.
+    A stratum of few legs then reads the slope the app shows elsewhere, where a prior centred
+    on zero read a part of it. A kind fitted in one stratum keeps the set prior, centred on
+    zero: one slope shows no spread. So does a game line's: read this way over the dozen game
+    dates a game stratum holds, the slopes priced game lines worse walk-forward
+    (docs/handoffs/profit-engine.md 5.1). Every other term keeps its ``prior_legs``, centred on
+    zero.
+    """
+    centres, precisions, errors, loose = [], [], [], defaultdict(list)
+    for at, stratum in enumerate(strata):
+        weights = stratum.legs["weight"].to_numpy()
+        centre, keep = np.zeros(len(stratum.keys)), np.ones(len(stratum.keys), bool)
+        centres.append(centre)
+        errors.append(np.zeros(len(stratum.keys)))
+        precisions.append(_prior_precision(stratum.design, weights, stratum.prior_legs))
+        if stratum.level != "player":
+            continue
+        slopes = [spot for spot, (_, term) in enumerate(stratum.keys) if term in _KIND_TERMS]
+        first_legs = stratum.prior_legs.copy()
+        first_legs[slopes] = _LOOSE_PRIOR_LEGS
+        first = _prior_precision(stratum.design, weights, first_legs)
+        found, cov, clustered = stratum.fitted(first, keep, centre)
+        # Few game dates show little of the swing between dates, one none: a slope is known
+        # no better than its own fit says.
+        error = np.maximum(np.diag(cov), np.diag(clustered))
+        for spot in slopes:
+            loose[stratum.keys[spot]].append((at, spot, found[spot], error[spot]))
+    for read in loose.values():
+        if len(read) < 2:
+            continue
+        where, spots, found, error = zip(*read, strict=True)
+        centre, spread, centre_error = _pooled(np.array(found), np.array(error))
+        for at, spot in zip(where, spots, strict=True):
+            centres[at][spot] = centre
+            precisions[at][spot] = 1 / max(spread, _MIN_SLOPE_SPREAD)
+            errors[at][spot] = centre_error
+    return list(zip(centres, precisions, errors, strict=True))
+
+
+def _nonneg_fit(
+    stratum: _Stratum, centre: np.ndarray, precision: np.ndarray, centre_error: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A stratum's penalized fit with every pillar's weight at zero or above.
+
+    A pillar moves a price toward its own read or not at all: a weight fitted below zero would
+    bet against its pillar. The most negative weight is dropped and the rest fit again, until
+    none is below zero. A change's weight is a step in the model's and may fall either way:
+    the weight held is the one a leg is priced with, the model's and its changes' together,
+    and they are dropped together.
+
+    Args:
+        stratum: The stratum to fit.
+        centre: Each column's prior centre.
+        precision: Each column's prior precision.
+        centre_error: The error variance of each centre that is itself an estimate
+            (``_slope_priors``), zero for a set one.
+
+    Returns:
+        The coefficients and the two covariances of ``_penalized_fit`` over every column, a
+        dropped weight and its covariances zero. Both covariances carry the centres' errors:
+        a coefficient follows its centre as far as the prior holds it there, and the others
+        follow it.
+    """
+    size = len(stratum.keys)
+    # Each shared term's columns: one, or the model's with a column per registered change.
+    pillars = pd.Series(np.arange(size)).groupby([term for _, term in stratum.keys]).indices
+    pillars = [spots for spots in pillars.values() if stratum.keys[spots[0]][0] is None]
+    whole, covs = np.zeros(size), np.zeros((2, size, size))
+    keep = np.ones(size, bool)
+    while keep.any():
+        beta, cov, clustered = stratum.fitted(precision, keep, centre)
+        fitted = np.zeros(size)
+        fitted[keep] = beta
+        weights = np.array([fitted[spots].sum() for spots in pillars])
+        if not (weights < 0).any():
+            whole = fitted
+            follows = cov * precision[keep]
+            carried = (follows * centre_error[keep]) @ follows.T
+            covs[:, keep[:, None] & keep] = np.stack([cov + carried, clustered + carried]).reshape(
+                2, -1
+            )
+            break
+        keep[pillars[np.argmin(weights)]] = False
+    return whole, covs[0], covs[1]
 
 
 def fit(
@@ -286,11 +501,14 @@ def fit(
     the apps had no lines on the first game.
 
     One fit runs per league, app, book class and market level holding ``MIN_FIT_LEGS``, an
-    app's lone sides fitted apart from its two-sided offers. Every pick kind of the app has its
-    own slope and the kinds share the weights, so a thin kind is priced with weights its app
-    earned there. A term whose regressor is zero on every row is not fitted and reads NaN: an
-    even pick has no slope, a class without a book at the line no book weight, legs no game
-    simulation priced no simulation weight.
+    app's lone sides fitted apart from its two-sided offers and its long lone sides
+    (``long_lone``) from both. Every pick kind of the app has its own slope and the kinds
+    share the weights, so a thin kind is priced with weights its app earned there. A term whose
+    regressor is zero on every row is not fitted and reads NaN: an even pick has no slope, a
+    class without a book at the line no book weight, legs no game simulation priced no
+    simulation weight. ``prior_legs`` holds each weight to zero, and a slope too where its kind
+    is fitted in one stratum; a kind fitted in several has its slope held to their mean
+    (``_slope_priors``). A pillar's weight fitted below zero reads 0 (``_nonneg_fit``).
 
     ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
     its changed models scored. In that league's fits the served legs from the date on carry a
@@ -303,11 +521,14 @@ def fit(
         ``FIT_COLS``: the coefficients, ``w_model`` the weight a leg scored now is priced with,
         what the changes earned (``w_model_change``) included; ``se_*``, their standard errors
         clustered by game date, for reading the weights; ``n_legs`` and the dates of the kind's
-        own legs; and ``cov``, the fit's own covariance over the row's fitted terms in
-        ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound.
+        own legs; ``cov``, the fit's own covariance over the row's fitted terms in
+        ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound; and
+        ``overround``, the app's mean cut over ``offers``, which ``score`` takes off a lone side
+        on a board that holds no two-sided offer of the app in its league.
     """
     # style: allow-complexity — one fit assembles the design and qualifies each game stratum.
-    terms = _terms(offers)
+    app_overround = _two_sided_overround(offers).groupby(offers["Platform"].str.lower()).mean()
+    terms = _terms(offers, app_overround)
     is_game = terms["Kind"].str.endswith("_game").to_numpy()
     game_terms = terms.loc[is_game].reset_index(drop=True)
     game_offers = offers.loc[is_game].reset_index(drop=True)
@@ -346,41 +567,17 @@ def fit(
         scoring_day = scored.loc[usable].dt.tz_convert(None)
         terms["earned_at"] = scoring_day.fillna(pd.to_datetime(terms["Date"]))
 
+    designs = (
+        _design(key, legs, prior_legs, changes)
+        for key, legs in terms.groupby(_GROUP)
+        if len(legs) >= MIN_FIT_LEGS
+    )
+    fits = [stratum for stratum in designs if stratum is not None]
     rows = []
-    for (league, _, _, book_class, level), legs in terms.groupby(_GROUP):
-        if len(legs) < MIN_FIT_LEGS:
-            continue
-        kinds = legs["Kind"].to_numpy()
-        columns = {
-            (kind, term): np.where(kinds == kind, legs[term], 0.0)
-            for kind in np.unique(kinds)
-            for term in _KIND_TERMS
-        } | {(None, term): legs[term].to_numpy(float) for term in TERMS[len(_KIND_TERMS) :]}
-        columns = {key: column for key, column in columns.items() if column.any()}
-        if not columns:
-            continue
-        keys, design, priors = list(columns), list(columns.values()), [prior_legs] * len(columns)
-        day = pd.to_datetime(legs["Date"]).to_numpy()
-        served = legs["w_model"].to_numpy() != 0
-        for change in changes:
-            start = np.datetime64(change["date"])
-            since = served & (day >= start) & (legs["earned_at"].to_numpy() >= start)
-            if change["league"] == league and 0 < since.sum() < served.sum():
-                # From the last served date, not the fit's: withheld legs may run on past it.
-                rate_from = day[served].max() - np.timedelta64(CHANGE_RATE_DAYS, "D")
-                lately = served & (day > rate_from)
-                keys.append((None, "w_model"))
-                design.append(np.where(since, legs["w_model"], 0.0))
-                priors.append(CHANGE_PRIOR_SHARE * lately.sum())
-        beta, cov, clustered = _penalized_fit(
-            np.column_stack(design),
-            legs["hit"].to_numpy(),
-            legs["x0"].to_numpy(),
-            legs["Date"].to_numpy(),
-            np.array(priors),
-            legs["weight"].to_numpy(),
-        )
-        changed = np.arange(len(columns), len(keys))
+    for stratum, prior in zip(fits, _slope_priors(fits), strict=True):
+        league, level, legs, keys = stratum.league, stratum.level, stratum.legs, stratum.keys
+        beta, cov, clustered = _nonneg_fit(stratum, *prior)
+        changed = np.arange(stratum.n_own, len(keys))
         earned = {}
         if len(changed):
             earned = {
@@ -396,7 +593,7 @@ def fit(
                 {
                     "league": league,
                     "kind": kind,
-                    "book_class": book_class,
+                    "book_class": stratum.book_class,
                     "level": level,
                     "n_legs": len(own),
                     "n_dates": own["Date"].nunique(),
@@ -416,6 +613,7 @@ def fit(
                     "game_validated": game_gates.get(
                         (league, kind, level.rsplit("_", 1)[-1]), False
                     ),
+                    "overround": app_overround[kind.split("_")[0]],
                 }
             )
     return pd.DataFrame(rows, columns=FIT_COLS)
@@ -455,7 +653,9 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
         (its one-sided ``LOWER_BOUND_Z`` lower bound) and ``EV`` (``Fit Prob`` times the
         side's payout).
     """
-    terms = _terms(offers)
+    fits = table.reindex(columns=FIT_COLS)
+    app = fits["kind"].astype(str).str.split("_").str[0]
+    terms = _terms(offers, fits["overround"].groupby(app).first())
     eta = terms["x0"].to_numpy(copy=True)
     variance = np.zeros(len(terms))
     for in_stratum, fitted in strata(offers, table):
@@ -476,6 +676,17 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
         },
         index=offers.index,
     )
+
+
+def playable(offers: pd.DataFrame) -> pd.Series:
+    """Which offers may be a pick or an entry's leg: the priced ones, a player's off its curve.
+
+    Where a player-market draws no curve (``Fit Median`` blank), each app's offer shows its own
+    price, and two apps can then disagree at one line: the price is shown and never played. An
+    offer scored before the curves existed has no ``Offer Fit Prob`` and plays at its ``EV``.
+    """
+    alone = offers["Offer Fit Prob"].notna() & offers["Fit Median"].isna()
+    return offers["EV"].notna() & ~(offers["Market Level"].eq("player") & alone)
 
 
 def picks(offers: pd.DataFrame) -> np.ndarray:

@@ -79,14 +79,11 @@ def refit(stats: Stats) -> None:
 
 def _history(league, path):
     ledger = path.with_suffix(".parquet")
-    fields = (
-        ["total", "margin", "power", "error_total", "error_margin", *RANKS]
-        if league == "NFL"
-        else ["log_odds", "won"]
-    )
-    fields.extend(["ref_total", "ref_margin"])
+    fields = ["ref_total", "ref_margin"]
+    if league == "NFL":
+        fields += ["total", "margin", "power", "error_total", "error_margin", *RANKS]
     if ledger.exists():
-        history = pd.read_parquet(ledger)
+        history = pd.read_parquet(ledger, columns=["date", *fields])
     else:
         history = pd.DataFrame(
             columns=["date", *fields], index=pd.Index([], name="game_id")
@@ -100,11 +97,10 @@ def _update(league, games, data, path, cutoff, history):
     if "trees" in previous:
         fresh = games.date.gt(previous["cutoff"]) & ~games.game_id.isin(history.index)
         if fresh.any():
-            _, observed = predict_markets(previous, data, games, fresh.to_numpy())
             actual = games.loc[fresh].set_index("game_id")
-            if league == "NBA":
-                observed["won"] = actual.home_score.gt(actual.away_score).astype(float)
-            else:
+            observed = actual[["date"]].copy()
+            if league == "NFL":
+                _, observed = predict_markets(previous, data, games, fresh.to_numpy())
                 observed["error_total"] = actual.home_score + actual.away_score - observed.total
                 observed["error_margin"] = actual.home_score - actual.away_score - observed.margin
             observed[["ref_total", "ref_margin"]] = data["lines"][fresh]
@@ -163,11 +159,7 @@ def _score_models(stats, games, cutoff, path, schedule):
             design, offsets, games.date, labels, season, prior, name != "ratings"
         )
     if league == "NBA":
-        past = past.dropna(subset=["log_odds"])
-        return {
-            "trees": fits,
-            "slope": calibration.fit_slope(past.log_odds.to_numpy(), past.won.to_numpy()),
-        }
+        return {"trees": fits}
     intervals = past[RANKS].dropna().to_numpy().reshape(-1, 2, 2)
     return {
         "trees": fits,

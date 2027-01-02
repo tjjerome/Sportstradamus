@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from sportstradamus.blend import live_fit
 from sportstradamus.blend.game_validation import (
     GAME_SELECTION,
     game_replay_starts,
@@ -54,7 +55,7 @@ def _contracts(games):
 
 
 def _priced(players, games, size, by_gap):
-    players = players[players.Boost.gt(0)].copy()
+    players = players[players.Boost.gt(0) & live_fit.playable(players)].copy()
     players["subject"] = "player/" + players.Player
     players["hit"] = players.Actual.gt(players.Line).eq(players.Bet.eq("Over")).astype(float)
     players.loc[players.Actual.isna(), "hit"] = np.nan

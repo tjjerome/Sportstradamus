@@ -32,11 +32,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus import nightly
+from sportstradamus.helpers import archive as archive_module
 from sportstradamus.helpers import config, io
 from sportstradamus.helpers.archive import Archive, LazyArchive
 from sportstradamus.helpers.config import book_gate, stat_cv, stat_dist
 from sportstradamus.helpers.distributions import get_ev
 from sportstradamus.helpers.training_quotes import resolve_training_quote
+from sportstradamus.stats import StatsMLB, StatsNHL
 
 _TS = datetime.datetime(2026, 5, 8, 12, 0, 0)
 
@@ -515,6 +518,32 @@ def test_team_market_readers_split_defaulting_from_null_on_a_miss(archive):
     _insert_book_row(archive, "MLB", "Moneyline", "ATH", "pinnacle", 0.62, 0.5, 0.0)
     assert archive.get_moneyline("MLB", "2026-05-08", "ATH") == pytest.approx(0.62)
     assert archive.get_team_market("MLB", "Moneyline", "2026-05-08", "ATH") == pytest.approx(0.62)
+
+
+def test_an_unquoted_game_reads_the_average_total_reflect_fitted(archive, tmp_path, monkeypatch):
+    path = tmp_path / "default_totals.json"
+    monkeypatch.setattr(nightly, "DEFAULT_TOTALS_PATH", path)
+    monkeypatch.setattr(archive_module, "DEFAULT_TOTALS_PATH", path)
+    nhl = StatsNHL()
+    nhl.gamelog = pd.DataFrame(
+        {
+            # Game 1's second skater repeats its team's total; game 4 is over a year old.
+            "gameId": [1, 1, 1, 2, 4],
+            "team": ["BOS", "BOS", "NYR", "BOS", "BOS"],
+            "gameDate": ["2026-12-20", "2026-12-20", "2026-12-20", "2026-12-28", "2025-12-01"],
+            "totals": [3.5, 3.5, 2.5, 3.3, 9.0],
+        }
+    )
+    nightly.refit_default_totals({"NHL": nhl, "MLB": StatsMLB()})
+
+    archive._initialized = False
+    archive = Archive()
+
+    assert archive.get_total("NHL", "2026-12-30", "BOS") == pytest.approx(3.1)
+    # A league with no log keeps the typed total.
+    assert (
+        archive.get_total("MLB", "2026-12-30", "NYY") == archive_module.DEFAULT_TEAM_TOTALS["MLB"]
+    )
 
 
 def _reset_archive_singleton() -> None:

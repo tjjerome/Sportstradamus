@@ -244,12 +244,24 @@ def _log_pool(
         )
 
 
+def steers(rows: pd.DataFrame) -> pd.Series:
+    """Which rows give their player-market's curve a target.
+
+    A posted side (``Offer Fit Prob`` present) but for a lone one priced under even
+    (``live_fit.long_lone``), an alternate rung's long shot, which the EV fit reads high: on
+    settled history a curve drawn to those too priced the lines beside them worse, and one that
+    read them without a target priced them worse than their own offer's fit. So such a row
+    keeps that fit and the curve is drawn without it (docs/handoffs/three-pillars.md 4.1).
+    """
+    return rows["Offer Fit Prob"].notna() & ~live_fit.long_lone(rows)
+
+
 def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     """A player-market's fit distribution: its offers' log pools, averaged and tilted to them.
 
-    Its offers are the rows the app posts (``Offer Fit Prob`` present), one an app and line;
-    each gives the chance its Over hits, its two sides' averaged, and a line the app lists at
-    two payouts the mean of its listings'. The bins run whole units over every offer's legs'
+    Its offers are the rows that steer it (``steers``), one an app and line; each gives the
+    chance its Over hits, its two sides' averaged, and a line the app lists at two payouts the
+    mean of its listings'. The bins run whole units over every offer's legs'
     reach, from no lower than the bin holding 0: ``GRID_SPAN_SD`` of a parametric leg's spreads
     either side of its mean (floored at 0, and down to 0 under a gate), and every value the
     simulation drew, one below 0 in the bin holding 0. Each offer's log pool (``_log_pool``, a
@@ -258,7 +270,8 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     Args:
         rows: Every row of one player-market, any app, line and side, each a scored record or
             a board row: ``Platform``, ``Line``, ``Bet``, ``Offer Fit Prob`` (NaN on a side the
-            app does not post), the shares (``shares``), ``Dist``, ``CV`` and
+            app does not post), ``Payout Over`` and ``Payout Under`` (NaN on a board written
+            before it kept them), the shares (``shares``), ``Dist``, ``CV`` and
             ``Model Version``; the served model's ``Projection``, ``Gate``, ``Model Param``,
             ``Served Skew`` and ``Model PIT Recal`` (a JSON map or None); and the books'
             ``Book Base Mean`` (NaN where they gave no price), ``Book Param``, ``Book Skew``
@@ -271,7 +284,7 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
         None with no offer, with no leg to pool, or where no
         tilt of the pool is the pillars' (``tilt.fit``).
     """
-    posted = rows[rows["Offer Fit Prob"].notna()].sort_values(["Platform", "Line", "Bet"])
+    posted = rows[steers(rows)].sort_values(["Platform", "Line", "Bet"])
     if posted.empty:
         return None
     over = posted["Offer Fit Prob"].where(posted["Bet"].eq("Over"), 1 - posted["Offer Fit Prob"])
@@ -363,7 +376,8 @@ def stamp(offers: pd.DataFrame, legs: pd.DataFrame) -> pd.DataFrame:
     Returns:
         On ``offers``' index: ``Fit Mean`` and ``Fit Median``, NaN where the player-market has
         no curve, and ``Curve Prob``, the curve's chance of the row's side at its line with a
-        push voided, and the same curve’s ``Push Prob``, both NaN on an unposted side.
+        push voided, and the same curve’s ``Push Prob``, both NaN on a row that does not steer
+        it (``steers``).
     """
     leg_of = {tuple(leg[key] for key in SIM_LEG_KEYS): leg for leg in legs.to_dict("records")}
     stamped = pd.DataFrame(
@@ -375,7 +389,7 @@ def stamp(offers: pd.DataFrame, legs: pd.DataFrame) -> pd.DataFrame:
             continue
         stamped.loc[rows.index, "Fit Mean"] = fit.mean
         stamped.loc[rows.index, "Fit Median"] = fit.median
-        posted = rows[rows["Offer Fit Prob"].notna()]
+        posted = rows[steers(rows)]
         stamped.loc[posted.index, "Push Prob"] = [fit.push(line) for line in posted["Line"]]
         stamped.loc[posted.index, "Curve Prob"] = [
             fit.win(line, bet) for line, bet in zip(posted["Line"], posted["Bet"], strict=True)

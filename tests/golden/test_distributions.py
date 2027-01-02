@@ -491,7 +491,7 @@ def test_count_half_line_is_the_cdf_at_the_line():
 
 
 def test_count_whole_line_counts_half_the_push():
-    for (dist, mean, cv, param, gate), line in product(COUNT_CELLS, [1.0, 2.0, 3.0]):
+    for (dist, mean, cv, param, gate), line in product(COUNT_CELLS, [0.0, 1.0, 2.0, 3.0]):
         under = _odds(line, dist, mean, cv, param, NAN, gate)
         cdf = predictive_cdf(np.array([line, line - 1]), dist, mean, cv, param, NAN, gate)
         assert cdf.mean() == pytest.approx(under, abs=1e-12), (dist, mean, cv, param, gate, line)

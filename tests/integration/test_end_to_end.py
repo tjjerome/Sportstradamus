@@ -417,7 +417,7 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     monkeypatch.setattr(prediction_cli, "write_current_sim_legs", lambda legs, offers: None)
     monkeypatch.setattr(prediction_cli, "write_current_sim_games", lambda games: None)
 
-    def _noop_write(_df, **_kwargs):
+    def _noop_write(_df, *_args, **_kwargs):
         return None
 
     monkeypatch.setattr(prediction_cli, "write_history", _noop_write)
@@ -428,7 +428,7 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     # Retention runs on every slate now, parlays or not -- unstubbed it would
     # delete real day partitions out of the developer's data/runtime.
     monkeypatch.setattr(prediction_cli, "trim_parlay_hist", _noop_write)
-    monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
+    monkeypatch.setattr(prediction_cli, "read_history", lambda _: pd.DataFrame())
     return calls
 
 
@@ -438,7 +438,7 @@ def _stub_stats_loaders(monkeypatch: pytest.MonkeyPatch) -> None:
     ``meditate`` and ``prophecize`` instantiate every supported league's
     ``Stats`` class at startup and call ``load`` / ``update`` on the
     relevant ones; in fake mode we don't want any of those calls hitting
-    ``nba_api``, ``nfl_data_py``, ``statsapi``, or local CSV caches. The per-league
+    ``nba_api``, ``nflreadpy``, ``statsapi``, or local CSV caches. The per-league
     update gate is pinned open so the run never consults the host's real
     ``league_activity.json`` snapshot (or the season calendar).
     """

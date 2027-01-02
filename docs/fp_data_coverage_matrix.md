@@ -786,10 +786,10 @@ Top-level keys: `"1"` (a per-game tile keyed by game index — only one game per
 | nested key | parsed today? | proposed output | notes |
 |---|---|---|---|
 | `bucketOverall` | no (UNUSED) | (duplicates `rec_mz_YPRR_overall` already produced from top-level) | redundant |
-| `bucketMan` | no (UNUSED) | `rec_mz_YPRR_MAN` | **replaces current placeholder** — today `rec_mz_YPRR.1` is filled with `overall` value as a non-informative stub (see `_derive_aggregate_metrics`); this bucket has the real per-coverage rate |
-| `bucketZone` | no (UNUSED) | `rec_mz_YPRR_ZONE` | same — replaces `rec_mz_YPRR.2` placeholder |
-| `bucketSingleHigh` | no (UNUSED) | `rec_mz_YPRR_SINGLEHIGH` | new — single-high safety look |
-| `bucketTwoHigh` | no (UNUSED) | `rec_mz_YPRR_TWOHIGH` | new — two-high safety look |
+| `bucketMan` | yes | `rec_mz_YPRR_MAN` | leaves out each game whose man routes gained no yards, so it reads high (about 2.5 against 1.4); `rec_mz_YPRR.1` is the whole-route rate, from the top-level `man_yprr` and `man_routes` |
+| `bucketZone` | yes | `rec_mz_YPRR_ZONE` | the same omission (about 1.85 against 1.55); `rec_mz_YPRR.2` reads `zone_yprr` and `zone_routes` |
+| `bucketSingleHigh` | yes | `rec_mz_YPRR_SINGLEHIGH` | new — single-high safety look |
+| `bucketTwoHigh` | yes | `rec_mz_YPRR_TWOHIGH` | new — two-high safety look |
 
 ### `receiving_separation_by_alignment.bucket` (5 keys, all 5/5)
 
@@ -902,13 +902,13 @@ Rows 1–3 are built: `_SEP_BY_COVERAGE_SCHEMES` carries `redzone` and `cover2`�
 
 ### Tier 3 — new bucket-parser helper (~40–60 LOC each)
 
-JSON columns that had no parser on the survey date. Rows 1 and 3 are built (`_aggregate_separation_by_alignment_bucket`, `_aggregate_man_vs_zone_bucket`); row 3 kept the `rec_mz_YPRR.1` / `.2` placeholder aliases (`_derive_aggregate_metrics`) rather than replacing them. Rows 2 and 4 are open; the existing JSON helpers provide copy-paste templates.
+JSON columns that had no parser on the survey date. Rows 1 and 3 are built (`_aggregate_separation_by_alignment_bucket`, `_aggregate_man_vs_zone_bucket`). Rows 2 and 4 are open; the existing JSON helpers provide copy-paste templates.
 
 | parquet kind | bucket column | proposed helper name | output family | LOC |
 |---|---|---|---|---|
 | receiving_separation_by_alignment | `bucket` (4 useful keys after dropping Overall) | `_aggregate_separation_by_alignment_bucket` | `rec_sep_align_{WIDE,SLOT,INLINE,BACKFIELD}_{SEP_SCORE,WIN_RATE}` (8 cols) | 50 |
 | receiving_separation_by_breaks | `bucket` (5 useful keys after dropping Overall) — entire file dead **by design** (the breaks axis was dropped during comp-config design as collinear with the routes axis — see bucket sub-table for full design note). Wiring it is cheap to implement (~50 LOC) but **not a clean win**: the comp KNN would over-saturate if breaks and routes are both included. Open question worth a future ablation, not a sure-thing cheap win. | `_aggregate_separation_by_breaks_bucket` | `rec_sep_breaks_{HORIZ,VERT,STATIC,SHALLOW,BACKFIELD}_SEP_SCORE` (5 cols) | 50 (mechanical) + ablation budget |
-| receiving_man_vs_zone | `bucket` (4 useful keys after dropping Overall) | `_aggregate_man_vs_zone_bucket` | `rec_mz_YPRR_{MAN,ZONE,SINGLEHIGH,TWOHIGH}` — also **replaces** the current placeholder `rec_mz_YPRR.1/.2` | 50 |
+| receiving_man_vs_zone | `bucket` (4 useful keys after dropping Overall) | `_aggregate_man_vs_zone_bucket` | `rec_mz_YPRR_{MAN,ZONE,SINGLEHIGH,TWOHIGH}` | 50 |
 | passing_depth | `bucket` (sparse; needs multi-week schema discovery first) | `_aggregate_passing_depth_bucket` | `pass_depth_{SHORT,MED,DEEP}_{ATT,CMP,YDS,TD}` family | 60 (after schema discovery) |
 
 ### Tier 4 — out-of-scope here, listed for context

@@ -695,8 +695,9 @@ eras.
   did not arrive: both boxes hold `team_data/NFL/2026` weeks 1–3, and the serve-time log shows the
   Team and Defense blocks filled on every row for the games of 10-11 and 10-12 (checked
   2026-10-05). It rests on the weekly `fp fetch` from here.
-- Phantom rows (unquoted, |Win Prob − Market Prob| > 0.15, dropped at `offer_records.py`) are not
-  persisted, and R1 keeps it that way: keep the phantom gate, never write those rows into history.
+- Phantom rows (unquoted, |Win Prob − Market Prob| > 0.15, dropped at `offer_records.py`) never go
+  into history (R1). Since 2027-01-02 they are kept and graded in `data/runtime/gated_offers.parquet`,
+  so the gate itself can be judged.
 - `strategies/profit_sim._settle_day` recomputes Kelly from prob and payout and ignores the
   `MAX_FAVORED_PAYOUT` cap, so a sampled above-cap leg is still staked in the dashboard sim (the
   nightly precompute's ranking column now zeroes it, so such legs only reach the sim through the

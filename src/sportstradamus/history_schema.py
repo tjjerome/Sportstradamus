@@ -107,6 +107,9 @@ DECISION_COLS = [
     "Quote Books",
     "Quote Line",
     "Quote Observed At",
+    # Win Prob before its cut at offer_records.MAX_CONFIDENCE, a float32; NaN where the cut did
+    # not reach it. No reader yet: it is kept to judge the cut by.
+    "Uncut Win Prob",
     # P(chosen side) from the model alone, before the book blend and all calibration.
     "Standalone Prob",
     # The skew of the SkewNormal served, Skew Cal included; Model Param holds its sigma.
@@ -159,6 +162,11 @@ DECISION_COLS = [
     # True on the rows the board called picks: per platform, league, game date and pick kind,
     # the players with the highest EV, each at their highest-EV offer (live_fit.picks).
     "Pick",
+    # The side the board named the row at, which Pick and the board's EV were for: Bet, or the
+    # other side of an offer sold both ways where the fit valued that one higher (ev_stamp).
+    # Bet stays the model's side there. NaN on a row stored before the column: the board
+    # named Bet.
+    "Board Bet",
 ]
 
 HISTORY_COLS = (

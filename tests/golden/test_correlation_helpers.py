@@ -80,7 +80,8 @@ def _stamped(offers: list[dict]) -> list[dict]:
     stamped = []
     for offer in offers:
         fit_prob = round(offer["Win Prob"] - 0.05, 4)
-        stamped.append(offer | {"Fit Prob": fit_prob, "EV": fit_prob * offer["Boost"]})
+        price = {"Offer Fit Prob": fit_prob, "Fit Prob": fit_prob, "EV": fit_prob * offer["Boost"]}
+        stamped.append(offer | price | {"Fit Median": offer["Line"]})
     return stamped
 
 

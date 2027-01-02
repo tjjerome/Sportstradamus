@@ -46,6 +46,7 @@ from sportstradamus.model.offer_records import (
     MAX_CONFIDENCE,
     SCORED_RECORD_COLS,
     finalize_records,
+    gated_records,
 )
 from sportstradamus.realized import cohort_summary, settled_offers
 from sportstradamus.scripts.tail_information import DAY_RESAMPLES, information_table
@@ -203,9 +204,9 @@ def replay_edge_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
     """The 5 %-edge rule on one cell's rungs, graded the way ``realized`` grades.
 
     Each (platform, date) slate goes to ``offer_records.finalize_records`` as ``model_prob``
-    builds a board, so the 0.90 clip, argmax side, unquoted-disagreement gate, boost cap and
-    three-per-player trim are the live code; ``realized.settled_offers`` then grades the
-    survivors (pushes void, unposted sides dropped) and flags ``Recommended``.
+    builds a board, so the 0.90 clip, the side each row names and the unquoted-disagreement
+    gate are the live code; ``realized.settled_offers`` then grades the survivors (pushes
+    void) and flags ``Recommended``.
 
     Args:
         rungs: One cell's rungs: ``League``, ``Market``, ``Platform``, ``Date``, ``Player``,
@@ -239,6 +240,8 @@ def replay_edge_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
             knobs["model_version"],
             knobs["pit_recal_blob"],
         )
+        # Only a scoring run stores what the gate drops; here it would pile up, rung by rung.
+        gated_records.clear()
         live_picks = pd.DataFrame(records, columns=SCORED_RECORD_COLS)
         # Typed, so a slate that keeps nothing concatenates like one that does.
         live_picks = live_picks[["Player", "Line", "Bet", "Win Prob", "Market Prob"]].astype(
@@ -520,7 +523,7 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
     history = _history_since(start)
     rungs, overround = with_live_sides(rungs, history)
 
-    # finalize_records warns on every slate it trims, which offline is nearly all of them.
+    # finalize_records warns on every slate it drops an offer from, which offline is most.
     logger.setLevel(logging.ERROR)
     replays = {"p_serving": [], "p_training": []}
     by_cell = rungs.groupby("cell")

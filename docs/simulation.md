@@ -149,14 +149,17 @@ the time. The margin stays at its mean: played margins lie as far to one side of
 as to the other (skewness +0.005 ± 0.089). The book weight is fitted on totals lifted the
 same way.
 
-**A hockey margin is read off the moneyline.** The archive's NHL team totals split a game's
-total by the 1.5-goal puck line, and that margin is a poor one: over four seasons it ran at
-0.56 of a goal played for each goal quoted, where the moneyline tracks margins better
-(correlation 0.29 against 0.23). So for a league in `inputs.WIN_PRICED`, `book_totals` keeps
-the sum of the two totals and parts it by the margin at which the home team wins as often as
-the moneyline says, `sqrt(total) · Φ⁻¹(chance)`: goals come one by one at steady rates, so a
-margin spreads by the square root of the goals expected, and the engine's own games hold to
-that within 0.02 of a goal. Everything past the quote reader still meets two team totals.
+**A hockey margin is read off the moneyline.** The archive's NHL team totals split a game's total
+by the 1.5-goal puck line, and in the rows stored before 2027 that margin is a poor one: over
+four seasons it ran at 0.56 of a goal played for each goal quoted, where the moneyline tracks
+margins better (correlation 0.29 against 0.23). Rows stored since read the puck line at the
+league's own spread (`consensus/game_line_spread.py`), as good a margin as the moneyline's (0.28
+against 0.27 over 5,644 games); the quote reader keeps one rule for both. So for a league in
+`inputs.WIN_PRICED`, `book_totals` keeps the sum of the two totals and parts it by the margin at
+which the home team wins as often as the moneyline says, `sqrt(total) · Φ⁻¹(chance)`: goals come
+one by one at steady rates, so a margin spreads by the square root of the goals expected, and the
+engine's own games hold to that within 0.02 of a goal. Everything past the quote reader still
+meets two team totals.
 
 **A baseball margin is read the same way, with two numbers of its own.** The archive's MLB
 team totals split a game's total by the 1.5-run line as the NHL's do. But runs come in bunches
@@ -1417,7 +1420,7 @@ the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. W
 4.6 % played, and margins of one to three fell from 5.3 % each to 3.8 %, 4.3 % and 5.0 %
 (played 3.7 %, 4.5 %, 4.5 %).
 
-**The play-by-play store.** Four files under `data/leagues/<code>/`, every team under the gamelog's code:
+**The play-by-play store.** Files live under `data/leagues/<code>/` with the gamelog’s team codes.
 
 - `pbp_events.parquet`: one row an action (shot, heave, free throw, rebound, turnover, foul,
   steal, block, substitution, jump ball, violation, timeout, a period's start and end) with
@@ -1429,6 +1432,10 @@ the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. W
   twos` (his made twos he was fouled on) and `technical throws`. A scoring run reads this
   file alone.
 - `pbp_refused.parquet`: one row each time a game was refused, with the reason.
+- `pbp_refused_scores.parquet` retains the NBA scoreboard at each period end when
+  player reconciliation fails. A retry replaces that period’s scores. Verify the final
+  against the official team log before using these rows for replay. The simulation
+  continues to exclude the refused player events.
 
 A game is stored only when every name the feed gives in text alone (a passer, a player
 brought on) fits one player and no stat of any of its gamelog rows misses the events' sum by

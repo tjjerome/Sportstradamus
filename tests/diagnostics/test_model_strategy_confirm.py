@@ -15,6 +15,7 @@ a failed cell serving).
 
 import json
 import signal
+from datetime import datetime, timedelta
 
 import pandas as pd
 import pytest
@@ -2613,6 +2614,8 @@ def test_nominee_ledger_stays_parseable_when_model_stats_widens(monkeypatch):
     assert list(recorded["g4_iqr_ratio"]) == [0.91, 0.88]
     assert recorded["g7_new_gate"].isna().tolist() == [True, False]
     assert set(recorded["strategy_slug"]) == {"SkewNormal"}
+    for stamp in recorded["recorded_at"]:
+        assert datetime.fromisoformat(stamp).utcoffset() == timedelta(0)
 
 
 def test_ledger_tags_blind_rows_crossfit_and_the_canonical_refit_test(monkeypatch):

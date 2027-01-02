@@ -20,11 +20,15 @@ _REGULATION_MINUTES: int = 40
 # comp pool's date (StatsNBA._rosters_as_of).
 _DATED_COMP_FIELDS = ("USG_PCT", "TS_PCT", "RA_PCT", "ITP_PCT", "MR_PCT", "C3_PCT", "B3_PCT")
 
-# Each zone share's column among the shot table's eight attempt columns: restricted area, the rest
-# of the paint, mid-range, left and right corner threes, above-the-break threes, backcourt, and
-# both corners' threes again as one zone. A share's denominator is the first six, every attempt
-# but the backcourt's counted once.
-_ZONE_SHARE_COLUMNS = {"RA_PCT": 0, "ITP_PCT": 1, "MR_PCT": 2, "C3_PCT": 7, "B3_PCT": 5}
+# Each zone share's column among the shot table's eight attempt columns. A share's denominator
+# is the first six, every attempt but the backcourt's counted once (the two corners apart).
+_ZONE_SHARE_COLUMNS = {
+    "RA_PCT": nba_season_tables.RESTRICTED_AREA,
+    "ITP_PCT": nba_season_tables.PAINT,
+    "MR_PCT": nba_season_tables.MID_RANGE,
+    "C3_PCT": nba_season_tables.CORNER_3,
+    "B3_PCT": nba_season_tables.ABOVE_BREAK_3,
+}
 _COUNTED_ZONES = 6
 
 # Other feeds' codes for the gamelog's teams: stats.wnba.com's, remapped wherever a team code
@@ -84,7 +88,6 @@ class StatsWNBA(StatsNBA):
         self.league = "WNBA"
         self.positions = ["G", "F", "C"]
         self._set_season_start(datetime(2026, 5, 8).date())
-        self.default_total = 81.667
 
         self.gamelog.columns = [stat.replace("_48", "_40") for stat in self.gamelog.columns]
         self.stat_types = [stat.replace("_48", "_40") for stat in self.stat_types]
@@ -299,7 +302,7 @@ class StatsWNBA(StatsNBA):
         stat_df = stat_df[[col for col in stat_df.columns if "_y" not in col]]
         stat_df.drop_duplicates(subset=["PLAYER_ID", "GAME_ID"], keep="last", inplace=True)
         stat_df.PLAYER_NAME = stat_df.PLAYER_NAME.apply(remove_accents)
-        stat_df = stat_df.loc[stat_df["MIN"] > 1]
+        stat_df = stat_df.loc[stat_df["MIN"] >= self.min_logged_minutes]
         stat_df = stat_df.loc[~stat_df.TEAM_ABBREVIATION.isna()]
         if not self.gamelog.empty:
             existing = set(

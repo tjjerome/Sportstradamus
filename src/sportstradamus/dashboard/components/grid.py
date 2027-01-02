@@ -62,28 +62,37 @@ _COUNTDOWN_FORMATTER = JsCode(
     "return h?h+'h '+String(m).padStart(2,'0')+'m':m+'m';}"
 )
 
-# The Board's grid overflows its width at 1440px, so its trace is drawn narrower than
-# spark_svg's 78px box, which the hover card keeps: the SVG stretches to any width.
+# The Board's columns fit its width at 1440px with little to spare, so its trace is drawn
+# narrower than spark_svg's 78px box, which the hover card keeps: the SVG stretches to any width.
 _SPARK_WIDTH = 48
 # The sparkline cell holds the trace plus a signed delta of up to six characters. The grid fits
 # its columns to its width (``autoSizeStrategy``), sharing it out from each header's text, which
 # would clip the trace, so this column states its own width and holds it as the flex floor.
-_SPARK_COL_WIDTH = 120
-# A fitted Board grid otherwise squeezes its first column into one letter per line.
-_BOARD_MIN_WIDTH = 56
-# Keep Board rows single-line. AG Grid measures wrapped cells before the spark renderer settles.
+_SPARK_COL_WIDTH = 108
+# Each Board column at its widest cell or header word, in the grid's own faces at 4px of side
+# padding, so all fourteen fit the page at 1440px beside a classic scrollbar. Player takes what
+# is left: a player's name and most team lines in full, while a game total's longer label ends in
+# an ellipsis and reads in full in the cell's tooltip. Rows stay single-line: AG Grid measures
+# wrapped cells before the spark renderer settles.
 _BOARD_WIDTHS = {
-    "Player": 128,
-    "Market": 118,
-    "Match": 84,
-    "League": 88,
-    "Starts": 84,
-    "Proj": 84,
-    "Cons Edge": 78,
-    "Win %": 72,
-    "Kelly": 74,
-    "Line": 64,
-    "Boost": 82,
+    "League": 69,
+    "Match": 82,
+    "Starts": 65,
+    "Player": 154,
+    "Market": 113,
+    "Line": 55,
+    "Proj": 53,
+    "Boost": 60,
+    "Win %": 46,
+    "EV": 46,
+    "Kelly": 54,
+    "App gap": 53,
+    "Cons Edge": 53,
+}
+_BOARD_CSS = {
+    ".ag-root": {"--ag-cell-horizontal-padding": "4px"},
+    # A sorted column's arrow takes a line of its own; beside the word it broke the word in two.
+    ".ag-header-cell-label": {"flex-wrap": "wrap"},
 }
 
 # Diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the centre (negative
@@ -111,16 +120,15 @@ _HEAT_STRONG_EDGE = 10.0
 # polished dark-glass slab (a surface→background gradient) with a gold hairline frame + corner
 # brackets, engraved small-caps headers, gold-etched row separators, and a faint top sheen. It is
 # injected into AG Grid's OWN DOM through custom_css because the grid renders in an iframe — a
-# page-level wrapper div can't reach inside it, so the frame has to live on .ag-root-wrapper. The
-# app's Cinzel @import lives in the parent document and does NOT cross into the iframe, so the
-# engraved header degrades to a serif; small-caps + tracking + the engrave shadow carry it. Every
+# page-level wrapper div can't reach inside it, so the frame has to live on .ag-root-wrapper. Every
 # color is a design token: the slab is surface/background, gold is chrome only (frame, brackets,
 # rules, hover — never a data mark, DESIGN §2/§6), header ink is the neutral gray token.
-# The body face is the one the iframe loads for itself. st-aggrid writes each key below as a
-# rule's selector into one sheet, and an @import counts only ahead of every rule, so it leads
-# the first key.
-_SPECTRAL_IMPORT = (
-    "@import url('https://fonts.googleapis.com/css2?family=Spectral:wght@400;600&display=swap');"
+# The page's fonts do not cross into the iframe, so the sheet loads its own three: Cinzel headers,
+# Spectral text, Plex Mono numerals. st-aggrid writes each key below as a rule's selector into
+# one sheet, and an @import counts only ahead of every rule, so it leads the first key.
+_FONT_IMPORT = (
+    "@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600"
+    "&family=IBM+Plex+Mono:wght@400;600&family=Spectral:wght@400;600&display=swap');"
 )
 _SLAB_GRADIENT = f"linear-gradient(158deg,{theme.SURFACE} 0%,{theme.BACKGROUND} 100%)"
 _FRAME_GOLD = "rgba(201,162,39,0.45)"  # 1px tablet frame (the GOLD token in rgba form)
@@ -148,7 +156,7 @@ _CORNER_BRACKETS = ", ".join(
 # variable (set on .ag-root-wrapper) plus a gold first-cell rail; both are painted by AG Grid's
 # hover class client-side, so they never trigger a Streamlit rerun.
 _OBSIDIAN_CSS = {
-    _SPECTRAL_IMPORT + " .ag-root-wrapper": {
+    _FONT_IMPORT + " .ag-root-wrapper": {
         "background": _SLAB_GRADIENT,
         "border": "1px solid " + _FRAME_GOLD,
         "border-radius": "4px",
@@ -194,7 +202,7 @@ _OBSIDIAN_CSS = {
     },
     # Manuscript type (DESIGN §2): text cells take the serif body face; numeric cells carry their own
     # inline Plex Mono (set per-column below), which beats this class rule so figures stay tabular.
-    # Georgia stands in until the sheet's own Spectral import lands, and if it never does.
+    # Georgia stands in until the sheet's own import lands, and if it never does.
     ".ag-cell": {"font-family": "'Spectral', Georgia, serif"},
     ".spark svg": {"width": f"{_SPARK_WIDTH}px"},
     ".ag-row-even": {"background-color": _ZEBRA_WASH},
@@ -563,13 +571,15 @@ def build_themed_grid_options(
     gb = GridOptionsBuilder.from_dataframe(df)
     if arrow_col:
         gb.configure_default_column(
-            minWidth=_BOARD_MIN_WIDTH,
             wrapHeaderText=True,
             autoHeaderHeight=True,
             suppressHeaderFilterButton=True,
         )
         for col in present.intersection(_BOARD_WIDTHS):
-            gb.configure_column(col, minWidth=_BOARD_WIDTHS[col], tooltipField=col)
+            width = _BOARD_WIDTHS[col]
+            gb.configure_column(
+                col, width=width, minWidth=width, tooltipField=(label_cols or {}).get(col, col)
+            )
     for col in present.intersection(countdown_cols):
         gb.configure_column(col, valueGetter=_minutes_until(col), tooltipField=None)
     gb.configure_selection(selection_mode=selection_mode, use_checkbox=False)
@@ -689,7 +699,7 @@ def render_themed_grid(
         # A row click is all the page reads back: a sort or a filter stays in the browser.
         update_on=["selectionChanged"],
         allow_unsafe_jscode=True,
-        custom_css=_OBSIDIAN_CSS,
+        custom_css=_OBSIDIAN_CSS | (_BOARD_CSS if arrow_col else {}),
         height=height,
         width="stretch",
         key=key,

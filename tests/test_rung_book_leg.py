@@ -192,25 +192,31 @@ def test_apply_rung_book_leg_relegs_only_the_priced_rows(monkeypatch):
 
 
 def test_apply_rung_book_leg_hurdle_solves_the_gate_at_the_half_line_only(monkeypatch):
-    rungs = _rungs(("a", "fanduel", 0.5, 0.42, None), ("a", "draftkings", 0.5, 0.42, None))
+    rungs = _rungs(
+        ("a", "fanduel", 0.5, 0.42, None),
+        ("a", "draftkings", 0.5, 0.42, None),
+        ("b", "fanduel", 0.5, 0.10, None),
+        ("b", "draftkings", 0.5, 0.10, None),
+    )
     monkeypatch.setattr(bq, "archive", _Ladder(rungs))
     offers = pd.DataFrame(
         {
-            "Player": ["a", "a"],
-            "Line": [0.5, 1.5],
-            "Projection": [0.9, 0.9],
-            "Market Projection": [0.8, 0.8],
-            "Market EV": [0.5, 0.2],
-            "Quote Source": ["book", "book"],
+            "Player": ["a", "a", "b"],
+            "Line": [0.5, 1.5, 0.5],
+            "Projection": [0.9, 0.9, 0.0],
+            "Market Projection": [0.8, 0.8, 0.1],
+            "Market EV": [0.5, 0.2, 0.2],
+            "Quote Source": ["book", "book", "book"],
         }
     )
-    assert (
-        bq.apply_rung_book_leg(offers, "NHL", "goals", "ZINB", 0.8, 0.3, {"a": "2026-10-20"}) == 1
-    )
+    dates = {"a": "2026-10-20", "b": "2026-10-20"}
+    assert bq.apply_rung_book_leg(offers, "NHL", "goals", "ZINB", 0.8, 0.3, dates) == 2
     assert offers.loc[1, "Book Gate"] == 0.3 and offers.loc[0, "Market Projection"] == 0.9
     reproduced = 1 - get_odds(0.5, 0.9, "ZINB", 0.8, gate=offers.loc[0, "Book Gate"])
     assert reproduced == pytest.approx(0.42)
     assert offers.loc[0, "Market EV"] == pytest.approx(0.42) and offers.loc[1, "Market EV"] == 0.2
+    # A model mean of 0 has no mass above 0 for a gate to scale, so the row keeps the cell's.
+    assert offers.loc[2, "Book Gate"] == 0.3
 
 
 def test_the_blend_pools_the_per_row_book_gate_when_a_cell_carries_one():

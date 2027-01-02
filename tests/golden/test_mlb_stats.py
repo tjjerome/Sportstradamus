@@ -616,6 +616,8 @@ class _FakeArchive:
     LazyArchive proxy (``__slots__ = ()``) that opens a DuckDB connection on any
     attribute access, so tests swap the module name rather than patch a method."""
 
+    default_totals = {"MLB": 4.20}
+
     def __init__(self, total):
         self._total = total
 
@@ -650,7 +652,7 @@ def test_offense_adjustment_blends_obp_and_market(monkeypatch):
     starter_obp = (5 + 3 + 5 + 3) / (25 + 25)  # pooled (H+BB)/BF over recent starts
     obp_exp = team_obp * park_obp * (starter_obp / stats_mlb.LG_AVG_OBP)
     obp_factor = (1 - stats_mlb.LG_AVG_OBP) / (1 - obp_exp)
-    market_factor = 4.90 / stats_mlb.LG_AVG_TEAM_TOTAL
+    market_factor = 4.90 / _FakeArchive.default_totals["MLB"]
     expected = float(
         np.clip(
             stats_mlb.OBP_ADJ_WEIGHT * obp_factor + stats_mlb.MARKET_ADJ_WEIGHT * market_factor,

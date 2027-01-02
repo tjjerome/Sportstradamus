@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from decimal import Decimal
+from functools import partial
 from itertools import chain
 
 import numpy as np
@@ -21,8 +22,10 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus.blend.ev_stamp import stamp_records
+from sportstradamus.collectors import capture
 from sportstradamus.game_lines import EARLY_WINDOWS
 from sportstradamus.helpers import LazyArchive, team_code
+from sportstradamus.helpers.io import SLEEPER_CAPTURE_DIR
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.model.serve import archive_markets, score_league
@@ -169,6 +172,14 @@ def process_offers(offer_dict, book, stats, *, scored_at: pd.Timestamp) -> list[
     return new_offers
 
 
+def _sleeper_board(markets, scored_at, observed_at):
+    board = pd.DataFrame.from_records(chain.from_iterable(markets.values()))
+    board["Platform"] = "Sleeper"
+    board["Scored At"] = scored_at
+    board["Observed At"] = observed_at
+    return board
+
+
 def score_platform(
     scrape: Callable[[], dict[str, dict[str, list[dict]]]],
     platform: str,
@@ -182,4 +193,16 @@ def score_platform(
     or stalls costs its platform as a scoring raise does. Underdog's ``scrape`` waits on the
     fetch ``prophecize`` starts beside its first stages, and raises that fetch's error here.
     """
-    return process_offers(scrape(), platform, stats, scored_at=scored_at)
+    offers = scrape()
+    if platform == "Sleeper":
+        # The run can start before kickoff and finish fetching the board after it.
+        observed_at = pd.Timestamp.now("UTC").tz_localize(None)
+        for league, markets in offers.items():
+            capture.capture_league(
+                league,
+                platform,
+                partial(_sleeper_board, markets, scored_at, observed_at),
+                SLEEPER_CAPTURE_DIR,
+                scored_at,
+            )
+    return process_offers(offers, platform, stats, scored_at=scored_at)

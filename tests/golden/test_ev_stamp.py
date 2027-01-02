@@ -19,6 +19,7 @@ from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_COLS
 from sportstradamus.model.game_line_model import ScoreDistribution
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
+from sportstradamus.prediction.correlation import select_bet_offers
 
 pytestmark = pytest.mark.usefixtures("blank_consensus")
 
@@ -194,6 +195,62 @@ def test_every_record_carries_the_simulations_price_nan_in_a_league_it_does_not_
     assert "Sim Prob" in HISTORY_COLS
 
 
+def test_a_two_sided_row_names_the_side_the_fit_prices_higher(fit_path):
+    fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
+        "league": "NHL",
+        "kind": "underdog_modified",
+        "book_class": "C",
+        "level": "player",
+        "w_model": 1.0,
+        "cov": [0.04],
+    }
+    pd.DataFrame([fitted]).to_parquet(fit_path)
+    # The model reads each Over at 0.55, and the fit prices each offer at the model's chance.
+    # Ann: the Under pays 2.3, so its 0.45 is worth more than the Over's 0.55 at 1.7. Bob: it
+    # pays 2.0 and is worth less. Cy: the app sells no Under.
+    records = [
+        _record("Ann", "Over", boost_over=1.7, boost_under=2.3, win_prob=0.55) | {"Team": "EDM"},
+        _record("Bob", "Over", boost_over=1.7, boost_under=2.0, win_prob=0.55) | {"Team": "CGY"},
+        _record("Cy", "Over", boost_over=1.7, boost_under=0, win_prob=0.55) | {"Team": "VAN"},
+    ]
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+    gap = logit(records[0]["Fit Prob Low"]) - logit(records[0]["Fit Prob"])
+
+    price_curves({"Underdog": records}, SCORED_AT)
+
+    ann, bob, cy = records
+    assert (ann["Bet"], ann["Boost"]) == ("Under", 2.3)
+    assert (ann["Win Prob"], ann["Offer Fit Prob"]) == pytest.approx((0.45, 0.45))
+    assert ann["Model EV"] == pytest.approx(0.45 * 2.3)
+    assert ann["Kelly"] == pytest.approx((0.45 * 2.3 - 1) / 1.3)
+    # The curve's price of the Under, worth more than its price of the Over.
+    assert ann["Fit Prob"] == pytest.approx(0.45, abs=0.02)
+    assert ann["EV"] == pytest.approx(ann["Fit Prob"] * 2.3)
+    assert ann["EV"] > (1 - ann["Fit Prob"]) * 1.7
+    # The bound sits as far under the new side's price as it sat under the old one's.
+    assert logit(ann["Fit Prob Low"]) - logit(ann["Fit Prob"]) == pytest.approx(gap)
+    for record in (bob, cy):
+        assert (record["Bet"], record["Boost"], record["Win Prob"]) == ("Over", 1.7, 0.55)
+        assert record["Fit Prob"] == pytest.approx(0.55, abs=0.02)
+
+
+def test_an_offer_held_off_the_board_is_priced_at_the_boards_margin():
+    """A lone side's cut is its board's mean, so the same offer reads the same on it and off it."""
+
+    def lone():
+        return _record("Ann", "Over", boost_over=1.7, boost_under=0)
+
+    board = [lone(), *(_record(name, "Over", boost_over=1.75, boost_under=1.9) for name in "BCD")]
+    stamp_records(board, "Underdog", SCORED_AT, _Ladder({}), {})
+    before = [dict(record) for record in board]
+
+    gated = [lone()]
+    stamp_records(gated, "Underdog", SCORED_AT, _Ladder({}), {}, board=board)
+
+    assert gated[0]["EV"] == pytest.approx(board[0]["EV"], rel=1e-12)
+    pd.testing.assert_frame_equal(pd.DataFrame(board), pd.DataFrame(before))
+
+
 @pytest.mark.parametrize("players", [[], ["Ann"]], ids=["alone", "beside_a_players_line"])
 def test_a_team_line_is_stamped_with_no_curve_and_costs_a_players_curve_nothing(players, caplog):
     # A level no model scores: its records carry none of the columns a curve is drawn from.
@@ -238,23 +295,46 @@ def test_the_stamp_preserves_raw_predictions_and_prices_pushes_from_the_shared_c
         assert {key: record[key] for key in was} == was | {"Push Prob": 0.0}
 
 
-def test_an_offer_without_a_curve_keeps_only_its_preliminary_price():
+def test_an_offer_without_a_curve_shows_its_own_price_and_is_never_played():
     # A book fallback without a book distribution leaves the pool empty.
     missing = _record("Ann", "Over") | {"Model Version": BOOK_FALLBACK_VERSION, "Team": "EDM"}
     priced = _record("Bob", "Over") | {"Team": "CGY"}
     records = [missing, priced]
     stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
-    assert missing["Pick"] and missing["Fit Prob"] == 0.5
+    own = {field: missing[field] for field in live_fit.SCORE_COLS}
 
     price_curves({"Underdog": records}, SCORED_AT)
 
-    assert missing["Offer Fit Prob"] == 0.5
-    assert missing["Win Prob"] == 0.6
-    assert not missing["Pick"]
-    assert priced["Pick"]
-    for field in [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob"]:
-        assert np.isnan(missing[field])
-        assert np.isfinite(priced[field])
+    assert {field: missing[field] for field in live_fit.SCORE_COLS} == own
+    assert own["EV"] == pytest.approx(0.5 * UNDERDOG_BOOST_BASELINE)
+    assert np.isnan([missing["Fit Mean"], missing["Fit Median"]]).all()
+    assert [missing["Pick"], priced["Pick"]] == [False, True]
+    # Nor is it a leg of an entry: the search's pool and the ledger's read one rule.
+    board = pd.DataFrame(records).assign(**{"Main Line": True})
+    assert live_fit.playable(board).tolist() == [False, True]
+    assert select_bet_offers(board)["Player"].tolist() == ["Bob"]
+
+
+def test_a_lone_side_priced_under_even_keeps_its_own_offers_price(fit_path):
+    # The board's one pair is an even pick, so the long shot's cut is the nightly table's.
+    nightly = {"league": "NBA", "kind": "underdog_modified", "overround": 0.16}
+    pd.DataFrame([nightly], columns=live_fit.FIT_COLS).to_parquet(fit_path)
+    main = _record("Ann", "Over") | {"Team": "EDM"}
+    # An alternate rung Underdog sells the Over of alone, at 6x.
+    long_shot = _record("Ann", "Over", line=5.5, boost_over=6.0, boost_under=0.0, win_prob=0.1)
+    records = [main, long_shot | {"Team": "EDM"}]
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+    own = {field: records[1][field] for field in live_fit.SCORE_COLS}
+    alone = [dict(main)]
+    price_curves({"Underdog": alone}, SCORED_AT)
+
+    price_curves({"Underdog": records}, SCORED_AT)
+
+    assert {field: records[1][field] for field in live_fit.SCORE_COLS} == own
+    assert records[1]["EV"] == pytest.approx(records[1]["Offer Fit Prob"] * 6.0)
+    for field in (*live_fit.SCORE_COLS, "Fit Mean", "Fit Median"):
+        assert records[0][field] == alone[0][field]
+    assert records[1]["Fit Median"] == records[0]["Fit Median"]
 
 
 def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_path):
@@ -283,7 +363,7 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
             pd.DataFrame(sleeper).assign(Platform="Sleeper"),
         ],
         ignore_index=True,
-    )
+    ).rename(columns={"Boost_Over": "Payout Over", "Boost_Under": "Payout Under"})
 
     price_curves({"Underdog": underdog, "Sleeper": sleeper}, SCORED_AT)
 
@@ -299,7 +379,11 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
         for curve, line, bet in zip(curves, after["Line"], after["Bet"], strict=True)
     ]
     assert after["Fit Prob"].tolist() == pytest.approx(reads, abs=1e-12)
-    assert after["Offer Fit Prob"].tolist() == before["Fit Prob"].tolist()
+    # The curve prices Ann's Under on Underdog over her Over: the row that named the Over
+    # turns, its own offer's price with it.
+    assert after["Bet"].tolist() == ["Under", "Under", "Over", "Over"]
+    own = before["Fit Prob"].where(after["Bet"].eq(before["Bet"]), 1 - before["Fit Prob"])
+    assert after["Offer Fit Prob"].tolist() == pytest.approx(own.tolist(), abs=1e-12)
     # The lower bound keeps its log-odds gap to the price; EV is the price times the payout.
     np.testing.assert_allclose(
         logit(after["Fit Prob Low"]) - logit(after["Fit Prob"]),
@@ -310,9 +394,10 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
     np.testing.assert_allclose(after["EV"], after["Fit Prob"] * payouts, rtol=1e-12)
     for column, read in (("Fit Mean", "mean"), ("Fit Median", "median")):
         assert after[column].tolist() == [getattr(curve, read) for curve in curves]
-    # The curve favours Ann's Under on Underdog, so her pick moves to it.
+    # Both of Ann's Underdog rows now name her Under at one price: one of them is the pick.
     assert before["Pick"].tolist() == [True, False, True, True]
-    assert after["Pick"].tolist() == [False, True, True, True]
+    assert after["Pick"].sum() == 3
+    assert after["Pick"].tolist()[2:] == [True, True]
 
 
 def test_the_board_snapshot_keeps_the_stamp(tmp_path, monkeypatch):

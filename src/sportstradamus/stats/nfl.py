@@ -3,29 +3,34 @@
 import importlib.resources as pkg_resources
 import json
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from http import HTTPStatus
-from urllib.error import HTTPError
 
-import nfl_data_py as nfl
 import nflreadpy as nflr
 import numpy as np
 import pandas as pd
+import requests
 from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers import remove_accents
+from sportstradamus.helpers import remove_accents, stat_cv, stat_dist
 from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
     VOLUME_STATS,
     atomic_write_parquet,
     read_gamelog,
+    read_parquet_safe,
     write_gamelog,
 )
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.text import BOARD_TEAMS
-from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_team_weekly_aggregate
+from sportstradamus.stats import (
+    nfl_fp_team_weekly,
+    nfl_fp_team_weekly_aggregate,
+    nfl_fp_weekly,
+)
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
@@ -35,7 +40,6 @@ from sportstradamus.stats.nfl_columns import (
     NFL_TEAMLOG_COLUMNS,
 )
 from sportstradamus.stats.nfl_comp_profile import (
-    COMP_PRIOR_SEASON_DEPTH,
     compute_comp_profile,
     compute_fp_asof_features,
     lookback_windows,
@@ -123,7 +127,11 @@ NFL_FANTASY_FUMBLE_POINTS = {
     "fantasy points underdog": -2.0,
 }
 
-# nfl-data-py delivers the advanced-stat columns (yards per carry, passer
+# As-of columns a stored row keeps as it was built: today's player table would give an old
+# row today's age, and the flag says what the row was built from.
+_AS_BUILT_ASOF = ["age_asof", "height_asof", "bmi_asof", "public_enrichment_available_asof"]
+
+# nflverse delivers the advanced-stat columns (yards per carry, passer
 # rating, the target-share metrics, ...) as object-dtype numeric strings. Every
 # gamelog column EXCEPT these identifier / categorical / boolean ones is coerced
 # to numeric on load and update (see StatsNFL._coerce_numeric_gamelog); leaving
@@ -143,13 +151,9 @@ _NON_NUMERIC_GAMELOG_COLS = frozenset(
     }
 )
 
-# Volume-normalization budget constants used in get_volume_stats.
-# Values measured from historical gamelog distributions (mean carries /
-# targets for depth-chart players not individually modeled).
+# The rushing budget of get_volume_stats, measured on the historical gamelog.
 _UNMODELED_CARRY_RESERVE: int = 6  # mean carries for rank-3+ rushers per game
-_UNMODELED_TARGET_RESERVE: int = 8  # mean targets for rank-5+ receivers per game
 _CARRY_CAP: int = 40  # absolute single-player carry ceiling per game
-_TARGET_CAP: int = 20  # absolute single-player target ceiling per game
 
 # Gamelog lookback window for data hygiene: drop rows older than this many days
 # (~6 seasons). Keeping more than 6 seasons of NFL data inflates storage and
@@ -177,7 +181,7 @@ _PFR_WEEKLY_COLUMNS: list[str] = [
     "passing_drop_pct",
 ]
 
-# nflverse's FTN charting starts with 2022; import_ftn_data raises on any earlier season.
+# nflverse's FTN charting starts with 2022; load_ftn_charting refuses any earlier season.
 _FTN_FIRST_SEASON: int = 2022
 
 # Play-by-play 0/1 columns the per-game aggregates use as boolean masks.
@@ -247,7 +251,6 @@ class StatsNFL(Stats):
         self.depth_quoted_markets = frozenset(NFL_FANTASY_RECEPTION_POINTS)
         # The season whose plays ``parse_pbp`` holds; None until an update's first parse.
         self.pbp_season: int | None = None
-        self.default_total = 22.668
         self.positions = ["QB", "WR", "RB", "TE"]
         self.league = "NFL"
         self.log_strings = {
@@ -287,7 +290,7 @@ class StatsNFL(Stats):
     def _coerce_numeric_gamelog(self):
         """Coerce numeric-as-string gamelog columns to numeric dtype in place.
 
-        The nfl-data-py advanced-stat columns arrive as object-dtype numeric
+        The nflverse advanced-stat columns arrive as object-dtype numeric
         strings. Uncoerced, they survive base_profile's numeric_only=True
         aggregate by being silently dropped, but crash the short-window
         tail(5).mean() aggregate (no numeric_only argument available). Coerce
@@ -319,6 +322,7 @@ class StatsNFL(Stats):
         ):
             self.players = players
         self._coerce_numeric_gamelog()
+        self._adopt_logged_opener()
 
     def _update(self):
         self.pbp_season = None
@@ -367,8 +371,29 @@ class StatsNFL(Stats):
             self._enrich_team_markets(self.gamelog)
 
         self._coerce_numeric_gamelog()
+        self._recount_passing_first_downs()
 
         write_gamelog("nfl", self.gamelog, self.teamlog, self.players)
+
+    def _recount_passing_first_downs(self):
+        """Take each stored game's passing first downs from the league's period store.
+
+        A row stored before 2027 missed every gain of exactly the distance, and the store
+        reads the season's plays again each night, as nflverse corrects them. A game it does
+        not hold yet keeps the play-by-play's own count.
+        """
+        game = ["season", "week", "player id"]
+        plays = read_parquet_safe(
+            LEAGUES_DIR / "nfl" / "periodlog.parquet", columns=[*game, "passing first downs"]
+        )
+        if plays.empty:
+            return
+        counted = self.gamelog[game].merge(
+            plays.groupby(game, as_index=False)["passing first downs"].sum(), how="left"
+        )["passing first downs"]
+        self.gamelog["passing first downs"] = counted.fillna(
+            self.gamelog["passing first downs"].reset_index(drop=True)
+        ).to_numpy()
 
     def _fetch_player_stats(self):
         cols = [
@@ -655,12 +680,12 @@ class StatsNFL(Stats):
         self._enrich_team_markets(nfl_data, mask=new_mask)
 
     def _load_player_ids(self):
-        skill = nfl.import_ids()
+        skill = nflr.load_ff_playerids().to_pandas()
         skill = skill.loc[skill["position"].isin(["QB", "RB", "WR", "TE"])]
         skill.name = skill.name.apply(remove_accents)
         self.players = skill.loc[(skill["team"] != "FA") & (skill["team"] != "FA*")]
-        # import_ids() codes that differ from the gamelog's. Every current team must map:
-        # an unmapped code reaches _rescale_team_volume as a team the profiles never saw.
+        # Player-id table codes that differ from the gamelog's. Every current team must map:
+        # an unmapped code reaches _rescale_team_carries as a team the profiles never saw.
         self.players.team = self.players.team.replace(
             {
                 "NOS": "NO",
@@ -730,13 +755,14 @@ class StatsNFL(Stats):
         ftn: set[str] = set()
         if season >= _FTN_FIRST_SEASON:
             try:
-                ftn = set(nfl.import_ftn_data([season])["nflverse_game_id"])
-            except HTTPError as exc:
+                ftn = set(nflr.load_ftn_charting(season).to_pandas()["nflverse_game_id"])
+            except ConnectionError as exc:
                 self._raise_unless_unpublished(exc, season)
         try:
             # The rush and rec files publish with this one, and every game has a passer.
-            pfr = set(nfl.import_weekly_pfr("pass", [season])["game_id"])
-        except HTTPError as exc:
+            passing = nflr.load_pfr_advstats(season, stat_type="pass", summary_level="week")
+            pfr = set(passing.to_pandas()["game_id"])
+        except ConnectionError as exc:
             self._raise_unless_unpublished(exc, season)
             pfr = set()
         return ftn, pfr
@@ -871,8 +897,8 @@ class StatsNFL(Stats):
             ftn = None
             if year >= _FTN_FIRST_SEASON:
                 try:
-                    ftn = nfl.import_ftn_data([year])
-                except HTTPError as exc:
+                    ftn = nflr.load_ftn_charting(year).to_pandas()
+                except ConnectionError as exc:
                     self._raise_unless_unpublished(exc, year)
             if ftn is not None:
                 ftn["game_id"] = ftn["nflverse_game_id"]
@@ -888,15 +914,19 @@ class StatsNFL(Stats):
             self.pbp[_PBP_FLAG_COLUMNS] = self.pbp[_PBP_FLAG_COLUMNS].astype(bool)
             self.pbp["redzone"] = (self.pbp["yardline_100"] <= _REDZONE_YARDLINE).astype(bool)
             self.pbp[_PBP_TEAM_COLUMNS] = self.pbp[_PBP_TEAM_COLUMNS].replace(BOARD_TEAMS["NFL"])
-            self.ngs = nfl.import_ngs_data("passing", [year])
-            self.ngs = self.ngs.merge(nfl.import_ngs_data("receiving", [year]), how="outer")
-            self.ngs = self.ngs.merge(nfl.import_ngs_data("rushing", [year]), how="outer")
+            self.ngs = nflr.load_nextgen_stats(year, stat_type="passing").to_pandas()
+            for kind in ("receiving", "rushing"):
+                more = nflr.load_nextgen_stats(year, stat_type=kind).to_pandas()
+                self.ngs = self.ngs.merge(more, how="outer")
             self.ngs["player_display_name"] = self.ngs["player_display_name"].apply(remove_accents)
             try:
-                self.pfr = nfl.import_weekly_pfr("pass", [year])
-                self.pfr = self.pfr.merge(nfl.import_weekly_pfr("rush", [year]), how="outer")
-                self.pfr = self.pfr.merge(nfl.import_weekly_pfr("rec", [year]), how="outer")
-            except HTTPError as exc:
+                self.pfr = nflr.load_pfr_advstats(
+                    year, stat_type="pass", summary_level="week"
+                ).to_pandas()
+                for kind in ("rush", "rec"):
+                    more = nflr.load_pfr_advstats(year, stat_type=kind, summary_level="week")
+                    self.pfr = self.pfr.merge(more.to_pandas(), how="outer")
+            except ConnectionError as exc:
                 self._raise_unless_unpublished(exc, year)
                 # float dtype: an empty object column sums to int 0, which raises on 0/0
                 # where the real frame's numpy scalars give NaN.
@@ -906,7 +936,7 @@ class StatsNFL(Stats):
             self.pfr[["team", "opponent"]] = self.pfr[["team", "opponent"]].replace("LA", "LAR")
             self.pbp_season = year
 
-    def _raise_unless_unpublished(self, exc: HTTPError, season: int) -> None:
+    def _raise_unless_unpublished(self, exc: ConnectionError, season: int) -> None:
         """Re-raise ``exc`` unless it is a file of this season nflverse has not published yet.
 
         nflverse creates a season's FTN charting and weekly PFR files only after its
@@ -914,14 +944,18 @@ class StatsNFL(Stats):
         Past the grace window, or for a season before this one, a 404 means the release
         moved, so it fails loud.
         """
+        # nflreadpy raises one ConnectionError for every failed download; only its cause tells
+        # a missing file from a dropped connection.
+        cause = exc.__cause__
         season_age = datetime.today().date() - self.season_start
         if (
-            exc.code != HTTPStatus.NOT_FOUND
+            not isinstance(cause, requests.HTTPError)
+            or cause.response.status_code != HTTPStatus.NOT_FOUND
             or season != self.season_start.year
             or season_age > timedelta(days=NFLVERSE_PUBLISH_GRACE_DAYS)
         ):
             raise exc
-        logger.warning("nflverse file not published yet, backfilling without it: %s", exc.url)
+        logger.warning("nflverse file not published yet, backfilling without it: %s", exc)
 
     def build_comp_profile(self, target_game_date: date | None = None) -> pd.DataFrame:
         """Build the NFL player comp profile from per-game FP snapshots + PBP aggregates.
@@ -1032,18 +1066,12 @@ class StatsNFL(Stats):
         return int(row["season"]), int(row["week"])
 
     def _schedule_index(self) -> pd.DataFrame:
-        """Cached ``(gameday, season, week)`` index spanning the comp lookback."""
+        """Cached ``(gameday, season, week)`` index of every season on record."""
         if self._sched_index is None:
             if self.snapshot_only_rebuild:
                 sched = self.gamelog[["gameday", "season", "week"]].copy()
             else:
-                years = list(
-                    range(
-                        self.season_start.year - COMP_PRIOR_SEASON_DEPTH,
-                        self.season_start.year + 2,
-                    )
-                )
-                sched = nflr.load_schedules(years).to_pandas()
+                sched = nflr.load_schedules(True).to_pandas()
             sched = sched.dropna(subset=["gameday", "season", "week"]).copy()
             sched["gameday"] = pd.to_datetime(sched["gameday"]).dt.date
             self._sched_index = (
@@ -1068,7 +1096,7 @@ class StatsNFL(Stats):
 
         Returns ``(None, None)`` when the team-data fetcher hasn't
         backfilled any snapshots for the lookback windows -- the existing
-        nfl_data_py-derived teamlog aggregates carry the run alone, so
+        play-by-play-derived teamlog aggregates carry the run alone, so
         production stays live on mixed-fill data.
         """
         season, target_week = self._lookup_season_week(date)
@@ -1116,6 +1144,48 @@ class StatsNFL(Stats):
         )
         self._fp_asof_cache[key] = frame
         return frame
+
+    @cached_property
+    def _fp_features_by_week(self) -> pd.DataFrame:
+        """Every logged week's ``{col}_asof`` columns, a row per season, week and player."""
+        nfl_fp_weekly.enable_snapshot_cache()
+        nfl_fp_team_weekly.enable_snapshot_cache()
+        weeks = self.gamelog[["season", "week"]].drop_duplicates().astype(int)
+        frames = {
+            (season, week): compute_fp_asof_features(
+                season, week, snapshot_only=True, player_col="Player"
+            )
+            for season, week in tqdm(
+                weeks.itertuples(index=False), total=len(weeks), desc="Restating weeks"
+            )
+        }
+        return pd.concat(
+            {week: frame for week, frame in frames.items() if frame is not None},
+            names=["season", "week"],
+        )
+
+    def restate_stored_rows(self, matrix: pd.DataFrame) -> pd.DataFrame:
+        """Read a stored matrix's FantasyPoints columns again, each row as of its own week.
+
+        A matrix only gains rows, so without this a change in how a column is computed
+        reaches the new weeks alone and the model trains on two meanings of it. A row
+        whose week's tables this box does not hold stays as it was stored.
+        """
+        days = self.gamelog[["gameday", "season", "week"]].drop_duplicates("gameday")
+        keys = matrix[["Player"]].assign(gameday=pd.to_datetime(matrix["Date"]))
+        keys = keys.merge(days.assign(gameday=pd.to_datetime(days["gameday"])), how="left")
+        now = self._fp_features_by_week.drop(columns=_AS_BUILT_ASOF, errors="ignore")
+        now = now.add_prefix("Player ")
+        now = now[now.columns.intersection(matrix.columns)]
+        rows = keys.join(now, on=["season", "week", "Player"])[now.columns].fillna(0)
+        held = pd.MultiIndex.from_frame(keys[["season", "week"]]).isin(
+            now.index.droplevel("Player")
+        )
+        return matrix.assign(
+            **rows.set_axis(matrix.index).where(
+                pd.Series(held, index=matrix.index), matrix[now.columns]
+            )
+        )
 
     def _compute_comps(self, target_game_date: date | None = None) -> None:
         """Build comps from loaded data at runtime (no JSON I/O).
@@ -1188,8 +1258,15 @@ class StatsNFL(Stats):
         weights = NFL_FANTASY_WEIGHTS | {"receptions": reception_points}
         return ComboSpec(marginals=tuple((sub, weights[sub]) for sub in components))
 
-    def check_combo_markets(self, market: str, player: str, date: date) -> int:
-        return 0  # combo-market EV pending reimplementation
+    def check_combo_markets(self, market: str, player: str, date: str) -> float:
+        """Sum of the books' archived means for a ``combo_props`` market's components.
+
+        0, which the caller reads as no number, for any other market and where the books
+        left a component out.
+        """
+        dist = stat_dist.get(self.league, {}).get(market, "Gamma")
+        cv = stat_cv.get(self.league, {}).get(market, 1)
+        return self._combo_market_ev(market, date, player, dist, cv)
 
     def get_volume_stats(self, offers: dict, date: date) -> None:
         for market in self.volume_stats:
@@ -1202,43 +1279,32 @@ class StatsNFL(Stats):
             ):
                 return
 
-            # attempts is the pass-volume budget carries and targets divide, not
-            # itself a share of one, so it takes no team rescale.
-            if market != "attempts":
+            # Only carries share a team budget: it keeps backs who may not play from being
+            # served a workload. A team's listed receivers draw all but about two of its
+            # targets, so theirs stand as the model reads them.
+            if market == "carries":
                 teams = self.playerProfile.loc[self.playerProfile["team"] != 0].groupby("team")
                 for team, team_df in teams:
-                    self._rescale_team_volume(market, team, team_df)
+                    self._rescale_team_carries(team, team_df)
             self.playerProfile.fillna(0, inplace=True)
 
         # Defragment after 3-market loop's sequential .join / .loc column inserts.
         self.playerProfile = self.playerProfile.copy()
 
-    def _rescale_team_volume(self, market, team, team_df):
-        """Redistribute one team's carries or targets onto its share of team plays.
+    def _rescale_team_carries(self, team, team_df):
+        """Redistribute one team's carries onto the plays it does not pass on.
 
-        Budget constraints:
-            carries:  total ≈ plays_per_game − proj_attempts − _UNMODELED_CARRY_RESERVE
-            targets:  total ≈ proj_attempts − _UNMODELED_TARGET_RESERVE
+        One quarterback plays a game, so the most any listed passer throws is the team's
+        passing; where the board lists none, the team's own pass rate stands for it.
         """
         plays = self.teamProfile.loc[team, "plays_per_game"]
-        if "proj attempts mean" in self.playerProfile.columns:
-            proj_attempts = self.playerProfile.loc[
-                self.playerProfile["team"] == team, "proj attempts mean"
-            ].sum()
-        else:
+        proj_attempts = team_df["proj attempts mean"].max()
+        if not proj_attempts:
             proj_attempts = plays * self.teamProfile.loc[team, "pass_rate"]
-
-        if market == "carries":
-            cap = _CARRY_CAP
-            budget = plays - proj_attempts - _UNMODELED_CARRY_RESERVE
-        else:  # targets
-            cap = _TARGET_CAP
-            budget = proj_attempts - _UNMODELED_TARGET_RESERVE
-
         apply_volume_budget(
             self.playerProfile,
-            market,
+            "carries",
             team_df.index,
-            target=max(budget, len(team_df)),
-            per_player_cap=cap,
+            target=max(plays - proj_attempts - _UNMODELED_CARRY_RESERVE, len(team_df)),
+            per_player_cap=_CARRY_CAP,
         )

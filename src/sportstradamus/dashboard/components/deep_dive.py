@@ -39,7 +39,7 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import oracle_scroll, script_stats
+from sportstradamus.dashboard.components.hero import oracle_scroll, script_stats, tap_note
 from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
@@ -257,26 +257,31 @@ def _lean_color(delta: float, bet: str) -> str:
     return GREEN if (delta > 0) == (bet == "Over") else RED_TEXT
 
 
+def _strip_cell(title: str, face: str) -> str:
+    """One mark of the context strip, its words on hover and, by a tap or Enter, under it."""
+    return tap_note(f'<span title="{title}">{face}</span>', title)
+
+
 def _total_cell(row: pd.Series, strip: dict | None) -> str:
     """Σ and the implied team total, then its move off the season's average, arrowed."""
     ou = row.get("O/U")
     if not (pd.notna(ou) and isinstance(ou, int | float)):
-        return '<span title="Implied team total">Σ —</span>'
+        return _strip_cell("Implied team total", "Σ —")
     delta = ""
     if strip and not pd.isna(strip["baseline_total"]):
         move = ou - strip["baseline_total"] / 2
         arrow = "▲" if move >= 0 else "▼"
         color = _lean_color(move, str(row.get("Bet")))
         delta = f'<span style="color:{color}">{arrow}{abs(move):.1f}</span>'
-    return f'<span title="Implied team total, vs its season average">Σ {ou:.1f}{delta}</span>'
+    return _strip_cell("Implied team total, vs its season average", f"Σ {ou:.1f}{delta}")
 
 
 def _win_cell(row: pd.Series) -> str:
     """The moneyline's chance the row's team wins, as a filled ring."""
     p = row["Moneyline"]
-    team = _esc_field(row, "Team")
+    title = f"{_esc_field(row, 'Team')} win chance"
     if pd.isna(p):
-        return f'<span title="{team} win chance">◯ —</span>'
+        return _strip_cell(title, "◯ —")
     ring = (
         f'<svg viewBox="0 0 20 20" width="{_RING_PX}" height="{_RING_PX}">'
         f'<circle cx="10" cy="10" r="{_RING_R}" fill="none" stroke="{BORDER}" stroke-width="3"/>'
@@ -284,19 +289,17 @@ def _win_cell(row: pd.Series) -> str:
         f'pathLength="100" stroke-dasharray="{p * 100:.1f} 100" '
         'transform="rotate(-90 10 10)"/></svg>'
     )
-    return f'<span title="{team} win chance">{ring}{p:.0%}</span>'
+    return _strip_cell(title, f"{ring}{p:.0%}")
 
 
 def _defense_cell(row: pd.Series) -> str:
     """The shield and how far the opponent's defense lets this stat run over its average."""
+    title = "Opponent defense vs position"
     v = row.get("DVPOA")
     if not (pd.notna(v) and isinstance(v, int | float)):
-        return f'<span title="Opponent defense vs position">{_SHIELD}—</span>'
+        return _strip_cell(title, f"{_SHIELD}—")
     color = _lean_color(v, str(row.get("Bet")))
-    return (
-        f'<span title="Opponent defense vs position">{_SHIELD}'
-        f'<span style="color:{color}">{v * 100:+.1f}%</span></span>'
-    )
+    return _strip_cell(title, f'{_SHIELD}<span style="color:{color}">{v * 100:+.1f}%</span>')
 
 
 def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
@@ -309,8 +312,11 @@ def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
     shape = strip["shape"] if strip else None
     shape_title = f"{SHAPE_DISPLAY.get(str(shape), '')}: {SHAPE_HELP}"
     glyph = (
-        f'<span title="{shape_title}" role="img" aria-label="{shape_title}">'
-        f"{game_shape_glyph(str(shape), size=_STRIP_GLYPH_SIZE)}</span>"
+        tap_note(
+            f'<span title="{shape_title}" role="img" aria-label="{shape_title}">'
+            f"{game_shape_glyph(str(shape), size=_STRIP_GLYPH_SIZE)}</span>",
+            shape_title,
+        )
         if shape
         else ""
     )
@@ -355,7 +361,7 @@ def close_detail() -> None:
 def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     """The offer-detail dialog for ``row``; ``filtered`` is the pool its Correlated tab draws on."""
     if len(st.session_state.detail_stack) > 1 and st.button(
-        ":material/arrow_back:", help="Back", type="tertiary"
+        "Back", icon=":material/arrow_back:", key="detail_back", help="Back", type="tertiary"
     ):
         st.session_state.detail_stack.pop()
         st.rerun()

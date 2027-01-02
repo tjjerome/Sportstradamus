@@ -38,9 +38,10 @@ _EDGE_CAPTURED_HELP = (
 def by_side_grid(stats: pd.DataFrame, priced: pd.DataFrame, split: str) -> pd.DataFrame:
     """``stats`` (a ``realized.by_split`` result) under ``split``, shaped for the themed grid.
 
-    One row per (key, side), keys ascending and Over before Under. The first column is the
-    split's label and holds the ``key``; ``Hit%`` / ``Breakeven%`` / ``Model%`` / ``Book%``
-    / ``ROI`` are the fractions in percentage points. ``Edge captured`` is ``(hit_rate -
+    One row per (key, side), keys ascending, Over before Under and a game line's other sides
+    (Away, Home) after them. The first column is the split's label and holds the ``key``;
+    ``Hit%`` / ``Breakeven%`` / ``Model%`` / ``Book%`` / ``ROI`` are the fractions in
+    percentage points. ``Edge captured`` is ``(hit_rate -
     book_rate) / (pred_rate - book_rate)`` read from ``priced``, ``by_split`` of the same legs
     less those no book priced, so all three rates are of one set of legs. It is NaN (a blank
     cell) where no leg has a book price or the model claims less than ``_EDGE_CLAIM_MIN`` over
@@ -52,8 +53,9 @@ def by_side_grid(stats: pd.DataFrame, priced: pd.DataFrame, split: str) -> pd.Da
         how="left",
         suffixes=("", "_priced"),
     )
+    sides = [*_SIDE_ORDER, *sorted(set(rows["side"]).difference(_SIDE_ORDER))]
     rows = (
-        rows.assign(side=pd.Categorical(rows["side"], _SIDE_ORDER))
+        rows.assign(side=pd.Categorical(rows["side"], sides))
         .sort_values(["key", "side"])
         .reset_index(drop=True)
     )

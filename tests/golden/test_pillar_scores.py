@@ -472,6 +472,32 @@ def _fuse_dpo(splits: dict) -> dict:
     return fusion.step_fuse_predictions(decoded, splits, "DPO", CV, 0.0, "crps")
 
 
+def _fuse_zinb(splits: dict, hist_gate: float) -> dict:
+    n = len(splits["B_validation"])
+    decoded = {
+        "ev": MODEL_EV,
+        "ev_validation": np.full(n, 4.0),
+        "alpha_validation": None,
+        "r": np.full(3, 5.0),
+        "r_validation": np.full(n, 5.0),
+        "gate_test": np.full(3, 0.4),
+        "gate_validation": np.full(n, 0.4),
+    }
+    return fusion.step_fuse_predictions(decoded, splits, "ZINB", CV, hist_gate, "nll")
+
+
+def test_zero_inflated_weight_is_fitted_on_the_gate_it_is_applied_with():
+    """A cell that never saw a zero still blends its model's gate, so its weight's fit must too."""
+    splits = _splits(40, players=[f"player-{i}" for i in range(40)])
+
+    never_zero, barely_zero = _fuse_zinb(splits, 0.0), _fuse_zinb(splits, 1e-9)
+
+    assert never_zero["model_weight"] == pytest.approx(barely_zero["model_weight"], abs=1e-4)
+    np.testing.assert_allclose(
+        never_zero["gate_blend_test"], barely_zero["gate_blend_test"], atol=1e-4
+    )
+
+
 @pytest.mark.parametrize(
     ("fuse", "fitter"),
     [(_fuse_skewnormal, "fit_blend_weight"), (_fuse_dpo, "fit_dpo_weight")],

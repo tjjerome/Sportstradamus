@@ -22,14 +22,15 @@ import datetime
 import importlib.resources as pkg_resources
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial, partialmethod
+from pathlib import Path
 
 import click
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import clv, data, simulation
-from sportstradamus.blend.ev_stamp import price_curves
+from sportstradamus import clv, data, realized, simulation
+from sportstradamus.blend.ev_stamp import price_curves, stamp_records
 from sportstradamus.blend.game_app_replay import captured_slate_starts
 from sportstradamus.blend.game_lines import forecasts
 from sportstradamus.blend.game_validation import game_replay_starts
@@ -52,6 +53,7 @@ from sportstradamus.helpers import (
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     GAME_APP_REPLAY_DIR,
+    GATED_OFFERS_PATH,
     SCRIPT_COLS,
     UNDERDOG_CAPTURE_DIR,
     read_history,
@@ -63,6 +65,7 @@ from sportstradamus.helpers.io import (
 from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.stages import Stages
 from sportstradamus.history_schema import HISTORY_COLS, HISTORY_RETENTION_DAYS, PREDICTION_KEY
+from sportstradamus.model import offer_records
 from sportstradamus.model.feature_log import prune_feature_log
 from sportstradamus.prediction.correlation import find_correlation
 from sportstradamus.prediction.game_replay_capture import capture_app_board
@@ -350,6 +353,15 @@ def main(progress, contest_variant, log_level):
     stages.run("archive write", archive.write)
     if records:
         snapshot_offers, published_at = published or (None, None)
+        captured = stages.run(
+            "entry replay board",
+            capture_board,
+            snapshot_offers,
+            corr_sink,
+            scored_at,
+            published_at,
+            needs=["publish"],
+        )
         # After the flush, or the snapshot misses the ladder rungs this run just staged.
         stages.run(
             "line movement",
@@ -377,17 +389,18 @@ def main(progress, contest_variant, log_level):
             needs=["publish"],
         )
         stages.run("ledger pool", write_ledger_pool, records, needs=["fit curves"])
-        captured = stages.run(
-            "entry replay board",
-            capture_board,
-            snapshot_offers,
-            corr_sink,
+        if captured and (slot := due_slot(pd.Timestamp.now("UTC"))):
+            stages.run(f"ledger {slot}", commit_slot, slot)
+        stages.run(
+            "gated offers",
+            record_gated_offers,
+            records,
+            stats,
             scored_at,
             published_at,
             needs=["publish"],
+            optional=True,
         )
-        if captured and (slot := due_slot(pd.Timestamp.now("UTC"))):
-            stages.run(f"ledger {slot}", commit_slot, slot)
     stages.run("prune feature log", prune_feature_log, optional=True)
     stages.finish()
     logger.info("Success!")
@@ -454,6 +467,11 @@ def _build_entries(
     )
     for league, level in sorted(lost):
         logger.warning(f"{platform} {league} {level} lines scored but none reached the board")
+    return _as_posted(offers, platform), parlays, corr, stories
+
+
+def _as_posted(offers: pd.DataFrame, platform: str) -> pd.DataFrame:
+    """A platform's scored offers under the board's market names, at the boost the app shows."""
     offers = _name_markets(offers, platform)
     if platform == "Underdog":
         # model_prob pre-multiplied Boost by UNDERDOG_BOOST_BASELINE so that
@@ -466,7 +484,7 @@ def _build_entries(
         players = offers["Market Level"].eq("player")
         offers.loc[players, "Boost"] = offers.loc[players, "Boost"] / UNDERDOG_BOOST_BASELINE
     offers["Platform"] = platform
-    return offers, parlays, corr, stories
+    return offers
 
 
 def _publish(
@@ -594,10 +612,11 @@ def record_history(
     published_at: pd.Timestamp,
     *,
     slate_starts: pd.Series | None = None,
+    path: Path | None = None,
 ) -> None:
     logger.info("Checking historical predictions")
 
-    history = read_history()
+    history = read_history(path)
     if history.empty:
         history = pd.DataFrame(columns=HISTORY_COLS)
 
@@ -634,6 +653,11 @@ def record_history(
                 all_df["Game Market"].notna()
             )
         new_df = all_df.reindex(columns=HISTORY_COLS)
+        new_df["Uncut Win Prob"] = new_df["Uncut Win Prob"].astype("float32")
+        new_df["Board Bet"] = new_df["Bet"]
+        # History is the model's record: a row the board named at the side the fit valued
+        # higher is stored at the side the model took, as every reader of it scores.
+        new_df = realized.on_model_sides(new_df)
     else:
         new_df = pd.DataFrame()
 
@@ -662,7 +686,31 @@ def record_history(
         (datetime.datetime.today().date() - datetime.timedelta(days=HISTORY_RETENTION_DAYS))
         <= gameDates
     ]
-    write_history(history)
+    write_history(history, path)
+
+
+def record_gated_offers(
+    boards: dict[str, list[dict]],
+    stats: dict,
+    scored_at: pd.Timestamp,
+    published_at: pd.Timestamp,
+) -> None:
+    """Keep what the unquoted gate dropped this run (``offer_records.gated_records``).
+
+    Stored as history's own rows are, after the board is out and in ``GATED_OFFERS_PATH``, each
+    stamped at the margins of its platform's board in ``boards``. ``Fit Prob`` and ``EV`` are the
+    offer's own price, history's ``Offer Fit Prob``: a gated line steers no curve, since in the
+    curves' input it would move the published prices. ``Pick`` ranks these offers among
+    themselves. An offer a book quoted in one run and not in another is in both files; history's
+    row is the bet.
+    """
+    gated = []
+    for platform, records in offer_records.gated_records.items():
+        if records:
+            stamp_records(records, platform, scored_at, archive, stats, board=boards[platform])
+            gated.append(_as_posted(pd.DataFrame(records), platform))
+    if gated:
+        record_history(gated, pd.DataFrame(), scored_at, published_at, path=GATED_OFFERS_PATH)
 
 
 def recordable_rows(

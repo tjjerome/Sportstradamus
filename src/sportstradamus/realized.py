@@ -18,9 +18,11 @@ from itertools import pairwise
 
 import numpy as np
 import pandas as pd
+from scipy.special import expit, logit
 
 from sportstradamus.analysis import annotate_offer_outcomes
-from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
+from sportstradamus.helpers import MAX_FAVORED_PAYOUT, UNDERDOG_BOOST_BASELINE, platform_payout
+from sportstradamus.helpers.distributions import leg_kelly
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # 30 matches the graduation window; 90 gives the payout bands enough legs to read.
@@ -104,6 +106,117 @@ def lower_bound_clears(fit_prob_low: pd.Series, payout: pd.Series) -> pd.Series:
     side can be recommended at. A side the fit did not price has no bound and never clears it.
     """
     return (fit_prob_low * payout >= 1) & in_recommended_band(payout)
+
+
+# What a stored row says of the side its ``Bet`` names: each source's chance of it, and on a
+# graded row whether it won.
+_BET_SIDE_VALUES = [
+    "Win Prob",
+    "Uncut Win Prob",
+    "Market Prob",
+    "Close Market Prob",
+    "Book Prob",
+    "Book Mean",
+    "Sim Prob",
+    "Standalone Prob",
+    "Offer Fit Prob",
+    "Hit",
+]
+# The EV fit's price of the side a row names (``live_fit.SCORE_COLS``).
+_FIT_PRICE = ["Fit Prob", "Fit Prob Low", "EV"]
+
+
+def other_payout(history: pd.DataFrame) -> pd.Series:
+    """The full decimal payout of the side each row does not name; 0 or NaN where none is stored."""
+    return history["Payout Under"].where(history["Bet"].eq("Over"), history["Payout Over"])
+
+
+def fit_price_of_other_side(offers: pd.DataFrame, payout: pd.Series) -> pd.DataFrame:
+    """The EV fit's price of each offer's other side, at that side's full decimal ``payout``.
+
+    The fit prices an offer in Over space, so the other side's chance is the complement. Its
+    lower bound sits as far under it in log odds: the fit's error is the offer's, whichever
+    side is named.
+
+    Returns:
+        ``Fit Prob``, ``Fit Prob Low`` and ``EV`` on ``offers``' index.
+    """
+    prob = offers["Fit Prob"].astype(float)
+    low = expit(logit(offers["Fit Prob Low"].astype(float)) - 2 * logit(prob))
+    return pd.DataFrame({"Fit Prob": 1 - prob, "Fit Prob Low": low, "EV": (1 - prob) * payout})
+
+
+def _at_other_side(history: pd.DataFrame, turn: pd.Series) -> pd.DataFrame:
+    """``history`` with the rows in ``turn`` named at their other side, which the app sold.
+
+    ``Bet`` and ``Boost`` become that side's, each chance its complement, each closing-line
+    move its negative, and the fit's price, the model's EV and Kelly are priced again.
+    """
+    history = history.copy()
+    rows, payout = history.loc[turn], other_payout(history).where(turn)
+    history.loc[turn, "Bet"] = np.where(rows["Bet"].eq("Over"), "Under", "Over")
+    history.loc[turn, "Boost"] = payout[turn] / np.where(
+        rows["Platform"].eq("Underdog"), UNDERDOG_BOOST_BASELINE, 1.0
+    )
+    values = history.columns.intersection(_BET_SIDE_VALUES)
+    # Settled offers hold Hit as a flag: its complement stays one.
+    history.loc[turn, values] = (1 - rows[values]).astype(rows[values].dtypes)
+    moves = history.columns.intersection(["Market CLV", "Model CLV"])
+    history.loc[turn, moves] = -rows[moves]
+    history.loc[turn, _FIT_PRICE] = fit_price_of_other_side(rows, payout[turn])
+    model_ev = history["Win Prob"] * payout
+    history.loc[turn, "Model EV"] = model_ev[turn]
+    history.loc[turn, "Kelly"] = leg_kelly(model_ev, payout)[turn.to_numpy()]
+    return history
+
+
+def on_sold_sides(history: pd.DataFrame) -> pd.DataFrame:
+    """Stored player rows naming a side their app never sold, turned to the side it did.
+
+    Scoring once named the model's side whether or not the app posted it (``Boost == 0``).
+    Such a row is turned (``_at_other_side``) where history holds the other side's payout
+    (rows scored from 2026-10-05). A row with no stored payout says nothing of what could be
+    bet and is dropped. ``history`` itself comes back when it holds no such row.
+    """
+    unsold = history["Market Level"].eq("player") & history["Boost"].eq(0)
+    if not unsold.any():
+        return history
+    turn = unsold & other_payout(history).gt(0)
+    kept = ~unsold | turn
+    return _at_other_side(history.loc[kept], turn.loc[kept])
+
+
+def on_model_sides(offers: pd.DataFrame) -> pd.DataFrame:
+    """Player rows at the side the model favoured, wherever the app sold that side too.
+
+    The board names a two-sided row at the other side where the fit valued it higher
+    (``ev_stamp``); the model's own bet there is the side it read over a half, at that side's
+    payout, and history keeps that one (``prediction.cli.record_history``), so every reader
+    of it scores the model's bets. A row whose app sold no other side is left as it is.
+    """
+    against = (
+        offers["Market Level"].eq("player")
+        & offers["Win Prob"].lt(0.5)
+        & other_payout(offers).gt(0)
+    )
+    return _at_other_side(offers, against)
+
+
+def valued_higher_at_other_side(offers: pd.DataFrame) -> pd.Series:
+    """Which player offers the fit values higher at the side they do not name.
+
+    The board names such an offer at that side (``ev_stamp``). An offer nothing moved off the
+    app's price is worth the same on both sides, one over its overround, so rounding alone
+    marks none; nor is a side the app does not sell worth anything.
+    """
+    other_ev = fit_price_of_other_side(offers, other_payout(offers))["EV"]
+    ev = offers["EV"].astype(float)
+    return offers["Market Level"].eq("player") & other_ev.gt(ev) & ~np.isclose(other_ev, ev)
+
+
+def on_board_sides(offers: pd.DataFrame) -> pd.DataFrame:
+    """Player rows at the side a board names them at: the one the fit values higher."""
+    return _at_other_side(offers, valued_higher_at_other_side(offers))
 
 
 def last_scored_lines(history: pd.DataFrame) -> pd.Series:
@@ -237,7 +350,9 @@ def by_split(offers: pd.DataFrame) -> pd.DataFrame:
 
     ``split`` names a grouping and ``key`` the offer's value in it: side (key ``"all"``),
     league, platform, alt_line, payout_band, cell (``League/Market``), model_version (NaN
-    reads ``"legacy"``) or quote (``Quote``). No windows or cohorts: callers slice first.
+    reads ``"legacy"``) or quote (``Quote``). ``side`` is the offer's ``Bet``, or on a game line
+    the option it names (``Game Outcome``: ``"Under"``, ``"Away"``). No windows or cohorts:
+    callers slice first.
 
     Returns:
         One row per group: ``split``, ``key``, ``side``, ``n``, ``hit_rate``, ``pred_rate``
@@ -258,16 +373,22 @@ def by_split(offers: pd.DataFrame) -> pd.DataFrame:
         "model_version": offers["Model Version"].fillna("legacy"),
         "quote": offers["Quote"],
     }
-    long = offers.assign(**split_keys).melt(
-        id_vars=["Bet", "Hit", "Win Prob", "Market Prob", "Payout", "Unit"],
+    side = offers["Bet"]
+    if "Game Outcome" in offers:
+        # A game line's Bet reads "Over" for "this option hits"; the option it names is its side.
+        # Cast first: with no game line in the frame the column is all NaN, a float one.
+        option = offers["Game Outcome"].astype("string").str.replace("_", " ").str.capitalize()
+        side = side.where(option.isna(), option.astype(object))
+    long = offers.assign(Side=side, **split_keys).melt(
+        id_vars=["Side", "Hit", "Win Prob", "Market Prob", "Payout", "Unit"],
         value_vars=list(split_keys),
         var_name="split",
         value_name="key",
     )
     return (
-        _realized_stats(long.groupby(["split", "key", "Bet"]))
+        _realized_stats(long.groupby(["split", "key", "Side"]))
         .reset_index()
-        .rename(columns={"Bet": "side"})
+        .rename(columns={"Side": "side"})
     )
 
 

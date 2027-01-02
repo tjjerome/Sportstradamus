@@ -151,8 +151,7 @@ strategy catalog (`training/model_strategy/specs.py`): for SkewNormal cells the 
 `target_normalization` ∈ {ratio_meanyr, centered_additive_mean10,
 centered_additive_eb_meanyr_k10, ratio_projvol}, `dist_training_loss` ∈ {crps, nll},
 `sn_param` ∈ {direct, centered}, `blending` ∈ {crps, crps_1se, nll} and `posthoc` ∈ {none,
-prob_recal_isotonic, prob_recal_platt, prob_recal_book_citl, roe_mean, isotonic_mean,
-cdf_recal_isotonic}; count families carry their own axes. Every corner trains holdout-blind and
+prob_recal_isotonic, roe_mean, isotonic_mean, cdf_recal_isotonic}; count families carry their own axes. Every corner trains holdout-blind and
 is scored on a cross-fit gate row, so the board's `ships` flag is optimistic (memory
 `crossfit_board_ships_optimistic`) and its `slack`/`discounted_slack` is the ranking signal.
 Board rows are matrix-scoped (`matrix_hash` column): every NFL row in

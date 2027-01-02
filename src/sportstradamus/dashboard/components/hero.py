@@ -82,6 +82,13 @@ def legend_mark(glyph: str, color: str, name: str) -> str:
     )
 
 
+def tap_note(face: str, note: str) -> str:
+    """``face`` as a disclosure that opens ``note`` under it, both HTML: the route to a mark's
+    hover title by a tap, or by Enter on it. The browser's own marker is the cue.
+    """
+    return f"<details><summary>{face}</summary><div>{note}</div></details>"
+
+
 @dataclass(frozen=True)
 class Stat:
     """One cell of a :func:`stat_strip`.

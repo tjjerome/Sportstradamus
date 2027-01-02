@@ -19,12 +19,16 @@ League activity — which leagues `confer` polls and `prophecize`/`meditate` upd
 is derived automatically from the Odds API events feed, so season starts and ends
 need no manual edits. The feed's opening night is captured once a season, when a
 league comes back from an off-season (more than 60 days between games), and is kept
-through breaks and idle spells. `Stats.adopt_feed_opener` (run by `Stats.update`, and by
-`meditate --full-rebuild` after `load()`) adopts it as the season start only when it
-falls more than 300 days after the hand-set `season_start` constant in the
-Stats class: a nearer one was captured inside the season the constant already
-names, and the constant stands. To force a gamelog update in the offseason, set
-`SPORTSTRADAMUS_FORCE_UPDATE=1`.
+through breaks and idle spells. `Stats.load` starts the season on the gamelog's latest
+opening day (its last game day after more than 60 days without one), and
+`Stats.adopt_feed_opener` (run by `Stats.update`, and by `meditate --full-rebuild` after
+`load()`) moves it to the feed's opening night only when that falls more than 300 days
+later: a nearer one was captured inside the season the log already holds. The date typed
+in each Stats class is read only by a box with no gamelog of the league, and by
+`meditate`'s first check that a league is in season. At a season's turn the feed is the
+only way in: with its snapshot missing or stale the log's last season stands until the
+next `confer` refreshes it. To force a
+gamelog update in the offseason, set `SPORTSTRADAMUS_FORCE_UPDATE=1`.
 
 Pre-season is never priced: a game dated before the feed's opening night for its
 league is archived and not scored (`_in_season_markets` in `model/serve.py`).
@@ -78,11 +82,11 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 
 | Job | Cadence | Limit | Purpose |
 |---|---|---|---|
-| `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
+| `prophecize` | hourly, 8am–8pm | 25 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
-| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
+| `reflect` | nightly 2am | 3 h | grade history and the gated offers, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the game-line spreads, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
-| `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
+| `vigil` | every 10 min, game hours | 5 min | each game's lines once, 66 to 94 min before its start: ahead of the last `prophecize` run that can record it and of its training read; no-op tick when nothing is due or spooled |
 
 `meditate` has no cron line: it runs by hand on the dev box as `poetry run sportstradamus meditate --sync
 [args]`. In a terminal it draws a live view of the run: each league's update, a bar of trained
@@ -102,9 +106,9 @@ A job runs as named stages (`helpers/stages.py`). A stage that raises is logged 
 traceback and the stages after it still run; a stage that needs a failed one's output is
 skipped; the job then exits 1. Past its limit a job starts no optional stage, while its core
 stages finish, so a late board still publishes. The optional stages are `prophecize`'s
-`captures` and `prune feature log`, `reflect`'s upkeep, and `meditate`'s `savant fetch` and
-each `train <league> <market>`, whose leftover cells wait for the next run; `confer` has
-none. A run still going at twice its limit is killed.
+`captures`, `gated offers` and `prune feature log`, `reflect`'s upkeep, and `meditate`'s
+`savant fetch` and each `train <league> <market>`, whose leftover cells wait for the next run;
+`confer` has none. A run still going at twice its limit is killed.
 
 Every ping carries a `?rid=` run ID and a body opening `job=<job> host=<host>
 status=<verdict> duration=… limit=…`, then the run's stages as
@@ -156,6 +160,12 @@ makes requests.
 - `gate status`, due the 1st: the Gate-2 promote/demote PR against `main`
   (`scripts/gate_status_update.sh`); needs `gh` auth. It needs the night's `live metrics`.
 - `headshots`, due the 1st: refreshes the player-headshot cache the constellation card draws.
+
+Before scoring, `prophecize` saves Sleeper's main lines, alternates and Team Picks under
+`data/runtime/sleeper_capture/<league>/date=<UTC date>/HHMMSS.parquet`. The path uses the
+run's `Scored At`. Filter by `Observed At` (UTC when the scrape returned) for pregame replay.
+A zero multiplier marks an unavailable side. Team Picks retain their quoted cost and timestamp
+when supplied. A scoring or publishing failure leaves this file intact.
 
 Forward capture (per-poll): `prophecize` also stores every Underdog feed and lobby
 line it polled, with its state, at
@@ -215,7 +225,17 @@ Couplings to keep in sync:
 - The minutes follow the games: starts fall on the hour or the half hour and a run
   publishes its board once, at its end. `prophecize` at :20 lands it about a quarter of
   an hour before the :00 starts, and `confer` at :05 puts a fresh sportsbook poll in
-  front of that run. History records a row only when its board went out at least five
+  front of that run. `vigil` buys a game once and times it for the same board
+  (`moneylines._capture_from`): the fetch opens a quarter of an hour ahead of the last
+  run that can record the game, or of the game's training read an hour before its start
+  (`helpers.archive.TRAINING_LOOKBACK`) where that comes first, so the board prices on
+  quotes 10 to 50 minutes old at no added credit and a training row reads what that
+  board read. A game starting after 21:44 Central has no later run and is bought at
+  20:10 for the 20:20 one; one starting before 12:10 is bought at `vigil`'s first tick
+  (11:00). The capture is also the game's closing line, read 66 to 94 minutes before the
+  start where it was 5 to 25, so `Market CLV` of a row scored on that board reads near
+  zero. Move `prophecize`'s minute, hours or limit and move `SCORING_MINUTE`,
+  `LAST_SCORING_HOUR` and `SCORING_LEAD` with it. History records a row only when its board went out at least five
   minutes before the game, so a run that lands later than that records nothing for the
   game. Move either minute only with the reads in
   [handoffs/profit-engine.md](handoffs/profit-engine.md) §7 (M1) in hand.
@@ -296,7 +316,7 @@ ride existing jobs: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`, and the NFL simulation's weekly refit tops up its
 weather history inside `reflect` (below).
 
-Four fitted tables refit inside the recurring jobs, with no step of their own:
+Six fitted tables refit inside the recurring jobs, with no step of their own:
 
 - **The book weights** behind the EV stamp's `Book Prob` refit nightly in `reflect`, after
   the EV fit's table (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
@@ -306,6 +326,17 @@ Four fitted tables refit inside the recurring jobs, with no step of their own:
   the dev box with the rest of `data/runtime/`. History keeps the price each run stamped,
   so a refit moves only the offers scored after it
   ([handoffs/profit-engine.md](handoffs/profit-engine.md) §7, M1).
+- **The average team totals** refit nightly in `reflect` (`Stats.average_team_total`, the mean
+  of the gamelog's implied totals over its last 365 days), into
+  `data/runtime/default_totals.json`. A game no book quoted reads its league's average, and the
+  history's `O/U` ratio, MLB's market anchor and a short slate's game shape are taken over it.
+  A league the file does not name reads the total typed in `helpers/archive.py`
+  (`DEFAULT_TEAM_TOTALS`).
+- **The game-line spreads**, how far each league's totals and home margins scatter about the
+  gamelog's own pregame lines over three years, refit nightly in `reflect`
+  (`game_line_spread.refit`) into `data/runtime/game_line_spread.json`. `confer` turns a posted
+  total or spread and its no-vig price into an expected score with them. No sync carries the
+  file to prod; `sync_from_prod.sh` brings it back with `data/runtime/`.
 - **The pair model's tables** refit weekly inside `meditate`: a pass with no `--market`
   ends, once every league has trained, by refitting each league's table on the matrices it
   just refreshed (`training/pair_fit.py`; about 10 minutes for the five leagues, 7 of them
@@ -337,12 +368,13 @@ Four fitted tables refit inside the recurring jobs, with no step of their own:
   includes the public pregame boards and their forecast timestamps. Both full and
   league-scoped sends include the `<LEAGUE>_game*` models and calibration history.
 
-The consensus and pair fits have a committed file under `data/config/` of the same name as their first
-table (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own
-job-written file exists, so a league's first pair table ships by commit and every refit
-after it by the sync. The simulation has none: a box without a table logs a warning on each
-platform's stamp and prices no `Sim Prob` for that league until `reflect`, which finds the
-missing table due, fits it. A box new to the NFL also wants a copy of another box's
+The consensus, spread and pair fits have a committed file under `data/config/` of the same
+name as their first table (`book_consensus.json`, `game_line_spread.json`,
+`pair_correlation.json`): a box reads it until its own job-written file exists, so a
+league's first pair table ships by commit and every refit after it by the sync. The
+simulation has none: a box without a table logs a warning on each platform's stamp and
+prices no `Sim Prob` for that league until `reflect`, which finds the missing table due,
+fits it. A box new to the NFL also wants a copy of another box's
 `data/leagues/nfl/weather_history.parquet`: a refit tops up only 200 calls a night and fits
 the weather on whatever the file holds, none of it where there is no file. A box new to the
 WNBA wants its store backfilled before its first table: the fit reads four years of games

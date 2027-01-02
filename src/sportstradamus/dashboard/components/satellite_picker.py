@@ -21,6 +21,7 @@ from collections.abc import Mapping
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.blend import live_fit
 from sportstradamus.dashboard.components.constellation_wider import WIDER_GAMES
 from sportstradamus.dashboard.narrative import game_mask
 from sportstradamus.leg_schema import GameKey, leg_label
@@ -40,8 +41,8 @@ def satellite_groups(
 ) -> list[tuple[str, list[dict]]]:
     """Other games' priced legs to offer, grouped by game, games ranked by their best EV.
 
-    Filters ``offers`` to the legs the fit priced on ``platform`` in games other than
-    ``focus``, drops anything already in the slip (``exclude_keys`` of
+    Filters ``offers`` to the legs that may play (``live_fit.playable``) on ``platform`` in
+    games other than ``focus``, drops anything already in the slip (``exclude_keys`` of
     ``corr_key``), keeps each game's top ``PER_GAME_CAP`` legs by ``EV``, and orders the
     games by their single highest-EV leg so the best options lead. A leg's alt lines
     share one ``corr_key`` and the sky draws one star per key, so each leg is offered
@@ -54,7 +55,7 @@ def satellite_groups(
     pool = offers[
         (offers["Platform"] == platform)
         & ~game_mask(offers, league, game, date)
-        & offers["EV"].notna()
+        & live_fit.playable(offers)
     ]
     groups: list[tuple[str, list[dict]]] = []
     for (_, game), block in pool.groupby(["League", "Game"], sort=False):
@@ -85,6 +86,11 @@ def render_added_legs(
     for i, leg in items:
         text_col, rm_col = st.columns([8, 1])
         text_col.write(leg_label(leg))
-        if rm_col.button(":material/close:", key=f"{key_prefix}_{infix}_rm_{i}", help="Remove leg"):
+        if rm_col.button(
+            "Remove leg",
+            icon=":material/close:",
+            key=f"{key_prefix}_{infix}_rm_{i}",
+            help="Remove leg",
+        ):
             action = {"remove": i}
     return action

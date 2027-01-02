@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -12,7 +13,8 @@ import pytest
 
 from sportstradamus import nightly, plays
 from sportstradamus.blend import live_fit, pillar_scores
-from sportstradamus.helpers import io
+from sportstradamus.consensus import game_line_spread
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, io
 from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
     LIVE_METRICS_COLUMNS,
@@ -43,6 +45,11 @@ def _build_offer(line: float, bet: str, model_p: float, books_p: float) -> dict:
         "Market CLV": float("nan"),
         "Model CLV": float("nan"),
         "Alt Line": False,
+        "Market Level": "player",
+        "Market Projection": line,
+        "Model Version": "test",
+        "Payout Over": UNDERDOG_BOOST_BASELINE,
+        "Payout Under": UNDERDOG_BOOST_BASELINE,
     }
 
 
@@ -64,7 +71,7 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
             date = (now - timedelta(days=int(day_offset))).strftime("%Y-%m-%d")
             line = float(rng.uniform(5.0, 25.0))
             bet = rng.choice(["Over", "Under"])
-            model_p = float(rng.uniform(0.40, 0.70))
+            model_p = float(rng.uniform(0.50, 0.70))
             books_p = float(rng.uniform(0.45, 0.55))
             actual = float(rng.normal(line, line * 0.2))
             rows.append(
@@ -75,7 +82,6 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
                     "Date": date,
                     "Market": market,
                     "Projection": line,
-                    "Market Projection": line,
                     "Dist": "SkewNormal",
                     "CV": 0.3,
                     "Model Param": line,
@@ -83,7 +89,6 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
                     "Temperature": 1.0,
                     "Disp Cal": 1.0,
                     "Step": "test",
-                    "Model Version": "test",
                     **_build_offer(line, bet, model_p, books_p),
                     "Actual": actual,
                 }
@@ -132,7 +137,6 @@ def test_compute_live_metrics_handles_empty_window():
                 "Date": date,
                 "Market": "PTS",
                 "Projection": line,
-                "Market Projection": line,
                 "Dist": "SkewNormal",
                 "CV": 0.3,
                 "Model Param": line,
@@ -224,6 +228,26 @@ def test_settled_offers_excludes_legacy_and_push_rows():
     assert row_30d["profit_sim_kelly_yield"] == pytest.approx(1 / 3)
 
 
+def test_live_metrics_count_a_prop_once_at_the_line_it_last_held():
+    """Gate 2 counts the offers Receipts counts: a line the app moved off is not a second bet."""
+    now = datetime(2026, 12, 20, 12)
+    day = {"Date": "2026-12-18", "Game Market": None, "Game ID": None, "Game Option ID": None}
+    moved = [
+        _settled_bet("Over", "Over", Line=line, **day, **{"Scored At": pd.Timestamp(scored)})
+        for line, scored in [(9.0, "2026-12-18 15:00"), (11.0, "2026-12-18 21:00")]
+    ]
+    # A game line no model priced is an offer Receipts prices and no measure of the model.
+    unpriced = {"Player": "NYK", "Market Level": "game", "Win Prob": np.nan, "Line": 220.5}
+    option = {"Game Market": "total", "Game ID": "g", "Game Option ID": "o"}
+    history = pd.DataFrame([*moved, moved[1] | unpriced | option | {"Game Result": "win"}])
+
+    metrics = compute_live_metrics(history, now=now)
+
+    cell = metrics[metrics["window_days"] == 30].iloc[0]
+    assert cell["n_settled"] == 1
+    assert cell["profit_sim_kelly_yield"] == pytest.approx(1.0)
+
+
 def test_compute_live_metrics_profit_sim_yield_signs():
     """All-winning bets at 50% odds → ~100% yield; all-losing → -100%."""
     rng = np.random.default_rng(7)
@@ -261,6 +285,90 @@ def test_compute_live_metrics_profit_sim_yield_signs():
     assert wnba_30d["profit_sim_yield"] == pytest.approx(-1.0, abs=1e-6)
 
 
+def test_grading_turns_stored_unsold_rows_to_the_side_the_app_sold(tmp_path, monkeypatch):
+    def row(player, **fields):
+        return {
+            "Player": player,
+            "League": "NBA",
+            "Date": "2026-12-01",
+            "Market": "PTS",
+            "Market Level": "player",
+            "Line": 24.5,
+            "Platform": "Underdog",
+            "Bet": "Under",
+            "Boost": 0.0,
+            "Win Prob": 0.8,
+            "Market Prob": 0.75,
+            "Book Prob": np.nan,
+            "Sim Prob": 0.7,
+            "Model EV": 0.0,
+            "Kelly": 0.0,
+            # The fit prices no side the app does not sell.
+            "Fit Prob": np.nan,
+            "Fit Prob Low": np.nan,
+            "EV": np.nan,
+            "Payout Over": 2.0,
+            "Payout Under": 0.0,
+            "Actual": np.nan,
+        } | fields
+
+    stored = pd.DataFrame(
+        [
+            row("sold", Bet="Over", Boost=1.0, **{"Payout Over": 1.83, "Payout Under": 1.83}),
+            row("turned"),
+            # Scored before both payouts were stored: nothing says what the other side paid.
+            row("no payout", **{"Payout Over": np.nan, "Payout Under": np.nan}),
+            row("game", **{"Market Level": "game", "Game Market": "total", "Bet": "Over"}),
+        ]
+    )
+    path = tmp_path / "history.parquet"
+    stored.to_parquet(path)
+    monkeypatch.setattr(io, "HISTORY_PATH", path)
+    monkeypatch.setattr(nightly, "HISTORY_PATH", path)
+    monkeypatch.setattr(nightly, "resolve_history", lambda history, stats: history)
+
+    history, _ = nightly.grade_history({})
+
+    by_player = history.set_index("Player")
+    assert list(by_player.index) == ["sold", "turned", "game"]
+    turned = by_player.loc["turned"]
+    assert turned["Bet"] == "Over"
+    assert turned["Boost"] == pytest.approx(2.0 / UNDERDOG_BOOST_BASELINE)
+    assert turned[["Win Prob", "Market Prob", "Sim Prob"]].tolist() == pytest.approx(
+        [0.2, 0.25, 0.3]
+    )
+    assert np.isnan(turned["Book Prob"])
+    assert turned["Model EV"] == pytest.approx(0.4)
+    assert turned["Kelly"] == pytest.approx(-0.6)
+    # The file as it stood is kept beside it.
+    kept = pd.read_parquet(tmp_path / "history.pre_sold_sides.parquet").set_index("Player")
+    assert list(kept.index) == ["sold", "turned", "no payout", "game"]
+    untouched = ["sold", "game"]
+    pd.testing.assert_frame_equal(by_player.loc[untouched, kept.columns], kept.loc[untouched])
+
+
+def test_the_gated_offers_are_graded_in_their_own_file(tmp_path, monkeypatch):
+    path = tmp_path / "gated_offers.parquet"
+    monkeypatch.setattr(nightly, "GATED_OFFERS_PATH", path)
+    monkeypatch.setattr(io, "HISTORY_PATH", tmp_path / "history.parquet")
+    gamelog = pd.DataFrame({"PLAYER_NAME": ["A"], "GAME_DATE": ["2026-12-01"], "PTS": [31.0]})
+    stats = {
+        "NBA": SimpleNamespace(
+            gamelog=gamelog, log_strings={"player": "PLAYER_NAME", "date": "GAME_DATE"}
+        )
+    }
+    # Until a run's gate has dropped an offer there is no file.
+    nightly.grade_gated_offers(stats)
+    assert not path.exists()
+
+    offer = {"League": "NBA", "Player": "A", "Market": "PTS", "Date": "2026-12-01", "Line": 24.5}
+    io.write_history(pd.DataFrame([offer | {"Actual": np.nan}]), path)
+    nightly.grade_gated_offers(stats)
+
+    assert io.read_history(path)["Actual"].tolist() == [31.0]
+    assert not (tmp_path / "history.parquet").exists()
+
+
 def _settled_bet(bet: str, result: str, **offer) -> dict:
     """An NBA PTS history row dated ``NOW``: ``bet`` on a 10.0 line that came in ``result``."""
     return {
@@ -276,8 +384,9 @@ def _settled_bet(bet: str, result: str, **offer) -> dict:
 
 
 def _cell_metrics(rows: list[dict]) -> pd.Series:
-    """The 30-day live-metrics row of a history that holds one (league, market) cell."""
-    metrics = compute_live_metrics(pd.DataFrame(rows), now=NOW)
+    """The 30-day live-metrics row of one (league, market) cell, each row its own player's."""
+    history = pd.DataFrame(rows).assign(Player=[f"P{i}" for i in range(len(rows))])
+    metrics = compute_live_metrics(history, now=NOW)
     ((_, cell),) = metrics[metrics["window_days"] == 30].iterrows()
     return cell
 
@@ -295,7 +404,7 @@ def test_profit_sim_yields_skip_unoffered_rows():
     posted = _settled_bet("Under", "Under", **{"Market Prob": 0.55, "Win Prob": 0.62})
     both = _cell_metrics([posted, {**posted, "Boost": 0.0}])
     alone = _cell_metrics([posted])
-    assert both["n_settled"] == 2
+    assert both["n_settled"] == 1
     assert alone["profit_sim_yield"] == pytest.approx(1 / 0.55 - 1)
     assert both["profit_sim_yield"] == alone["profit_sim_yield"]
     assert both["profit_sim_kelly_yield"] == alone["profit_sim_kelly_yield"]
@@ -355,6 +464,20 @@ def test_side_precision_excludes_unposted_rows():
     assert math.isnan(_unders(MIN_BETS_FOR_PRECISION - 1))
 
 
+def test_a_sold_side_the_model_read_under_a_half_is_no_bet_of_its_own():
+    # The model favoured the unposted Under; the row names the Over its app sold, a long shot.
+    picks = [_settled_bet("Over", "Over")] * 20 + [_settled_bet("Over", "Under")] * 20
+    long_shot = {"Win Prob": 0.1, "Boost": 6.0, "Payout Over": 10.98, "Payout Under": 0.0}
+    long_shots = [_settled_bet("Over", "Under", **long_shot)] * 40
+
+    cell, with_long_shots = _cell_metrics(picks), _cell_metrics(picks + long_shots)
+
+    for measure in ("precision_over_live", "profit_sim_yield", "profit_sim_kelly_yield"):
+        assert with_long_shots[measure] == pytest.approx(cell[measure], nan_ok=True)
+    # Each long shot is a game the model called Under.
+    assert with_long_shots["predicted_over_rate"] == pytest.approx(0.5)
+
+
 def test_compute_live_metrics_populates_precision_columns():
     """`compute_live_metrics` plumbs precision_{over,under}_live through to the parquet schema."""
     # 120 rows/cell with random 50/50 sides yields ~60 per side — comfortably
@@ -386,8 +509,11 @@ def test_precompute_play_record_writes_the_money_table(tmp_path, monkeypatch):
     monkeypatch.setattr(nightly, "PLAY_RECORD_PATH", path)
     # Dated off the wall clock: the table covers the trailing window of today.
     yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    # Rows scored before the EV fit: no price, no pick, and the board named each row's side.
+    fitted = ["Offer Fit Prob", "Fit Prob", "Fit Prob Low", "EV", "Fit Median", "Pick", "Board Bet"]
+    unpriced = dict.fromkeys(fitted, np.nan) | {"Market Level": "player"}
     history = _build_history_fixture().assign(
-        Date=yesterday, Opponent="AWAY", **{"Payout Over": 1.83, "Payout Under": 1.83}
+        Date=yesterday, Opponent="AWAY", **{"Payout Over": 1.83, "Payout Under": 1.83}, **unpriced
     )
 
     precompute_play_record(history)
@@ -625,6 +751,50 @@ def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, 
 
     assert asked == [{"NHL": "the league's stats"}]
     assert json.loads(path.read_text()) == refitted
+
+
+def test_refit_game_line_spread_measures_results_about_the_lines_confer_will_read(
+    tmp_path, monkeypatch
+):
+    """Three lined games, one no book quoted and one older than the window."""
+    path = tmp_path / "game_line_spread.json"
+    monkeypatch.setattr(nightly, "GAME_LINE_SPREAD_PATH", path)
+    monkeypatch.setattr(game_line_spread, "GAME_LINE_SPREAD_PATH", path)
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2021-12-04"]
+    # Home and away score over their own lines of 112 and 108; the fourth game's are the default.
+    errors = [(10, 2), (0, 0), (-10, -2), (90, 0), (90, 0)]
+    sides = pd.DataFrame(
+        [
+            {"game": n, "day": day, "team": team, "home": home, "totals": line, "pts": line + miss}
+            for n, (day, misses) in enumerate(zip(days, errors, strict=True))
+            for team, home, line, miss in (
+                ("LAL", True, 111.667 if n == 3 else 112, misses[0]),
+                ("BOS", False, 111.667 if n == 3 else 108, misses[1]),
+            )
+        ]
+    )
+    keys = {"game": "game", "date": "day", "team": "team", "home": "home", "score": "pts"}
+    stats = SimpleNamespace(
+        log_strings=keys,
+        # One row a player: both of a team's hold its line.
+        # A log joined to a season fetched without ``home`` carries the flag as an object.
+        gamelog=pd.concat([sides.drop(columns="pts")] * 2, ignore_index=True).astype(
+            {"home": object}
+        ),
+        teamlog=sides[["day", "team", "pts"]],
+    )
+    thin = SimpleNamespace(log_strings=keys, gamelog=stats.gamelog[:2], teamlog=stats.teamlog[:2])
+    monkeypatch.setattr(game_line_spread, "MIN_GAMES", 3)
+    committed = game_line_spread.stored()
+
+    nightly.refit_game_line_spread({"NBA": stats, "NHL": thin})
+
+    game_line_spread.spreads.cache_clear()
+    fitted = game_line_spread.spreads()
+    game_line_spread.spreads.cache_clear()
+    assert fitted["NBA"] == {"total": 12.0, "margin": 8.0}
+    # A league with too few games, or none loaded, keeps the spreads it had.
+    assert fitted == committed | {"NBA": fitted["NBA"]}
 
 
 def test_grading_moves_settled_and_stale_slips_to_the_archive_and_keeps_a_slip_locked_mid_run(

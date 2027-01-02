@@ -8,7 +8,7 @@ import pandas as pd
 
 from sportstradamus.helpers import apply_book_pull, apply_temperature
 from sportstradamus.training import posthoc
-from sportstradamus.training.book_evidence import authentic_book_over, blend_fit_clusters
+from sportstradamus.training.book_evidence import authentic_book_over
 from sportstradamus.training.decode import shift_mixture, step_decode_predictions
 from sportstradamus.training.dispersion import step_calibrate_dispersion
 from sportstradamus.training.fusion import step_fuse_predictions
@@ -151,13 +151,7 @@ def _structural_gate_inputs(
         )
         posthoc_blob = mean_posthoc_blob  # None unless the slug is a MEAN_STAGE corrector
         if posthoc_slug in posthoc.PROB_STAGE:
-            posthoc_blob = posthoc.fit_posthoc(
-                posthoc_slug,
-                val_calibrated,
-                y_class_val,
-                clusters=blend_fit_clusters(splits, np.ones(len(y_class_val), dtype=bool)),
-                book=authentic_book_over(splits, "validation"),
-            )
+            posthoc_blob = posthoc.fit_posthoc(posthoc_slug, val_calibrated, y_class_val)
             val_calibrated = posthoc.apply_posthoc(posthoc_slug, posthoc_blob, val_calibrated)
         test_calibrated_over = apply_temperature(y_proba_no_filt[:, 1], T_opt)
         if posthoc_slug in posthoc.PROB_STAGE:

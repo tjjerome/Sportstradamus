@@ -8,9 +8,14 @@ legs. See ``docs/ship_gate.md``.
 
 from __future__ import annotations
 
+import functools
+import importlib.resources as pkg_resources
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
+from sportstradamus import data
 from sportstradamus.helpers.bootstrap import GATE_SEED, bootstrap_ratio_ci_clustered
 from sportstradamus.training.predictive import infer_dist_from_columns
 from sportstradamus.training.testset import ACTUAL_COL, DECILE_COL, N_DECILES
@@ -47,13 +52,14 @@ _GATE6_OVER_MIN_MEAN: float = 1.0
 
 # Below this many stable stars the cell is too sparse to test -> auto-pass (tiny NFL cells).
 _GATE6_MIN_STAR_ROWS: int = 30
-# Stable-form star floor the gate enforces: a stable high-volume player's served EV as a
-# fraction of trailing-10 form. The causal value from the league gamelogs (6 WNBA / NBA / NFL
-# seasons) runs ~0.99 and stat-invariant across basketball, but the gate floor sits below it to
-# tolerate ~5% star shrinkage before failing (owner call 2026-06-21); NFL position-mixed yardage
-# runs ~0.94. Recompute the causal value when the gamelog grows by a season.
-_GATE6_STAR_REF_BASKETBALL: float = 0.95
-_GATE6_STAR_REF_NFL: float = 0.94
+# The cached training matrices, a file a cell: recent games with the form a player brought to each.
+MATRIX_DIR = Path(str(pkg_resources.files(data) / "training_data"))
+_FORM_COLUMNS = ["Mean10", DECILE_COL, ACTUAL_COL]
+# Star shrinkage the gate allows below what a league's stable stars keep of their form (owner call
+# 2026-06-21, basketball's 0.98 held to 0.95). The NFL's reference has always been the kept share
+# itself: position-mixed yardage regresses more, and an allowance on top would loosen its gate.
+_GATE6_STAR_ALLOWANCE: float = 0.03
+_GATE6_NO_ALLOWANCE: frozenset[str] = frozenset({"NFL"})
 
 
 def pearson_corr(x: np.ndarray, y: np.ndarray) -> float:
@@ -150,6 +156,45 @@ def _gate6_anchored(corr: float, prior_g6_fired: bool | None) -> bool:
     return corr >= _GATE6_KEEP_ON and bool(prior_g6_fired)
 
 
+def _stable(meanyr: np.ndarray, mean10: np.ndarray) -> np.ndarray:
+    return np.abs(mean10 / meanyr - 1.0) <= GATE6_STABLE_BAND
+
+
+def _stable_stars(meanyr: np.ndarray, mean10: np.ndarray) -> np.ndarray:
+    """Mask of the stable players in the top-MeanYr quartile, the recent-form leg's segment."""
+    return _stable(meanyr, mean10) & (meanyr >= np.quantile(meanyr, 1.0 - BOTTOM_QUARTILE_FRAC))
+
+
+@functools.cache
+def star_reference(league: str) -> float | None:
+    """The least a stable star of ``league`` may be served at, as a share of trailing-10 form.
+
+    Measured on the league's training matrices: over the gate's own segment, the games' results
+    summed over the form brought to them, averaged by star games over the markets recent form
+    tracks, less the shrinkage the owner allows. ``None`` where the league has no such market.
+    Cached: a run that rewrites matrices clears it (``report.write_model_stats``).
+    """
+    markets = []
+    for path in sorted(MATRIX_DIR.glob(f"{league}_*.parquet")):
+        if path.stem == f"{league}_corr":
+            continue
+        matrix = pd.read_parquet(path, columns=_FORM_COLUMNS)
+        matrix = matrix[(matrix[DECILE_COL] > 0) & (matrix["Mean10"] > 0)]
+        mean10, result = matrix["Mean10"].to_numpy(), matrix[ACTUAL_COL].to_numpy()
+        star = _stable_stars(matrix[DECILE_COL].to_numpy(), mean10)
+        corr = pearson_corr(mean10, result)
+        if corr >= _GATE6_KEEP_ON and star.sum() >= _GATE6_MIN_STAR_ROWS:
+            markets.append((corr, result[star].sum() / mean10[star].sum(), star.sum()))
+    # A league whose best market slips under FIRE_ON still needs a yardstick: its cell is judged
+    # down to KEEP_ON when it fired last run.
+    markets = [m for m in markets if m[0] >= GATE6_FIRE_ON] or markets
+    if not markets:
+        return None
+    _, kept, games = zip(*markets, strict=True)
+    allowance = 0.0 if league in _GATE6_NO_ALLOWANCE else _GATE6_STAR_ALLOWANCE
+    return float(np.average(kept, weights=games)) - allowance
+
+
 _GATE6_BLANK_LEGS: dict[str, float | None] = {
     "g6_recent_corr": None,
     "g6_star_ratio": None,
@@ -174,7 +219,8 @@ def gate6_legs(
     Each leg reads the served ``pred_col`` (so all are normalization- and family-agnostic):
 
     * **recent-form** (star vs ``Mean10``): the original leg, gated by the corr anchor with
-      hysteresis — catches the ``ratio_meanyr`` holdout-corruption class CITL is blind to.
+      hysteresis and held to :func:`star_reference` — catches the ``ratio_meanyr``
+      holdout-corruption class CITL is blind to.
     * **CITL-under** (star vs ``Result``): calibration-in-the-large, run on *every* cell (the
       outcome is a valid yardstick without the anchor) — catches outcome under-shrinkage that
       Gate 2's σ-normalization launders.
@@ -198,24 +244,22 @@ def gate6_legs(
     corr = pearson_corr(mean10, result)
     out["g6_recent_corr"] = corr if np.isfinite(corr) else None
 
-    stable = np.abs(mean10 / meanyr - 1.0) <= GATE6_STABLE_BAND
-    star = stable & (meanyr >= np.quantile(meanyr, 1.0 - BOTTOM_QUARTILE_FRAC))
+    star = _stable_stars(meanyr, mean10)
     if int(star.sum()) >= _GATE6_MIN_STAR_ROWS:
         citl, _, citl_hi = bootstrap_ratio_ci_clustered(
             pred[star], result[star], players[star], rng
         )
         out["g6_citl_ratio"], out["g6_citl_ci_hi"] = citl, citl_hi
-        if _gate6_anchored(corr, prior_g6_fired):
+        star_ref = star_reference(league) if _gate6_anchored(corr, prior_g6_fired) else None
+        if star_ref is not None:
             ratio, _, ratio_hi = bootstrap_ratio_ci_clustered(
                 pred[star], mean10[star], players[star], rng
             )
             out["g6_star_ratio"], out["g6_star_ci_hi"] = ratio, ratio_hi
-            out["g6_star_ref"] = (
-                _GATE6_STAR_REF_NFL if league == "NFL" else _GATE6_STAR_REF_BASKETBALL
-            )
+            out["g6_star_ref"] = star_ref
 
     if infer_dist_from_columns(df) in ("NegBin", "ZINB", "DPO"):
-        bench = stable & (meanyr <= np.quantile(meanyr, BOTTOM_QUARTILE_FRAC))
+        bench = _stable(meanyr, mean10) & (meanyr <= np.quantile(meanyr, BOTTOM_QUARTILE_FRAC))
         if (
             int(bench.sum()) >= _GATE6_MIN_STAR_ROWS
             and result[bench].mean() >= _GATE6_OVER_MIN_MEAN

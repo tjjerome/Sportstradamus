@@ -435,6 +435,7 @@ def _refusal(payload: dict | None = None, log: pd.DataFrame | None = None) -> st
 @pytest.fixture
 def leagues(tmp_path, monkeypatch):
     """Both stores land under ``tmp_path``, and a failed step is recorded there too."""
+    monkeypatch.setattr(usage, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(play_store, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(pair_links, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
@@ -620,6 +621,12 @@ def test_a_refused_game_is_logged_and_tried_again_until_it_has_failed_three_time
     refused = pd.read_parquet(leagues / "nba" / "pbp_refused.parquet")
     assert refused["game_id"].tolist() == [FEED_GAME] * play_store.MAX_TRIES
     assert refused["reason"].str.startswith("AST of player").all()
+    scores = pd.read_parquet(leagues / "nba" / "pbp_refused_scores.parquet")
+    assert scores["game_id"].unique().tolist() == [FEED_GAME]
+    assert scores["period"].tolist() == [1, 2, 5]
+    assert scores.loc[scores["period"].eq(2), ["away_score", "home_score"]].values.tolist() == [
+        [6, 9]
+    ]
 
 
 def _linkless(game_id: str, day: str) -> pd.DataFrame:

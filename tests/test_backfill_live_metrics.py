@@ -29,6 +29,11 @@ def _offer(line, bet, model_p, books_p):
         "Close Market Prob": float("nan"),
         "Market CLV": float("nan"),
         "Model CLV": float("nan"),
+        "Market Level": "player",
+        "Market Projection": line,
+        "Model Version": "test",
+        "Payout Over": 1.83,
+        "Payout Under": 1.83,
     }
 
 

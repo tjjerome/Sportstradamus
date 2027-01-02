@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.special import expit, logit, ndtr
+from scipy.special import ndtr
 
 from sportstradamus.helpers.io import model_pickle_path
 from sportstradamus.helpers.plain_log import logger
@@ -226,19 +226,15 @@ def _moneyline(scores, weights, beta):
     margin = scores[:, 1] - scores[:, 0]
     home = weights[margin > 0].sum()
     p = home / (home + weights[margin < 0].sum())
-    target = (
-        calibration.adjust_strength(p, beta)
-        if isinstance(beta, np.ndarray)
-        else expit(beta * logit(p))
-    )
+    target = calibration.adjust_strength(p, beta)
     ratio = np.select([margin > 0, margin < 0], [target / p, (1 - target) / (1 - p)], default=1)
-    return ScoreDistribution(scores, weights * ratio), logit(p)
+    return ScoreDistribution(scores, weights * ratio)
 
 
 def predict_markets(
     artifact: dict, data: dict, games: pd.DataFrame, mask: np.ndarray | None = None
 ) -> tuple[list[ScoreDistribution], pd.DataFrame]:
-    """Return market prices and the pre-calibration observations needed at the next fit."""
+    """Return market prices and, for the NFL, the pre-calibration reads its next fit needs."""
     if mask is None:
         mask = np.ones(len(games), dtype=bool)
     indices = np.flatnonzero(mask)
@@ -268,7 +264,7 @@ def predict_markets(
                 raw.scores, raw.weights, *artifact["ranks"]
             )
             spread = ScoreDistribution(raw.scores, spread_mass)
-            money, _ = _moneyline(raw.scores, winner, artifact["strength"])
+            money = _moneyline(raw.scores, winner, artifact["strength"])
             if "home_score" in games:
                 result = chosen.iloc[j][["away_score", "home_score"]].to_numpy(float)
                 ranks = calibration.percentiles(raw.scores, raw.weights, result)
@@ -276,9 +272,7 @@ def predict_markets(
                     chosen.index[j], ["total_left", "total_right", "margin_left", "margin_right"]
                 ] = ranks.ravel()
         else:
-            spread = selected.get("team", total)
-            money, odds = _moneyline(total.scores, total.weights, artifact["slope"])
-            records.loc[chosen.index[j], "log_odds"] = odds
+            spread, money = selected.get("team", total), total
         prices.append(
             ScoreDistribution(total.scores, total.weights, {"spread": spread, "moneyline": money})
         )

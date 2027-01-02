@@ -111,7 +111,11 @@ its offers, not piecewise, with no negative values on a curve.
 - **Tilt.** The pool is multiplied by `exp(θ₁z + θ₂z²)`, z a value's standard score under the
   pool, chosen so the curve's push-voided chance of each offer's Over comes nearest that
   offer's own fitted chance (`Offer Fit Prob`), in log loss with each app's line weighing
-  alike. One line says nothing about spread: there θ₂ is 0 and the curve meets the offers' mean
+  alike. A lone side priced under even, an alternate rung's long shot, is no target
+  (`fit_curve.steers`): the EV fit reads those about 3 points high, and on settled history
+  (292,766 offers, 69 game dates, intervals resampling dates) a curve drawn to them too priced
+  the other lines of their player-markets worse, Brier +2.16 [+1.31, +2.99] ×10⁻⁴. One line
+  says nothing about spread: there θ₂ is 0 and the curve meets the offers' mean
   chance exactly (one offer: its own Win %), a straight line added to the log-density, so a
   Poisson stays a Poisson. Over two lines or more θ₂ lets the curve narrow to the apps'
   ladders, and a stretch lets it widen: before the factor, the pool's values spread from its
@@ -122,13 +126,17 @@ its offers, not piecewise, with no negative values on a curve.
   stays within `tilt.TILT_SPAN` of the pool's standard deviations and θ₂ within
   `tilt.SPREAD_SPAN`, at most 0;
   a player-market the tilt cannot fit there, or a pool on one value (a served mean of 0), draws
-  no curve. Its offers keep `Offer Fit Prob` for diagnostics. Their Win %, push chance, EV
-  and projection stay blank and they cannot qualify as picks or entry legs.
+  no curve. Each of its offers shows its own price, `Offer Fit Prob`, as its Win % and EV,
+  with no projection, and is never a pick or an entry leg (`live_fit.playable`): priced
+  apart, the two apps can disagree at one line.
 - **Prices.** Every offer's `Fit Prob` is the curve's chance of its side at its line, a push
   voided. The same curve supplies `Push Prob` for the entry pricer.
   `Fit Prob Low` keeps its distance below it in log odds and `EV` its payout, and the
   picks are drawn again. `Offer Fit Prob` keeps the offer's own price: the control the
-  scoreboard reads ([profit-engine.md](profit-engine.md) §7).
+  scoreboard reads ([profit-engine.md](profit-engine.md) §7). A posted side that is no target
+  keeps its own offer's price as its `Fit Prob`: read off the curve instead, 3,897 of them
+  showed an EV of 1 or more and paid 0.674 on the unit; at their own price one did, and the
+  other lines price as before (Brier +0.00 [−0.06, +0.06] ×10⁻⁴).
 - **Why the spread term narrows and the stretch widens.** On settled history priced by
   walk-forward fits, NHL count markets rebuild exactly (44,844 offers): against the per-offer
   Win % the narrowing curve's Brier moves −0.94 [−1.51, −0.42] ×10⁻⁴ and its log loss −2.02

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from sportstradamus.scripts.tail_pricing import served_over
 from sportstradamus.training.baselines import get_target_normalization
 from sportstradamus.training.group_conditional_cdf import deserialize_two_part_calibration
 from sportstradamus.training.model_strategy import (
@@ -81,7 +82,8 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
 
     Returns:
         Frame with ``MeanYr``, ``Result``, the prediction column, optional
-        priced columns (``P``, ``Odds``, ``Line``), and any per-row
+        priced columns (``P`` as ``tail_pricing.served_over`` reads it, ``Odds``,
+        ``Line``), and any per-row
         distribution parameters present (``SN_Loc`` / ``SN_Scale`` /
         ``SN_Alpha`` for SkewNormal, ``MIX_Loc1`` / ``MIX_Loc2`` /
         ``MIX_Scale1`` / ``MIX_Scale2`` / ``MIX_W1`` for the 2-component
@@ -95,6 +97,8 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
         ValueError: If a required column is missing from the CSV.
     """
     df = pd.read_csv(path)
+    if "P" in df:
+        df["P"] = served_over(df, path)
     required = {DECILE_COL, ACTUAL_COL, pred_col}
     missing = required - set(df.columns)
     if missing:

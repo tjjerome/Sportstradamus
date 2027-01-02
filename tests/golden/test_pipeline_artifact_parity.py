@@ -572,6 +572,13 @@ def test_a_test_set_that_settled_one_way_still_gets_its_mode_stats():
     np.testing.assert_allclose(stats["ll"], -np.log(over).mean())
 
 
+def test_mode_stats_over_share_is_of_the_confident_rows():
+    over = np.array([0.9, 0.2, 0.51, 0.49])
+    stats = _evaluate_served(over, np.array([1.0, 0.0, 1.0, 0.0]))[1]
+
+    np.testing.assert_array_equal(stats["over_pct"], 0.5)
+
+
 def test_mode_stats_leave_tie_rows_out():
     stats = _evaluate_served(TIE_OVER, TIE_LABEL)[1]
     settled = _evaluate_served(TIE_OVER[:4], TIE_LABEL[:4])[1]

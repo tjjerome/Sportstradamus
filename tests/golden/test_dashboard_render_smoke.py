@@ -273,6 +273,11 @@ def test_tonight_ring_shows_the_games_best_ev(monkeypatch, tmp_path):
     assert not by_team["BOS"].startswith('<div class="tonight-card muted"')
     assert by_team["DEN"].startswith('<div class="tonight-card muted"')
     assert all('role="img" aria-label="Clouded: ' in card for card in cards)
+    # The card's button covers every mark's hover title, so the foot's marks open their words.
+    assert all(
+        "</summary><div>Best EV in the game · " in card and "<br>Clouded: " in card
+        for card in cards
+    )
 
 
 @pytest.mark.slow
@@ -402,7 +407,8 @@ def test_a_slip_goes_from_the_board_to_the_receipts(monkeypatch, tmp_path):
             "Main Line": True,
             "Pick": True,
             "Fit Prob": 0.62,
-            "Offer Fit Prob": 0.62,
+            # Scored before the curves: with no curve an offer fitted since never plays.
+            "Offer Fit Prob": None,
             "Fit Median": None,
             "Moneyline": 0.5,
             "EV": 1.1,
@@ -1126,9 +1132,8 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     next(b for b in at.button if b.label == "Confirm save").click().run()
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
-    assert list(solved.values()) == [[0.9, 1.0]]
-    # The other direction was never quoted; the record has no way to leave it blank.
-    assert any("opp-dir had no value on record and now reads 1.0" in s.value for s in at.success)
+    # The other direction was never quoted, and the record says so.
+    assert list(solved.values()) == [[0.9, None]]
 
 
 def test_lab_modifiers_rows_and_an_armed_save_belong_to_the_slip_they_were_entered_for(

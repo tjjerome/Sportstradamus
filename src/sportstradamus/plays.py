@@ -135,32 +135,47 @@ PLAYS: dict[str, Callable[[pd.DataFrame], pd.Series]] = {
 def posted_sides(offers: pd.DataFrame) -> pd.DataFrame:
     """One row per side the app posted on each settled offer, graded at that side's payout.
 
-    ``offers`` is ``realized.settled_offers`` output: one row per offer, at the side the model
-    chose. The other side joins it where the app posted one (``Payout Over`` / ``Payout
-    Under`` above zero; history carries both from 2026-10-05).
+    ``offers`` is ``realized.settled_offers`` output: one row per offer, at the side it names
+    (``offer_records.finalize_records``). The other side joins it where the app posted one
+    (``Payout Over`` / ``Payout Under`` above zero; history carries both from 2026-10-05).
 
     Returns:
         Every input column, with ``Side`` (``Over`` / ``Under``), ``Multiplier`` (the side's
         own: Underdog's raw multiplier, Sleeper's decimal payout), ``Kind``
         (``helpers.leg_kind``), ``Game`` (the league and its two teams, the same from either
         team) and, priced per side, ``Payout``, ``Breakeven``, ``Hit``, ``Unit`` and
-        ``Win Prob`` (the model's probability of that side). ``Recommended`` and ``Pick`` are
-        False on a side the model did not choose. The EV fit prices the model's side alone,
-        so ``live_fit.SCORE_COLS`` are NaN on the other side, and on every side of offers
-        scored before the fit.
+        ``Win Prob`` (the model's probability of that side). ``Recommended`` is the row's
+        own side's, the model's, and False on the other. ``Pick`` and ``live_fit.SCORE_COLS``
+        sit on the side the board named (``Board Bet``, the other side where the fit valued
+        it higher), at that side's price: False and NaN on the side it did not, and on
+        every side of an offer scored before the fit or shown but never played
+        (``live_fit.playable``).
     """
+    offers = offers.assign(**offers[live_fit.SCORE_COLS].where(live_fit.playable(offers)))
     over = offers["Bet"].eq("Over")
     payout_chosen = offers["Payout Over"].where(over, offers["Payout Under"])
     payout_other = offers["Payout Under"].where(over, offers["Payout Over"])
-    chosen = offers.assign(Side=offers["Bet"], Multiplier=offers["Boost"])
+    on_board = offers["Board Bet"].fillna(offers["Bet"]).eq(offers["Bet"])
+    # A game line's Boost is its decimal price (``realized.settled_offers``), a prop's the
+    # app's multiplier: put on one scale, both read their payout and kind the same way.
+    game = offers.reindex(columns=["Game Market"])["Game Market"].notna()
+    multiplier = offers["Boost"].mask(
+        game, offers["Boost"] / platform_payout(1.0, offers["Platform"])
+    )
+    chosen = offers.assign(
+        Side=offers["Bet"],
+        Multiplier=multiplier,
+        Pick=offers["Pick"].where(on_board, False),
+        **offers[live_fit.SCORE_COLS].where(on_board),
+    )
     # history_schema: a side's raw multiplier is its payout over the chosen side's, times Boost.
     other = offers.assign(
         Side=np.where(over, "Under", "Over"),
-        Multiplier=payout_other * offers["Boost"] / payout_chosen,
+        Multiplier=payout_other * multiplier / payout_chosen,
         Recommended=False,
-        Pick=False,
+        Pick=offers["Pick"].mask(on_board, False),
         **{"Win Prob": 1 - offers["Win Prob"]},
-        **dict.fromkeys(live_fit.SCORE_COLS, np.nan),
+        **realized.fit_price_of_other_side(offers, payout_other).mask(on_board),
     )
     sides = pd.concat([chosen, other[other["Multiplier"] > 0]], ignore_index=True)
     payout = platform_payout(sides["Multiplier"], sides["Platform"])

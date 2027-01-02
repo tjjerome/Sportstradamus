@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -36,6 +37,7 @@ from sportstradamus.stats.nfl import NFL_FANTASY_RECEPTION_POINTS
 
 _CONSTANT_START = date(2025, 10, 1)
 _FEED_OPENER = date(2026, 10, 20)
+_NFL_OPENER = date(2026, 9, 9)
 
 
 class _FakeLeague(Stats):
@@ -179,6 +181,33 @@ def test_a_past_season_row_counts_from_its_own_opener():
     rows = stats._rolling_features(pd.DataFrame(), played, "PTS", day)
 
     assert rows["DaysIntoSeason"].tolist() == [(day - _OPENERS[1]).days] * 2
+
+
+def test_a_loaded_league_counts_its_season_from_its_logs_last_opening_day(monkeypatch, subtests):
+    # Each class is built on a typed date; the NFL's read a day late through release 5.1.0.
+    openers = {StatsNBA: date(2026, 10, 20), StatsNHL: date(2026, 9, 29), StatsNFL: _NFL_OPENER}
+    for cls, opener in openers.items():
+        with subtests.test(league=cls.__name__):
+            stats = cls()
+            typed = stats.season_start
+            names = stats.log_strings
+            log = pd.DataFrame(
+                {
+                    names["date"]: ["2026-03-01", str(opener + timedelta(days=9)), str(opener)],
+                    names["game"]: 2026020001,
+                    names["player"]: "A",
+                    "playerId": 1,
+                }
+            )
+            for logged, expected in ((log, opener), (log.iloc[:0], typed)):
+                stored = {"gamelog": logged, "teamlog": pd.DataFrame(), "players": {}}
+                monkeypatch.setattr(base, "read_gamelog", lambda league, stored=stored: stored)
+                monkeypatch.setattr(nfl_module, "read_gamelog", lambda lg, stored=stored: stored)
+
+                stats = cls()
+                stats.load()
+
+                assert stats.season_start == expected
 
 
 _LAST_SEASON = {"BOS": {"A": {"POS": "G"}}, "NYK": {"B": {"POS": "F"}, "C": {"POS": "C"}}}
@@ -364,7 +393,9 @@ def test_nfl_roster_loader_keeps_unmapped_team_codes(monkeypatch):
             "weight": [237.0, 225.0, 185.0, 200.0, 225.0, 262.0],
         }
     )
-    monkeypatch.setattr(nfl_module.nfl, "import_ids", lambda: raw)
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_ff_playerids", lambda: SimpleNamespace(to_pandas=lambda: raw)
+    )
     stats = StatsNFL()
 
     stats._load_player_ids()

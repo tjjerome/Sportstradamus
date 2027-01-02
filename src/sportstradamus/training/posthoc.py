@@ -9,8 +9,7 @@ exclusivity. ``"none"`` is a no-op.
 orthogonal to the target-normalization strategy in :mod:`baselines`: a strategy reshapes
 the GBDT *target* (and its loc/scale decode); a corrector adjusts either the decoded
 *mean* (``roe_mean`` / ``isotonic_mean``) or the final over-*probability*
-(``prob_recal_isotonic`` / ``prob_recal_platt`` / ``prob_recal_platt_cv`` /
-``prob_recal_book_citl``) after the distribution is already formed.
+(``prob_recal_isotonic``) after the distribution is already formed.
 
 *Structural methods* (:data:`STRUCTURAL_STAGE`) reshape the target/CDF earlier in the
 fit rather than after it, so they are dispatched by ``training.calibration_chain`` to their own
@@ -24,22 +23,15 @@ pickles stay portable, and :func:`apply_posthoc` reproduces the fit's transform 
 the training-side test CSV and the live ``model_prob`` path must agree event-for-event.
 """
 
-import math
-
 import numpy as np
-from scipy.optimize import brentq, minimize
-from scipy.special import expit, logit
 from scipy.stats import kstest
 from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import LogisticRegression
 
 from sportstradamus.helpers.distributions import apply_cdf_recal
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
 
 # Correctors that transform a calibrated over-probability in [0, 1].
-PROB_STAGE: frozenset[str] = frozenset(
-    {"prob_recal_isotonic", "prob_recal_platt", "prob_recal_platt_cv", "prob_recal_book_citl"}
-)
+PROB_STAGE: frozenset[str] = frozenset({"prob_recal_isotonic"})
 # Correctors that transform a decoded mean prediction (non-negative stat units).
 MEAN_STAGE: frozenset[str] = frozenset({"roe_mean", "isotonic_mean"})
 # §6.1 Rung C — whole-CDF recalibration. Where PROB_STAGE recalibrates a single-line
@@ -55,29 +47,19 @@ CDF_STAGE: frozenset[str] = frozenset({"cdf_recal_isotonic"})
 # pipeline routes a structural slug to its structural stage. Listed here so the field
 # validates and the sweep/CLI Choice enumerate them as mutually-exclusive pool members.
 STRUCTURAL_STAGE: frozenset[str] = frozenset({TWO_PART_STRATEGY, AFFINE_STRATEGY})
-POSTHOC_SLUGS: frozenset[str] = PROB_STAGE | MEAN_STAGE | CDF_STAGE | STRUCTURAL_STAGE | {"none"}
+# Per-market level-and-slope maps of the over-probability, removed 2027-01-02: every stage takes
+# them as ``none``. A retrain signs its pickle with the cell's ``posthoc`` in stat_meta.json, and
+# serving refuses a pickle signed with a name not listed here. So first set those cells to ``none``
+# there, then retrain them, then delete this, what reads it and ``tail_pricing.served_over``.
+RETIRED_SLUGS: tuple[str, ...] = ("prob_recal_platt", "prob_recal_book_citl")
+POSTHOC_SLUGS: frozenset[str] = frozenset(
+    PROB_STAGE | MEAN_STAGE | CDF_STAGE | STRUCTURAL_STAGE | {"none", *RETIRED_SLUGS}
+)
 
 # Below this many finite rows a corrector overfits more than it calibrates; fall
 # back to identity (the offline ship gate then judges the uncorrected cell).
 MIN_FIT_ROWS: int = 10
 _PROB_CLIP: float = 1e-4
-# Effectively unregularized Platt scaling — we want the calibration MLE, not a
-# shrunk-toward-zero slope.
-_PLATT_C: float = 1e6
-# Wide enough that _PROB_CLIP-clipped probabilities saturate at both ends, so any interior
-# book mean is bracketed and brentq's sign change is guaranteed.
-_CITL_INTERCEPT_BRACKET: tuple[float, float] = (-20.0, 20.0)
-
-# Intercept-penalty grid for prob_recal_platt_cv: the Platt intercept estimates the
-# fit-split over-rate, which is unlearnable at small n and transfers a Brier cost
-# across the val/holdout over-rate gap, while the slope carries the transferable
-# shrinkage. 0 recovers the unpenalised map, inf is intercept-free; the interior
-# points are log-spaced. Out-of-fold log-loss picks per cell (folds/seed reuse the
-# _PIT_RECAL_CV_* constants below).
-_PLATT_CV_LAMBDA_GRID: tuple[float, ...] = (0.0, 1.0, 5.0, 20.0, 100.0, math.inf)
-# Below this many rows a fold's held-out log-loss is noise and a single-class train
-# split cannot fit a map, so the selection degrades to the unpenalised lambda=0 fit.
-_PLATT_CV_MIN_FOLD_ROWS: int = 20
 
 # A whole-CDF map needs few knots to flatten a smooth PIT and overfits with many, so
 # B equal-mass bins cap its degrees of freedom (B≈10 matches the g5 ECE binning). The
@@ -92,13 +74,7 @@ _PIT_RECAL_CV_FOLDS: int = 5
 _PIT_RECAL_CV_SEED: int = 0
 
 
-def fit_posthoc(
-    slug: str,
-    x: np.ndarray,
-    y: np.ndarray,
-    clusters: np.ndarray | None = None,
-    book: np.ndarray | None = None,
-) -> dict | None:
+def fit_posthoc(slug: str, x: np.ndarray, y: np.ndarray) -> dict | None:
     """Fit a corrector on validation data; ``None`` means "apply nothing".
 
     Args:
@@ -107,13 +83,7 @@ def fit_posthoc(
             decoded mean for :data:`MEAN_STAGE`.
         y: Validation outcomes — the over/under label (0.5 at a tie) for
             :data:`PROB_STAGE`, raw result for :data:`MEAN_STAGE`.
-        clusters: Optional per-row group labels (player identity) aligned with ``x``.
-            Only ``prob_recal_platt_cv`` reads them, to keep its CV folds group-disjoint.
-        book: Per-row book over-probability aligned with ``x``, NaN where the row has no
-            authentic quote. Only ``prob_recal_book_citl`` reads it.
     """
-    # style: allow-complexity — one flat branch per registered slug; a slug->fitter table
-    # would hide that two fitters read a third, differently-shaped input (clusters, book).
     if slug not in POSTHOC_SLUGS:
         raise ValueError(f"Unknown posthoc slug {slug!r}; valid: {sorted(POSTHOC_SLUGS)}")
     if slug == "none" or slug in STRUCTURAL_STAGE:
@@ -125,17 +95,6 @@ def fit_posthoc(
     x, y = x[finite], y[finite]
     if len(x) < MIN_FIT_ROWS or np.ptp(x) == 0.0:
         return None
-    if slug == "prob_recal_book_citl":
-        return _fit_book_citl(x, np.asarray(book, dtype=float)[finite])
-    if slug in ("prob_recal_platt", "prob_recal_platt_cv"):
-        if slug == "prob_recal_platt":
-            blob = _fit_platt(x, y)
-        else:
-            blob = _fit_platt_cv(x, y, None if clusters is None else np.asarray(clusters)[finite])
-        # A slope <= 0 reverses the model's ordering, so served P(over) would rise with the
-        # line (NFL attempts, 2026-11-22: a = -0.29 on a validation split the temperature had
-        # already flattened to its cap). Serving the probabilities unmapped beats inverting them.
-        return blob if blob is not None and blob["a"] > 0 else None
     if slug in ("prob_recal_isotonic", "isotonic_mean"):
         return _fit_isotonic(x, y)
     return _fit_affine(x, y)
@@ -146,11 +105,8 @@ def apply_posthoc(slug: str, blob: dict | None, x: np.ndarray) -> np.ndarray:
     x = np.asarray(x, dtype=float)
     if blob is None:
         return x
-    kind = blob["kind"]
-    if kind == "isotonic":
+    if blob["kind"] == "isotonic":
         out = np.interp(x, blob["x"], blob["y"])
-    elif kind == "platt":
-        out = expit(blob["a"] * logit(np.clip(x, _PROB_CLIP, 1 - _PROB_CLIP)) + blob["b"])
     else:  # affine
         out = blob["a"] + blob["b"] * x
     if slug in MEAN_STAGE:
@@ -310,116 +266,6 @@ def _fit_isotonic(x: np.ndarray, y: np.ndarray) -> dict:
         "x": [float(v) for v in iso.X_thresholds_],
         "y": [float(v) for v in iso.y_thresholds_],
     }
-
-
-def _fit_platt(x: np.ndarray, y: np.ndarray) -> dict | None:
-    if len(np.unique(y)) < 2:
-        return None
-    a, b = _platt_coeffs(logit(np.clip(x, _PROB_CLIP, 1 - _PROB_CLIP)), y, 0.0)
-    return {"kind": "platt", "a": a, "b": b}
-
-
-def _fit_book_citl(x: np.ndarray, book: np.ndarray) -> dict | None:
-    """Slope-1 Platt map whose intercept recentres the served level on the book's.
-
-    The outcome-fitted correctors learn the validation fold's over-rate, which at a few
-    hundred rows is noise that transfers a Brier cost to the holdout; anchoring on the
-    market consensus never consults outcomes, so it cannot overfit the fold.
-    """
-    quoted = np.isfinite(book)
-    if quoted.sum() < MIN_FIT_ROWS:
-        return None
-    feat = logit(np.clip(x[quoted], _PROB_CLIP, 1 - _PROB_CLIP))
-    target = float(book[quoted].mean())
-    b = brentq(lambda shift: float(expit(feat + shift).mean()) - target, *_CITL_INTERCEPT_BRACKET)
-    return {"kind": "platt", "a": 1.0, "b": float(b)}
-
-
-def _fit_platt_cv(x: np.ndarray, y: np.ndarray, clusters: np.ndarray | None = None) -> dict | None:
-    """Platt map with the intercept penalty selected by out-of-fold log-loss.
-
-    Folds are group-disjoint over ``clusters`` when given, so a repeat player cannot
-    leak the fit split's over-rate into the held-out score. Ties go to the larger
-    penalty; the winning ``lam`` is refit on all rows and recorded in the blob, which
-    :func:`apply_posthoc` treats as a plain ``"platt"`` map.
-    """
-    if len(np.unique(y)) < 2:
-        return None
-    feat = logit(np.clip(x, _PROB_CLIP, 1 - _PROB_CLIP))
-    folds = _platt_cv_folds(len(feat), clusters)
-    if any(len(f) < _PLATT_CV_MIN_FOLD_ROWS or len(np.unique(y[f])) < 2 for f in folds):
-        return {**_fit_platt(x, y), "lam": 0.0}
-    best_lam, best_loss = _PLATT_CV_LAMBDA_GRID[0], float("inf")
-    for lam in _PLATT_CV_LAMBDA_GRID:
-        loss = _platt_cv_oof_loss(feat, y, folds, lam)
-        if loss < best_loss or (loss == best_loss and lam > best_lam):
-            best_lam, best_loss = lam, loss
-    a, b = _platt_coeffs(feat, y, best_lam)
-    return {"kind": "platt", "a": a, "b": b, "lam": float(best_lam)}
-
-
-def _platt_cv_folds(n: int, clusters: np.ndarray | None) -> list[np.ndarray]:
-    """Seeded row-index folds, group-disjoint over ``clusters`` when given."""
-    rng = np.random.default_rng(_PIT_RECAL_CV_SEED)
-    if clusters is None:
-        return np.array_split(rng.permutation(n), _PIT_RECAL_CV_FOLDS)
-    groups = np.array_split(rng.permutation(np.unique(clusters)), _PIT_RECAL_CV_FOLDS)
-    return [np.flatnonzero(np.isin(clusters, group)) for group in groups]
-
-
-def _platt_cv_oof_loss(
-    feat: np.ndarray, y: np.ndarray, folds: list[np.ndarray], lam: float
-) -> float:
-    oof = np.empty_like(feat)
-    for fold in folds:
-        train = np.setdiff1d(np.arange(len(feat)), fold, assume_unique=True)
-        a, b = _platt_coeffs(feat[train], y[train], lam)
-        oof[fold] = a * feat[fold] + b
-    return _bernoulli_nll(oof, y)
-
-
-def _platt_coeffs(feat: np.ndarray, y: np.ndarray, lam: float) -> tuple[float, float]:
-    """Platt ``(slope, intercept)`` on a logit feature under intercept penalty ``lam * b**2``.
-
-    ``lam == 0`` is the exact unpenalised ``prob_recal_platt`` fit; ``lam == inf`` drops
-    the intercept; an interior ``lam`` solves the penalised MLE from the unpenalised start.
-    """
-    if lam == 0.0:
-        lr = _logistic_fit(feat, y)
-        return float(lr.coef_[0, 0]), float(lr.intercept_[0])
-    if math.isinf(lam):
-        lr = _logistic_fit(feat, y, fit_intercept=False)
-        return float(lr.coef_[0, 0]), 0.0
-
-    def objective(params: np.ndarray) -> float:
-        return _bernoulli_nll(params[0] * feat + params[1], y) + lam * params[1] ** 2
-
-    res = minimize(objective, np.array(_platt_coeffs(feat, y, 0.0)), method="BFGS")
-    if not res.success:
-        res = minimize(objective, res.x, method="Nelder-Mead")
-    return float(res.x[0]), float(res.x[1])
-
-
-def _logistic_fit(feat: np.ndarray, y: np.ndarray, **kwargs) -> LogisticRegression:
-    """Logistic MLE for a label in [0, 1].
-
-    Each row enters once as an Over weighted ``y`` and once as an Under weighted ``1 - y``, so
-    a tie's 0.5 counts as half of each. A 0/1 label takes the plain fit instead: the same MLE
-    but not the same floats, and a cell with no tie must keep the plain fit's map bit for bit.
-    """
-    lr = LogisticRegression(C=_PLATT_C, **kwargs)
-    if np.isin(y, (0.0, 1.0)).all():
-        return lr.fit(feat.reshape(-1, 1), y)
-    return lr.fit(
-        np.tile(feat, 2).reshape(-1, 1),
-        np.repeat([1, 0], len(feat)),
-        sample_weight=np.concatenate([y, 1 - y]),
-    )
-
-
-def _bernoulli_nll(logits: np.ndarray, y: np.ndarray) -> float:
-    p = np.clip(expit(logits), _PROB_CLIP, 1 - _PROB_CLIP)
-    return float(-np.sum(y * np.log(p) + (1 - y) * np.log(1 - p)))
 
 
 def _fit_affine(x: np.ndarray, y: np.ndarray) -> dict:

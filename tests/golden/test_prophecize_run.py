@@ -22,13 +22,16 @@ import numpy as np
 import pandas as pd
 import pytest
 from click.testing import CliRunner
+from scipy.special import logit
 
 from sportstradamus.blend import ev_stamp
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves
 from sportstradamus.collectors import capture
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers.io import GATED_OFFERS_PATH
 from sportstradamus.helpers.stages import DEADLINE_ENV
 from sportstradamus.history_schema import HISTORY_COLS
+from sportstradamus.model import offer_records
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
 from sportstradamus.prediction import scoring
@@ -58,11 +61,12 @@ _EVERY_STAGE = [
     "entries Sleeper",
     "publish",
     "archive write",
+    "entry replay board",
     "line movement",
     "game replay board",
     "history",
     "ledger pool",
-    "entry replay board",
+    "gated offers",
     "prune feature log",
 ]
 
@@ -157,6 +161,7 @@ def _run_board(
     parlays=None,
     posted=None,
     curves=price_curves,
+    gated=None,
 ):
     """Run ``prophecize`` with both platforms' searches handing back ``offers`` and
     ``parlays`` (none unless given); return its result and one mock holding its writers, its
@@ -167,7 +172,8 @@ def _run_board(
     ``live_leagues`` names the leagues in season. Each platform posts its slate in ``posted``,
     nothing unless given; a slate that is an exception is what the platform's scrape raises.
     The scoring runs for real on it, and ``curves`` stands in for the curves, the real ones
-    unless given. No slate here has a row of the default league, so nothing reads its
+    unless given. ``gated`` is what the unquoted gate dropped while scoring, by platform. No
+    slate here has a row of the default league, so nothing reads its
     ``Stats``. A test that needs a writer to do something passes its own ``writers`` mock.
     """
     monkeypatch.chdir(tmp_path)  # get_logger opens its JSONL under the cwd
@@ -201,6 +207,7 @@ def _run_board(
     writers.process_offers.side_effect = process_offers
     writers.price_curves.side_effect = curves
     # In scoring, where score_platform looks it up.
+    monkeypatch.setattr(scoring, "SLEEPER_CAPTURE_DIR", tmp_path / "sleeper")
     monkeypatch.setattr(scoring, "process_offers", writers.process_offers)
     monkeypatch.setattr(prediction_cli, "price_curves", writers.price_curves)
     monkeypatch.setattr(prediction_cli, "find_correlation", find_correlation)
@@ -208,7 +215,7 @@ def _run_board(
         prediction_cli, "get_ud", lambda capture_dir=None, scored_at=None: scrape("Underdog")
     )
     monkeypatch.setattr(prediction_cli, "get_sleeper", lambda: scrape("Sleeper"))
-    monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
+    monkeypatch.setattr(prediction_cli, "read_history", lambda _: pd.DataFrame())
     monkeypatch.setattr(
         prediction_cli,
         "archive",
@@ -219,6 +226,7 @@ def _run_board(
             get_team_market=lambda *key: np.nan,
         ),
     )
+    monkeypatch.setattr(offer_records, "gated_records", gated or {})
     return CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False), writers
 
 
@@ -310,6 +318,7 @@ def test_failed_curves_keep_individual_prices_out_of_the_board_and_ledger(monkey
             "game replay board": "skip",
             "history": "skip",
             "ledger pool": "skip",
+            "gated offers": "skip",
             "entry replay board": "skip",
         }
     )
@@ -331,6 +340,7 @@ def test_a_board_that_failed_to_publish_still_archives_the_runs_lines(monkeypatc
             "publish": "fail",
             "line movement": "skip",
             "history": "skip",
+            "gated offers": "skip",
             "game replay board": "skip",
             "entry replay board": "skip",
         }
@@ -398,7 +408,9 @@ def test_a_late_run_drops_its_optional_stages_and_still_publishes(monkeypatch, t
     result, writers = _run_board(monkeypatch, tmp_path)
 
     assert result.exit_code == 1
-    assert _stages(result) == _ended({"captures": "skip", "prune feature log": "skip"})
+    assert _stages(result) == _ended(
+        {"captures": "skip", "gated offers": "skip", "prune feature log": "skip"}
+    )
     writers.write_current_offers.assert_called_once()
 
 
@@ -548,7 +560,8 @@ def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
 ):
     """Both apps post Ann's Over 2.5 on shots, at different payouts. The run draws her one
     curve over both apps' lines before either app's entry search, so both searches read one
-    chance of the Over, and each app's EV is that chance times its own payout."""
+    chance of the Over, and each app's row names the side that chance values higher at its own
+    payouts."""
     monkeypatch.setattr(ev_stamp, "LIVE_FIT_PATH", tmp_path / "live_fit.parquet")
     _model_led_fit(ev_stamp.LIVE_FIT_PATH)
     scored = {
@@ -570,9 +583,11 @@ def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
     assert result.exit_code == 0
     searched = dict(call.args for call in writers.searched.call_args_list)
     (underdog,), (sleeper,) = searched["Underdog"], searched["Sleeper"]
-    # Priced alone, the two offers disagree; the curve gives them one chance.
-    assert underdog["Offer Fit Prob"] != pytest.approx(sleeper["Offer Fit Prob"])
-    assert underdog["Fit Prob"] == sleeper["Fit Prob"]
+    # Priced alone, the two offers disagree; the curve gives them one chance of the Over, under
+    # a half. At Underdog's even payouts the Under is worth more; at 2.1 Sleeper's Over is.
+    assert (underdog["Bet"], sleeper["Bet"]) == ("Under", "Over")
+    assert 1 - underdog["Offer Fit Prob"] != pytest.approx(sleeper["Offer Fit Prob"])
+    assert 1 - underdog["Fit Prob"] == pytest.approx(sleeper["Fit Prob"], abs=1e-12)
     assert underdog["EV"] == pytest.approx(underdog["Fit Prob"] * UNDERDOG_BOOST_BASELINE)
     assert sleeper["EV"] == pytest.approx(sleeper["Fit Prob"] * 2.1)
     # The ledger searches the records again later: the pool holds them as these searches read them.
@@ -605,6 +620,76 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
 
     (row,) = writers.write_history.call_args.args[0][EV_STAMP_COLS].to_dict("records")
     assert row == stamp
+
+
+def test_an_offer_the_gate_dropped_is_kept_in_a_file_of_its_own(monkeypatch, tmp_path):
+    """Two offers are scored alike but for the gate: one reaches the board and history, the other
+    only the gated file, as the same row."""
+    dropped = _nhl_assists_slate().assign(
+        **{"Uncut Win Prob": 0.93, "Player": "Dropped Skater", "Market": "Assists"}
+    )
+    record = dropped.iloc[0].to_dict()
+    stamped = Mock(
+        side_effect=lambda records, *_, **__: [r.update({"Book Class": "C"}) for r in records]
+    )
+    monkeypatch.setattr(prediction_cli, "stamp_records", stamped)
+
+    result, writers = _run_board(
+        monkeypatch, tmp_path, offers=_nhl_assists_slate(), gated={"Underdog": [record]}
+    )
+
+    assert result.exit_code == 0, result.output
+    # Priced beside the board of its own platform, whose margins price a lone side.
+    board_records = writers.price_curves.call_args.args[0]["Underdog"]
+    assert stamped.call_args.kwargs["board"] is board_records
+    board = writers.write_current_offers.call_args.args[0]
+    (recorded, *to_history), (gated, path) = (
+        call.args for call in writers.write_history.call_args_list
+    )
+    assert to_history == [None] and path == GATED_OFFERS_PATH
+    assert "Dropped Skater" not in {*board["Player"], *recorded["Player"]}
+    (row,) = gated.to_dict("records")
+    assert (row["Player"], row["Platform"], row["Book Class"]) == (
+        "Dropped Skater",
+        "Underdog",
+        "C",
+    )
+    assert list(gated.columns) == list(recorded.columns)
+    shared = ["Market", "Line", "Bet", "Boost", "Payout Over"]
+    pd.testing.assert_frame_equal(gated[shared], recorded.iloc[:1][shared])
+    assert gated["Uncut Win Prob"].dtype == "float32"
+    assert row["Uncut Win Prob"] == pytest.approx(0.93)
+
+
+def test_history_keeps_the_models_side_of_a_row_the_board_named_at_the_other(monkeypatch, tmp_path):
+    """The board names the Under, which the fit values higher at its payout; the model read the
+    Over at .55. History keeps the model's own bet, priced at that side, and the side the board
+    named."""
+    named = {
+        "Bet": "Under",
+        "Boost": 1.2,
+        "Boost_Over": 1.5006,
+        "Boost_Under": 2.196,
+        "Win Prob": 0.45,
+        "Market Prob": 0.4,
+        "Offer Fit Prob": 0.47,
+        "Fit Prob": 0.46,
+        "Fit Prob Low": 0.43,
+        "EV": 0.46 * 2.196,
+        "Pick": True,
+    }
+    slate = _nhl_assists_slate().assign(**named)
+
+    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
+
+    (row,) = writers.write_history.call_args.args[0].to_dict("records")
+    assert (row["Bet"], row["Board Bet"], row["Pick"]) == ("Over", "Under", True)
+    assert row["Boost"] == pytest.approx(0.82)
+    kept = ["Win Prob", "Market Prob", "Offer Fit Prob", "Fit Prob", "EV", "Model EV"]
+    assert [row[column] for column in kept] == pytest.approx(
+        [0.55, 0.6, 0.53, 0.54, 0.54 * 1.5006, 0.55 * 1.5006]
+    )
+    assert logit(row["Fit Prob Low"]) - logit(0.54) == pytest.approx(logit(0.43) - logit(0.46))
 
 
 def test_the_boards_entries_go_out_highest_ev_first(monkeypatch, tmp_path):
@@ -668,7 +753,7 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
     )
     writer = Mock()
     monkeypatch.setattr(prediction_cli, "write_history", writer)
-    monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
+    monkeypatch.setattr(prediction_cli, "read_history", lambda _: pd.DataFrame())
     before_start = now - pd.Timedelta(hours=2)
     prediction_cli.record_history([early, late], pd.DataFrame(), before_start, before_start)
     recorded = writer.call_args.args[0]
@@ -680,7 +765,7 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
         (recorded, None),
         (recorded.loc[recorded["Game Option ID"].eq("late")], official),
     ):
-        monkeypatch.setattr(prediction_cli, "read_history", lambda history=history: history)
+        monkeypatch.setattr(prediction_cli, "read_history", lambda _, history=history: history)
         prediction_cli.record_history(
             [late.assign(**{"Win Prob": 0.64})], pd.DataFrame(), now, now, slate_starts=slate_starts
         )
@@ -693,7 +778,7 @@ def test_the_history_stage_holds_two_whole_copies_of_the_stored_year_at_most(mon
     today = _utc_now().date().isoformat()
     whole = {}
 
-    def stored_year() -> pd.DataFrame:
+    def stored_year(_path) -> pd.DataFrame:
         rng = np.random.default_rng(0)
         rows = 20_000
         players = np.array([f"Player {i}" for i in range(500)], dtype=object)
@@ -750,3 +835,34 @@ def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, t
     _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate(), writers=writers)
 
     assert clock["published_at"] >= clock["board_out"]
+
+
+def test_sleeper_board_survives_failed_scoring(monkeypatch, tmp_path):
+    monkeypatch.setattr(scoring, "SLEEPER_CAPTURE_DIR", tmp_path)
+    monkeypatch.setattr(scoring, "process_offers", Mock(side_effect=RuntimeError("scoring")))
+    scored_at = pd.Timestamp("2026-12-31 21:15:00")
+    markets = {
+        "points": [
+            {"Line": 19.5, "Boost_Over": 1.8, "Boost_Under": 1.9},
+            {"Line": 25.5, "Boost_Over": 2.7, "Boost_Under": 0},
+        ],
+        "full total over loss": [
+            {
+                "Line": 201.5,
+                "Game Public Cost": "0.52",
+                "Game Price Observed At": "2026-12-31T21:10:00Z",
+            }
+        ],
+    }
+    before = pd.Timestamp.now("UTC").tz_localize(None)
+    with pytest.raises(RuntimeError, match="scoring"):
+        scoring.score_platform(lambda: {"NBA": markets}, "Sleeper", {}, scored_at=scored_at)
+
+    board = pd.read_parquet(tmp_path / "NBA/date=2026-12-31/211500.parquet")
+    assert board["Scored At"].eq(scored_at).all()
+    assert board["Observed At"].ge(before).all()
+    assert board["Line"].tolist() == [19.5, 25.5, 201.5]
+    assert board.loc[1, "Boost_Over"] == 2.7
+    assert board.loc[1, "Boost_Under"] == 0
+    assert board.loc[2, "Game Public Cost"] == "0.52"
+    assert board.loc[2, "Game Price Observed At"] == "2026-12-31T21:10:00Z"

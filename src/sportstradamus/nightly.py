@@ -24,6 +24,7 @@ still run, and the job exits 1 at its end. Cron runs it through
 
 import importlib.resources as pkg_resources
 import json
+import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -54,15 +55,19 @@ from sportstradamus.blend.game_validation import (
     game_replay_starts,
     pregame_game_forecasts,
 )
-from sportstradamus.consensus import book_consensus
+from sportstradamus.consensus import book_consensus, game_line_spread
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     BOOK_CONSENSUS_PATH,
     CALIBRATION_SUMMARY_PATH,
+    DEFAULT_TOTALS_PATH,
     GAME_APP_REPLAY_DIR,
     GAME_APP_REPLAY_SCORECARD_PATH,
+    GAME_LINE_SPREAD_PATH,
+    GATED_OFFERS_PATH,
+    HISTORY_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
     LIVE_METRICS_PATH,
@@ -76,6 +81,7 @@ from sportstradamus.helpers.io import (
     atomic_write_json,
     atomic_write_parquet,
     read_history,
+    read_json,
     read_parlay_hist,
     read_user_slips,
     write_history,
@@ -186,29 +192,31 @@ _CAL_DIVERGENCE_MIN_N = 150
 _CAL_DIVERGENCE_WARN_GAP = 0.08
 
 
-def _empty_live_metrics_frame() -> pd.DataFrame:
-    """Empty parquet-bound frame with the locked dtype layout for downstream joins."""
-    return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
+def _not_models_side(group: pd.DataFrame) -> pd.Series:
+    """Which player rows name a side the model read under a half.
+
+    History keeps the model's side wherever the app sold it, so such a row names the one
+    side for sale. A game line's row names one outcome of several, and its chance under a
+    half is an ordinary priced side.
+    """
+    return group["Market Level"].eq("player") & group["Win Prob"].lt(0.5)
 
 
 def _bettable(group: pd.DataFrame) -> pd.DataFrame:
-    """Rows whose side the platform posted, with a legacy NaN ``Boost`` read as the flat 1.0.
+    """The model's own bets: each settled offer at the side it favoured.
 
-    ``Boost == 0`` is the persisted marker for a side the platform never offered, so the
-    row was never a bet and belongs in neither precision nor the profit sims.
+    A row naming the one side for sale, which the model read under a half, is no bet the
+    model made and belongs in neither precision nor the profit sims.
     """
-    bets = group.assign(Boost=group["Boost"].fillna(1.0))
-    return bets[bets["Boost"] > 0]
+    return group[~_not_models_side(group)]
 
 
 def _side_precision(group: pd.DataFrame, side: str) -> float:
-    """Hit rate among posted ``Bet == side`` rows (i.e. precision of side recommendations).
+    """Hit rate among the model's ``Bet == side`` rows (i.e. precision of side recommendations).
 
-    Unposted rows (``Boost == 0``) are excluded because they hit ~83% and would mask every
-    Under failure now that Gate 2 demotes on either side's precision. ``side`` is
-    ``"Over"`` or ``"Under"``. Returns NaN when fewer than :data:`MIN_BETS_FOR_PRECISION`
-    posted rows recommended that side — the conditional hit rate is too noisy at small n
-    to gate a graduation decision.
+    ``side`` is ``"Over"`` or ``"Under"``. Returns NaN when fewer than
+    :data:`MIN_BETS_FOR_PRECISION` rows recommended that side — the conditional hit rate is
+    too noisy at small n to gate a graduation decision.
     """
     bets = _bettable(group)
     bets = bets[bets["Bet"] == side]
@@ -246,23 +254,22 @@ def _profit_sim_yield(group: pd.DataFrame) -> float:
 
     ``Market Prob`` on the history frame is already the bet side's book probability,
     Over or Under alike, so every winning row pays :func:`_fair_payout` — no Under
-    inversion. Rows with ``Boost == 0`` are excluded: the platform never posted that side,
-    so there was no bet. ``yield`` = (sum(payout * Hit) - n) / n over the bettable rows;
-    NaN when the window has none.
+    inversion. ``yield`` = (sum(payout * Hit) - n) / n over the bettable rows; NaN when the
+    window has none.
     """
     bets = _bettable(group)
     n = len(bets)
     if n == 0:
         return float("nan")
     payout = _fair_payout(bets)
-    hit = bets["Hit"].fillna(0).to_numpy()
+    hit = bets["Hit"].to_numpy()
     return float((np.sum(payout * hit) - n) / n)
 
 
 def _profit_sim_kelly_yield(group: pd.DataFrame) -> float:
     """Kelly-sized realized ROI, for display: realized money is never a ship gate.
 
-    Per bettable offer (``Boost > 0``, see :func:`_bettable`): ``d`` is :func:`_fair_payout`
+    Per bettable offer (see :func:`_bettable`): ``d`` is :func:`_fair_payout`
     and ``p`` is ``Win Prob``, both for the bet side whichever side it is (same convention
     as :func:`_profit_sim_yield`); Kelly fraction = ``clip((p * d - 1) / (d - 1), 0, 0.05)``.
     ROI is the dollar-weighted realized return — ``sum(stake * (b * hit - (1 - hit))) /
@@ -270,7 +277,7 @@ def _profit_sim_kelly_yield(group: pd.DataFrame) -> float:
     offer attracted a positive Kelly stake (no +EV bets in the window).
     """
     bets = _bettable(group)
-    hit = bets["Hit"].fillna(0).to_numpy()
+    hit = bets["Hit"].to_numpy()
     model_p = bets["Win Prob"].clip(_BOOKS_P_CLIP, 1.0 - _BOOKS_P_CLIP).to_numpy()
     decimal_odds = _fair_payout(bets)
     b = decimal_odds - 1.0
@@ -301,7 +308,8 @@ def _build_cell_row(
         **row,
         "book_bss": float(compute_book_brier_skill_score(group)),
         "empirical_over_rate": float((group["Result"] == "Over").mean()),
-        "predicted_over_rate": float((group["Bet"] == "Over").mean()),
+        # The side the model favoured: the row's, or the other where the row names that one.
+        "predicted_over_rate": float((group["Bet"].eq("Over") ^ _not_models_side(group)).mean()),
         "precision_over_live": _side_precision(group, "Over"),
         "precision_under_live": _side_precision(group, "Under"),
         "top_decile_mae": _top_decile_mae(group),
@@ -310,63 +318,30 @@ def _build_cell_row(
     }
 
 
-def _settled_offers(history: pd.DataFrame):
-    """Annotate history with per-offer outcomes and parse ``_date``; None if none settled.
-
-    Only decided offers survive: ``Result`` in Over/Under (needs Actual and
-    Line; drops pushes, which the platforms void) plus non-null ``Bet`` and
-    ``Win Prob``. ~13k legacy pre-flat-schema rows carry Actual with NaN
-    Line/Bet/Win Prob — their outcome is underivable, deflating both over
-    rates and NaN-poisoning the Kelly profit sim.
-    """
-    if history.empty:
-        return None
-    exploded = annotate_offer_outcomes(history)
-    if exploded.empty or "Actual" not in exploded.columns:
-        return None
-    settled = exploded[
-        exploded["Result"].isin(("Over", "Under"))
-        & exploded["Bet"].notna()
-        & exploded["Win Prob"].notna()
-    ].copy()
-    if settled.empty:
-        return None
-    settled["_date"] = pd.to_datetime(settled["Date"], errors="coerce")
-    settled = settled[settled["_date"].notna()]
-    if settled.empty:
-        return None
-    return settled
-
-
 def compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) -> pd.DataFrame:
     """Per-(league, market) Gate 2 metrics over 7- and 30-day rolling windows.
 
+    Over the offers Receipts counts (``realized.settled_offers``) that a model read.
     Stage 0 deliverable 0.2. Writes are owned by the reflect pipeline; the
     backfill CLI reuses this helper. Returns a frame with
     ``LIVE_METRICS_COLUMNS`` exactly — two rows per cell (one per window in
     ``LIVE_METRICS_WINDOWS``). Cells with no offers in the 7-day window still
     emit a row with ``n_settled=0`` so downstream joins find every active cell.
     """
-    settled = _settled_offers(history)
-    if settled is None:
-        return _empty_live_metrics_frame()
-
-    now_ts = pd.Timestamp(now or datetime.now(UTC))
-    if now_ts.tz is not None:
-        now_ts = now_ts.tz_localize(None)
-
-    catalog_cut = now_ts - pd.Timedelta(days=max(LIVE_METRICS_WINDOWS))
-    catalog = settled[settled["_date"] >= catalog_cut]
-    if catalog.empty:
-        return _empty_live_metrics_frame()
+    now_ts = pd.Timestamp(now or datetime.now(UTC)).tz_localize(None)
+    if history.empty:
+        return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
+    settled = settled_offers(history)
+    # Receipts prices a game line no model read; it says nothing of the model.
+    settled = settled[settled["Win Prob"].notna()]
+    windows = {days: realized.window(settled, days, now_ts) for days in LIVE_METRICS_WINDOWS}
+    catalog = windows[max(LIVE_METRICS_WINDOWS)]
     cells = list(catalog[["League", "Market"]].drop_duplicates().itertuples(index=False, name=None))
 
     rows: list[dict] = []
-    for window_days in LIVE_METRICS_WINDOWS:
-        cutoff = now_ts - pd.Timedelta(days=window_days)
-        window = settled[settled["_date"] >= cutoff]
+    for window_days, offers in windows.items():
         for cell in cells:
-            grp = window[(window["League"] == cell[0]) & (window["Market"] == cell[1])]
+            grp = offers[(offers["League"] == cell[0]) & (offers["Market"] == cell[1])]
             rows.append(_build_cell_row(cell, grp, now=now_ts, window_days=window_days))
 
     return pd.DataFrame(rows, columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
@@ -550,6 +525,20 @@ def refit_book_consensus(stats):
     )
 
 
+def refit_default_totals(stats):
+    fitted = read_json(DEFAULT_TOTALS_PATH, {}) | {
+        league: stat_data.average_team_total()
+        for league, stat_data in stats.items()
+        if not stat_data.gamelog.empty
+    }
+    atomic_write_json(fitted, DEFAULT_TOTALS_PATH)
+    logger.info(f"Default totals: wrote {len(fitted)} leagues to {DEFAULT_TOTALS_PATH.name}")
+
+
+def refit_game_line_spread(stats):
+    atomic_write_json(game_line_spread.refit(stats), GAME_LINE_SPREAD_PATH)
+
+
 def _fold_overrides():
     folded = fold_overlay()
     if folded["pairs"] or folded["rakes"]:
@@ -587,7 +576,8 @@ def run(league, skip_update, history_only, log_level):
     stages = Stages("reflect")
     stats = _load_league_stats(stages, league, skip_update)
     graded = ("grade history",)
-    history, n_resolved_hist = stages.run("grade history", _grade_history, stats) or (None, None)
+    history, n_resolved_hist = stages.run("grade history", grade_history, stats) or (None, None)
+    stages.run("grade gated offers", grade_gated_offers, stats)
     closed = stages.run("closing lines", _close_history, history, needs=graded)
     if closed is not None:
         history = closed
@@ -621,6 +611,8 @@ def run(league, skip_update, history_only, log_level):
     recent = stages.run("ev fit", precompute_live_fit, history, stats, needs=graded)
     stages.run("game app replay", _precompute_game_app_replay, stats, history)
     stages.run("book weights", refit_book_consensus, stats)
+    stages.run("default totals", refit_default_totals, stats)
+    stages.run("game line spread", refit_game_line_spread, stats)
     if not skip_update:
         stages.run("pair links", pair_links.update, stats)
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
@@ -666,10 +658,19 @@ def _load_league_stats(stages, league, skip_update):
     return stats
 
 
-def _grade_history(stats):
+def grade_history(stats):
     history = read_history()
     if history.empty:
         raise ValueError("history.parquet is empty or missing")
+
+    sold = realized.on_sold_sides(history)
+    if sold is not history:
+        shutil.copy2(HISTORY_PATH, HISTORY_PATH.with_name("history.pre_sold_sides.parquet"))
+        logger.info(
+            f"History: {len(history) - len(sold)} rows naming an unsold side dropped, the rest "
+            "turned to the side sold"
+        )
+        history = sold
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
@@ -680,6 +681,12 @@ def _grade_history(stats):
     n_resolved_hist = n_before_hist - int(history["Actual"].isna().sum())
     logger.info(f"History: resolved {n_resolved_hist} / {n_before_hist} pending rows")
     return history, n_resolved_hist
+
+
+def grade_gated_offers(stats):
+    gated = read_history(GATED_OFFERS_PATH)
+    if not gated.empty:
+        write_history(resolve_history(gated, stats), GATED_OFFERS_PATH)
 
 
 def _close_history(history):

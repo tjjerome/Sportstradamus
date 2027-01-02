@@ -213,6 +213,20 @@ def test_the_strips_shape_glyph_has_a_name(monkeypatch):
     assert 'role="img" aria-label="Shootout: ' in _one(blocks, 'class="detail-strip"')
 
 
+def test_each_mark_of_the_strip_opens_its_words(monkeypatch):
+    """A phone shows no hover title and a keyboard reaches none, so a tap, or Enter, on a mark
+    opens the same words under it."""
+    [blocks] = _player_dialogs(monkeypatch, _offer(Team="MIA", Moneyline=0.1, DVPOA=0.05))
+    strip = _one(blocks, 'class="detail-strip"')
+    notes = re.findall(r'<summary><span title="([^"]*)".*?</summary><div>(.*?)</div>', strip)
+    assert len(notes) == 4 and all(title == note for title, note in notes)
+    assert [note.split(":")[0] for _, note in notes][1:] == [
+        "MIA win chance",
+        "Shootout",
+        "Opponent defense vs position",
+    ]
+
+
 def test_a_lean_against_the_bet_reads_in_the_red_set_for_small_text(monkeypatch):
     """Red is 4.31:1 on the dialog's panel, under AA for the strip's small figures: a lean
     against the bet takes the lighter red, and one toward it stays green."""
@@ -684,7 +698,7 @@ def test_the_explorer_prices_each_stop_and_lists_only_the_offers_apps_lines(boar
 
 def test_a_posted_side_without_a_shared_price_is_distinct_from_an_unposted_side(board):
     snapshot = board.copy()
-    snapshot.loc[["split", "split sleeper"], ["Fit Prob", "Fit Mean", "Fit Median"]] = NAN
+    snapshot.loc[["split", "split sleeper"], ["Fit Mean", "Fit Median"]] = NAN
 
     for offer, reason in [
         ("split", "No curve for this stat."),
@@ -973,8 +987,15 @@ def test_the_dialog_reopens_on_the_correlated_tab_after_an_add_there(monkeypatch
         [tabs] = at.get("tab_container")
         return at.tabs[tabs.proto.tab_container.default_tab_index].label
 
+    at.session_state["detail_stack"] = [11, 10]
     at.run()
     assert opens_on() == ":material/history:"
+    # A screen reader hears a button's label, so each is its word and the symbol is its icon.
+    assert {(b.label, b.proto.icon) for b in at.button} == {
+        ("Back", ":material/arrow_back:"),
+        ("Open", ":material/arrow_forward:"),
+        ("Add to slip", ":material/add:"),
+    }
     at.button(key="corr_same_slip_0").click().run()
     assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
     assert opens_on() == ":material/hub:"

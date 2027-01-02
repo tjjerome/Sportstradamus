@@ -94,7 +94,7 @@ sportstradamus
 ├── confer                fetch current odds/props, then a due ledger slot
 ├── meditate              train/retrain models (--league, --market, --force, ...)
 ├── reflect               nightly resolution: grade history, settle the ledger
-├── vigil                 capture closing lines for games about to start
+├── vigil                 capture each game's lines ahead of its last scoring run
 ├── dashboard             launch the Streamlit dashboard
 ├── bet
 │   ├── kelly             re-size a recommendations YAML offline

@@ -75,7 +75,7 @@ _SUMMARY_COLUMNS = ["market_a", "market_b", "rho_mean", "n_teams", "scope", "n_t
 _TEAMS_PER_GAME: int = 2
 _MIN_CORR_DIMENSIONS: int = 2
 
-# _TRACKED_STATS lists a league's markets by position (positions that track the
+# TRACKED_STATS lists a league's markets by position (positions that track the
 # same markets share one list) -- a different concept from
 # training.markets.ALL_MARKETS (the flat per-league model-training list). The
 # two deliberately share only incidental scoring-stat windows; DRY-merging them
@@ -132,7 +132,7 @@ _NFL_RECEIVER_STATS = [
     "first downs",
     "fumbles lost",
 ]
-_TRACKED_STATS: dict[str, dict] = {
+TRACKED_STATS: dict[str, dict] = {
     "NFL": {
         "QB": [
             "passing yards",
@@ -234,7 +234,7 @@ def _build_cache_key(league: str, stat_data) -> dict:
         gamelog_max_date = max_date.date().isoformat() if pd.notna(max_date) else None
     else:
         gamelog_max_date = None
-    tracked = _TRACKED_STATS.get(league, {})
+    tracked = TRACKED_STATS.get(league, {})
     tracked_blob = json.dumps(tracked, sort_keys=True).encode("utf-8")
     return {
         "gamelog_max_date": gamelog_max_date,
@@ -345,17 +345,17 @@ def _build_team_game_records(
     """Iterate the gamelog and emit one record per (team, game) with residualized stats.
 
     Args:
-        league: League key into ``_TRACKED_STATS``.
+        league: League key into ``TRACKED_STATS``.
         log: ``Stats``-shaped instance with ``gamelog``, ``log_strings``,
             ``profile_market``, and ``playerProfile``.
         latest_date: Floor on game dates — earlier games are skipped.
 
     Returns:
         A list of dicts ready for ``pd.json_normalize``. Each dict has
-        ``TEAM``, ``DATE``, plus position-keyed stat values for the team and
+        ``TEAM``, ``GAME``, ``DATE``, plus position-keyed stat values for the team and
         ``_OPP_``-prefixed values for the opposing team.
     """
-    stats = _TRACKED_STATS[league]
+    stats = TRACKED_STATS[league]
     log_str = log.log_strings
 
     flat_stats = sorted({s for col_lists in stats.values() for s in col_lists})
@@ -428,14 +428,12 @@ def _build_team_game_records(
             )
 
         records.append(
-            {"TEAM": home_team}
-            | {"DATE": gameDate}
+            {"TEAM": home_team, "GAME": str(gameId), "DATE": gameDate}
             | homeStats
             | {"_OPP_" + k: v for k, v in awayStats.items()}
         )
         records.append(
-            {"TEAM": away_team}
-            | {"DATE": gameDate}
+            {"TEAM": away_team, "GAME": str(gameId), "DATE": gameDate}
             | awayStats
             | {"_OPP_" + k: v for k, v in homeStats.items()}
         )
@@ -573,7 +571,7 @@ def correlate(league: str, stat_data, *, force: bool = False) -> None:
 
     matrix, latest_date = _load_or_warmstart_matrix(raw_filepath, force)
     matrix = _append_new_records(league, log, matrix, latest_date, raw_filepath)
-    matrix_for_corr = matrix.drop(columns="DATE", errors="ignore")
+    matrix_for_corr = matrix.drop(columns=["DATE", "GAME"], errors="ignore")
 
     same_player_pairs, per_team_obs = _correlate_teams(matrix_for_corr)
     _write_corr_outputs(league, same_player_pairs, matrix_for_corr)
@@ -583,7 +581,9 @@ def correlate(league: str, stat_data, *, force: bool = False) -> None:
 def _load_or_warmstart_matrix(raw_filepath, force):
     if raw_filepath.is_file() and not force:
         matrix = pd.read_parquet(raw_filepath)
-        if "DATE" in matrix.columns:
+        # A cache written before its rows named their game may count one twice (a warm start
+        # rebuilt the latest cached date on top of itself), so it is built again.
+        if "GAME" in matrix.columns:
             matrix["DATE"] = pd.to_datetime(matrix["DATE"], format="mixed")
             latest_date = matrix["DATE"].max()
             matrix = matrix.loc[datetime.today() - timedelta(days=LOOKBACK_DAYS) <= matrix["DATE"]]
@@ -600,6 +600,8 @@ def _append_new_records(league, log, matrix, latest_date, raw_filepath):
     new_records = _build_team_game_records(league, log, latest_date)
     matrix = pd.concat([matrix, pd.json_normalize(new_records)], ignore_index=True)
     if "DATE" in matrix.columns:
+        # The rebuild starts on the latest cached date, whose games the cache already holds.
+        matrix = matrix.drop_duplicates(["TEAM", "GAME"], keep="last", ignore_index=True)
         # Keep DATE as pandas datetime64 for stable parquet writes across
         # pyarrow versions/environments.
         matrix["DATE"] = pd.to_datetime(matrix["DATE"], errors="coerce")

@@ -310,6 +310,11 @@ _APP_CSS_TEMPLATE = """
 .tc-prophecy{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:600;
   font-size:16px;color:#C9A227;margin:0}
 .tc-foot{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+/* The foot's marks open their words under themselves (hero.tap_note): the summary rises over the
+   card's button, the one part of the card a press does not open the game from. */
+.tc-foot details{flex:1;font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:#E6E9EF}
+.tc-foot summary{position:relative;z-index:2;width:fit-content;padding:4px 0}
+.tc-foot summary > span{vertical-align:middle;margin-right:12px}
 .tc-ev{display:inline-flex;align-items:center;gap:4px;font-family:'IBM Plex Mono',monospace;
   font-size:14px;font-weight:600;color:#E6E9EF}
 .tc-ev svg{display:block}
@@ -368,7 +373,8 @@ _APP_CSS_TEMPLATE = """
 .oracle-scroll p{margin:0;font-style:italic;font-size:14px;line-height:1.55;color:#E6E9EF}
 .detail-strip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:4px 0 8px;
   font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:#E6E9EF}
-.detail-strip > span{display:inline-flex;align-items:center;gap:4px;cursor:help}
+.detail-strip > span,.detail-strip summary > span{display:inline-flex;align-items:center;gap:4px;
+  vertical-align:middle;cursor:help}
 .detail-strip svg{display:block}
 /* The dialog's list rows (comps, supporting stats, correlated partners): a name, a graphic, a
    numeral, on 1px rules (DESIGN §4). */
@@ -404,14 +410,20 @@ _APP_CSS_TEMPLATE = """
 .oc-price b{color:#E6E9EF;font-weight:600}
 .oc-price svg{display:block}
 .oc-corr{color:#C9A227}
-/* Icon-only buttons (a phone Board card's Detail and Add, the shelf's View, Edit and Delete):
-   the label is the button's name for a screen reader and only its icon shows. An armed shelf
-   button is keyed shelf_confirm_*, so its words show. */
+/* Icon-only buttons (a phone Board card's Detail and Add, the shelf's View, Edit and Delete,
+   every list's remove-leg, the offer dialog's Back and its partners' Open and Add, the Board's
+   snapshot popover): the label is the button's name for a screen reader and only its icon
+   shows. An armed shelf button is keyed shelf_confirm_*, so its words show. */
 [class*="st-key-offer_card_detail_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-offer_card_add_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-shelf_view_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-shelf_edit_"] button [data-testid="stMarkdownContainer"],
-[class*="st-key-shelf_del_"] button [data-testid="stMarkdownContainer"]{position:absolute;width:1px;
+[class*="st-key-shelf_del_"] button [data-testid="stMarkdownContainer"],
+[class*="_rm_"] button [data-testid="stMarkdownContainer"],
+.st-key-detail_back button [data-testid="stMarkdownContainer"],
+[class*="st-key-corr_same_"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-corr_opp_"] button [data-testid="stMarkdownContainer"],
+.st-key-board_snapshot button [data-testid="stMarkdownContainer"]{position:absolute;width:1px;
   height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
    gold halo, gold marking correlation strength (DESIGN §2); the card's own "∿ +0.18" mark

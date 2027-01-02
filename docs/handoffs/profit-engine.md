@@ -156,9 +156,10 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   A lone side (the app posts no other) has the app's own overround taken off its implied
   chance: the mean the app books on the two-sided offers of its league read with it,
   Underdog's on its modified payouts. A fit reads its window's and a scoring run its own
-  board's, so the number is measured every time and none is stored. Where the offers at hand
-  hold no two-sided offer of the app in the league, `live_fit.LONE_SIDE_OVERROUND` stands in
-  (16.1 % on Underdog, 12.6 % on Sleeper: the means over 2026-10-09 to 11-28).
+  board's, so the number is measured every time and none is typed. Where a board holds no
+  two-sided offer of the app in the league, the app's mean over the last nightly fit's window
+  stands in (`overround` in `live_fit.parquet`; 17.3 % on Underdog, 12.6 % on Sleeper on
+  2026-12-31).
 - **Book price**: the sportsbooks' weighted consensus at the app's exact line
   (`book_consensus`; §7, M1): the weighted mean of the books' prices there in the prop's
   newest poll, as the scoring run saw it, read off the archive's `ladder` table (which holds
@@ -175,16 +176,153 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   checks retain their separate 14-day and three-month windows. Each pick kind
   (Underdog even, Underdog modified payout, Sleeper) keeps its own slope `a`; an app's kinds
   share the three weights, so Underdog's two kinds are fitted together and Sleeper alone. A
-  prior worth 4,000 legs pulls every coefficient toward the no-evidence point (a = 1, every
-  w = 0), which is the app's fair price. Each coefficient's prior is scaled by the
+  prior worth 4,000 legs pulls every weight toward the no-evidence point (every w = 0), which
+  is the app's fair price; a kind's slope is held to its mean over the app's strata, and no
+  weight goes below zero (both below). Each coefficient's prior is scaled by the
   legs that carry its term: scaled by every leg, a term few legs carry (`w_fb` in a league with
   few withheld cells) is held too loosely and overfits them. Below 400 settled legs, counted
   over the app's kinds, a fit is not used and the leg takes that no-evidence value: zero edge,
   on purpose. An app's lone sides are a kind of their own, fitted apart from its two-sided
-  offers with a slope and weights of their own, so no two-sided price reads them. A third of
-  history's rows hold one side, nearly all alternate rungs, and on one in five of them (7 %
-  of all rows, mostly Sleeper's) the posted side is the model's; on the rest the model's
-  side is not posted and has no price.
+  offers with a slope and weights of their own, so no two-sided price reads them, and its
+  lone sides priced under even (`live_fit.long_lone`) a third kind, apart from both.
+- Every row names a side its app sells (`offer_records.finalize_records`): the model's where
+  the app posts both, the posted one where it posts one. A third of history's rows hold one
+  side, nearly all alternate rungs, and on four in five of them the model's side is the one
+  not sold; until 2027-01 such a row named it, with no payout and no price. Named at the sold
+  side and fitted as that third kind, those sides read 3.1 points above their hit rate
+  [+2.8, +3.4] on walk-forward fits over 69 game dates (the app's own price reads 5.6 above),
+  none reaches an EV of 1, and the two-sided offers price as before (Brier −0.01
+  [−0.04, +0.02] ×10⁻⁴). Fitted with the app's other lone sides they priced those worse
+  (Brier +3.20 [+0.63, +5.73] ×10⁻⁴), and priced by fits that had never seen them they read
+  5.6 high and the picks' return fell from −5.0 % to −10.2 %: so `realized.on_sold_sides`
+  turned the stored rows whose other payout history kept (from 2026-10-05), for the fit to
+  train on, and dropped the rest, at the first `reflect` under the code (the copy before it:
+  `history.pre_sold_sides.parquet`).
+- Where the app sells both sides the row names the side the fit values higher: the model's,
+  or the other where its chance times its payout is the greater, on the price the board
+  serves (`ev_stamp._name_higher_ev`, in `price_curves` once the curve has priced the offer;
+  the numbers are two bullets down). An offer nothing moved off the app's price is worth the
+  same on both sides and stays on the model's. History keeps the model's side of the offer
+  (`realized.on_model_sides`, at `record_history`), priced at that side, with the side the
+  board named in `Board Bet`: Gate 2, Receipts, the live gap, the realized replay and the
+  `model_edge` play read the model's own bets as they did, and `plays.posted_sides` puts the
+  pick and the fit's price on the board's side for `ev_pick`, `ev_rank` and `ev_edge`.
+  Stored at the board's side instead, 31 % of the two-sided legs the 5 %-edge rule takes
+  (3,955 of 12,722 held-out) would have left every recommended cohort. Before the fit was
+  corrected the rule was a count of
+  three, the model's side unless the books and the simulation both priced the offer and both
+  read that side under a half (owner, 2027-01-01: "One pillar shouldn't set the side
+  indiscriminately"), and these are the rules read on that earlier fit. On 258,398 held-out
+  two-sided offers over 69 game dates, prices as served and only the named side changed, the
+  count of three turned 2,837 rows (1.1 %): they returned +3.5 points more a unit
+  [−4.5, +12.0] and the picks +0.36 [−0.18, +0.94]. Every wider rule read returned less on
+  the picks: the fit's likelier side (14 % of rows, −1.74 [−3.82, +0.11]),
+  its higher-EV side (22 %, −1.32 [−3.41, +0.80]), the pillars' pool by their earned shares
+  (7 %, −0.69 [−1.62, +0.25]), and every other source against the model, the app's price
+  among them (3.4 %, +0.17 [−0.87, +1.21], −4.1 on the rows turned). A vote weighed by the
+  fit's weights is no vote: one pillar holds over half the earned weight on 99.6 % of
+  two-sided offers, so it sets the side alone. An equal pool of the three chances, where all
+  three priced the offer, turns 3.2 % and is the one rule whose turned rows returned more
+  with an interval clear of zero (+6.8 [+0.2, +13.1]; NBA +9.1 [+2.0, +15.8], NFL −4.5
+  [−19.2, +8.0]), but the picks did not (−0.22 [−1.07, +0.60]), and it is one of twelve rules
+  read. Its turns beyond the count of three are the simulation alone against the other two,
+  and the simulation alone against the model, at any strength, returned +1.5 [−2.5, +5.6]
+  over its 45 NBA, 25 NFL and 10 NHL dates: read again as its dates accrue. The pillars'
+  three projections pooled against the line turn 8.5 % (+1.0 [−3.5, +5.7]; picks +0.33
+  [−1.03, +1.78]). What the record does show is a side not to take: the books' against the
+  model's returned less (−3.9 [−8.0, −0.2] on 11,474 rows; −6.7 [−12.2, −1.8] where no
+  simulation priced the offer).
+- The test of a side rule is the picks it surfaces: how high their EV, and how honest (owner,
+  2027-01-01). The fit's EV is honest on the model's side and not on the other. Both sides of
+  the same 258,398 offers, claimed against paid: the model's side says 0.895 and pays 0.903,
+  0.965 and 0.963, and its 318 sides at an EV of 1 or more say 1.020 and paid 0.985
+  [0.874, 1.097]; the other side says 0.887 and pays 0.877 [0.869, 0.884], 0.963 and 0.898,
+  and its 78 at 1 or more say 1.051 and paid 0.684 [0.419, 0.918]. So a rule that lets the
+  higher EV name the side surfaces more plays and worse ones (396 saying 1.026, paid 0.926),
+  and the top ten of each slate claim more and pay less (0.954 against 0.941, where the
+  model's side claims 0.949 and pays 0.945). The count of three and the equal pool leave the
+  top ten where they are (paid −0.000 [−0.007, +0.007] and +0.004 [−0.008, +0.017] against
+  the model's side). No side rule read surfaces more honest EV on that fit.
+- The fit read the side the model is against too high for two reasons, and both are fixed
+  in the fit (2027-01-01; `live_fit._slope_priors`, `live_fit._nonneg_fit`). First, the
+  4,000-leg prior centred on zero kept about three quarters of a slope at the end of history
+  and less before, so favourites read low and long shots high: the model's side hit 0.73
+  points above its fitted chance [+0.45, +0.99], 1.26 at an app price of 0.65 or more, and the
+  other side's long shots paid 0.034 under what the fit said [−0.046, −0.022]. A slope is how
+  an app prices, whatever the league or the books' coverage, so each fit now reads one pick
+  kind's slope at one market level over all its strata: a loose first fit per stratum, then
+  the DerSimonian-Laird mean and between-strata spread of those slopes as the prior every one
+  fits under (at the last date Underdog's modified payouts 0.13 ± 0.05 over 11 strata,
+  Sleeper 0.19 over 9 with no spread beyond error, Sleeper's long lone sides 0.41 ± 0.05). A
+  stratum counts in that mean by the larger of its slope's two errors, the fit's own and the
+  date-clustered one, which a stratum of one game date cannot show. The mean is an estimate
+  too: its error is carried into each stratum's covariances, so `Fit Prob Low` stays under a
+  slope the strata agree on (the bound sits 0.79 points under the price on average, 0.74
+  without it; prices the same, Brier +0.01 [−0.02, +0.04] ×10⁻⁴). Widening the prior itself
+  by that error priced a hair worse (+0.05 [+0.01, +0.08]). A
+  kind fitted in one stratum keeps the set prior, and so does a game line's slope: read over
+  the 12 game dates a game stratum holds, it priced game lines worse (Brier +7.3
+  [+1.4, +15.3] ×10⁻⁴ on 37,516, five times the legs valued at 1 or more). Second, a weight fitted below zero bets
+  against its pillar: NBA Sleeper class A held the books at −0.08 and a withheld cell's
+  consensus at −0.43, and 37 of the 78 other-side offers valued at 1 or more came from it and
+  paid 0.66. A pillar now moves a price toward its own read or not at all: the most negative
+  weight is dropped and the stratum fits again. The model's weight is held with its
+  registered changes added, the weight a leg is priced with, and they drop together. Walk-forward over 69 game dates on history at
+  its sold sides (388,693 offers): Brier −2.69 [−3.27, −2.06] ×10⁻⁴ (two-sided −0.62
+  [−0.98, −0.25], lone −6.82 [−8.27, −5.41]; NBA −2.13, NHL −2.97, NFL −4.67, each clear of
+  zero), mean error +0.27 to −0.10 points, the board's picks −0.16 points [−2.07, +1.70]. The
+  model's side now hits +0.24 [−0.02, +0.49] over its fitted chance, +0.29 on favourites, and
+  the other side's long shots pay −0.009 [−0.020, +0.005] against it. The slope alone gives
+  Brier −2.53, the floor on the weights alone −0.14 [−0.24, −0.03]; on game lines the floor
+  is neutral (−0.07 [−1.23, +1.03]). On the board of 2026-12-31 a price moves 0.005 on
+  average on Underdog (0.031 at most) and 0.011 on Sleeper (0.066), legs valued at 1 or more
+  go from 19 to 18, and 97 of the 114 picks stay. Tried and lost on the
+  two-sided base (292,766 offers): a weaker prior on every term (1,000, 250 or 1 leg: the
+  sides read true on average, yet Brier +0.05, +0.63 and +2.42 and three to seven times the
+  legs valued at 1 or more, paying 0.94 to 0.95); every term's prior estimated as the slope's
+  is (+0.65 [+0.03, +1.35] centred on zero, +0.69 on the mean); a 45-day window (+0.12
+  [+0.04, +0.21]); a term damping each pillar's large disagreements (+0.21 [+0.01, +0.41]).
+  Two misses stay. Near even the Over hits 0.9 points under its fitted chance and the Under
+  1.0 over: that is the level the fit does not have. And the other side at an EV of 0.95 to
+  1, 419 offers with the simulation far against the model on most, says 0.963 and paid 0.858
+  [0.750, 0.995].
+- On that fit the higher-EV side is honest. It is the side the model is against on 12.6 % of
+  two-sided offers (22 % before), and on those the new side returned +0.9 points more a unit
+  [−1.7, +3.6] (−1.2 before). Named by the higher EV, 314 sides are valued at 1 or more and
+  paid 0.981 [0.879, 1.087] against a claim of 1.022 (396 paying 0.926 before), and the top
+  ten of each slate claim 0.952 and paid 0.953, +0.2 points [−1.1, +1.6] on the model's side.
+  The model's side alone gives 285 paying 0.990, the count of three 289 paying 0.977, the
+  equal pool 303 paying 0.974: no rule's picks are proven better than another's, and none
+  now claims more than it pays. So the row names the higher EV (owner, 2027-01-01: "I only
+  care about surfacing the most honestly high EV picks"), read off the curve's price, which
+  is the one served. That walk priced each offer alone; with the log-odds step the live
+  curve gave each offer added (99,092 offers over the 26 dates since curves went live), the
+  rule turns 16.5 %, the turned sides say 0.907 and paid 0.900 [0.881, 0.920] (+2.1 points
+  [−1.7, +5.8] on the model's side), the 369 valued at 1 or more say 1.023 and paid 1.007
+  [0.894, 1.112], and the top ten of each slate say 0.980 and paid 0.953 [0.891, 1.016]
+  (0.977 and 0.956 on the model's side). On the board of 2026-12-31 it names the side the
+  model is against on 656 of Underdog's 4,243 two-sided rows and 552 of Sleeper's 2,258;
+  legs valued at 1 or more go from 17 to 20 on Underdog and stay at 1 on Sleeper, and 10 of
+  the 114 picks are such sides. No row's price moves, the entry search builds 1,479 entries
+  where it built 1,477 (706 valued at 1 or more against 679), and history stores the same
+  rows under either rule, the board's side read back from them exactly.
+- One model weight per league, app and class, not one a market. Read on the same held-out
+  offers (owner, 2027-01-01: each market's weight "should be fit for the model's
+  performance"), 19 ways of letting a market or a player or line property move the weight
+  priced no better than the shared weight (Brier 0.21722; 3,960 picks at −5.03 %): a weight
+  of its own a market under the same prior, Brier −0.01 [−0.11, +0.09] ×10⁻⁴ and the picks
+  −0.76 points [−2.46, +0.85]; every term a market, picks −2.31 [−4.53, −0.30]; separate fits,
+  Brier +1.66 [+1.06, +2.24]; a market term shared across apps with its pooling estimated at
+  each fit, Brier +0.06 [−0.01, +0.16], picks −0.18 [−0.84, +0.51]. That estimate puts the
+  spread of the weight between markets at nil in the NBA and NHL (median 0) and 0.05 in the
+  NFL. A market's own model does differ in-sample (12 of 39 markets sit two standard errors
+  off the shared weight where chance gives 2; NBA Blocks+Steals 0.42 ± 0.16, NHL every market
+  above), and the market term helped those (Blocks+Steals −2.5, NHL Power Play Points −3.9
+  ×10⁻⁴) while costing each large market 0.1 to 0.6. Open: it gains by month in the NHL and
+  NFL, so read it again as dates accrue. A weak model already counts for less twice before
+  this weight: its cell's ship gate (a withheld cell serves the books, under `w_fb`), and its
+  cell's own blend with the books (`Model Weight`), which leaves its served chance nearer
+  theirs.
 - The fit has no level of its own (owner, 11-29: no bias term). A side's fitted chance moves
   off the app's fair price only as far as the books and the model move it, so a lean on the
   board is a lean in its sources (the read is below).
@@ -316,6 +454,13 @@ payouts 16.1 %. Walked over the fit's 33 dates (16,652 lone sides scored; the la
   over prod's 485 runs from 10-22 to 11-29, 97 % of Sleeper's priced lone sides and 99.6 % of
   Underdog's stood beside 50 or more two-sided offers, a thinner board's mean sat within one
   point of that day's fuller boards, and 8 lone sides in 254,046 had none to read.
+  Estimated per app, league and market instead (game-date means, each market shrunk to its
+  league's and a league to its app's), walked over 130,295 settled lone sides on 69 dates to
+  2026-12-30, the cut priced them worse: fitted log loss +0.51 [+0.10, +0.92] ×10⁻⁴, Brier
+  +0.16 [+0.01, +0.31] ×10⁻⁴; the unfitted price on Underdog +5.8 (NBA), +7.5 (NHL) and +12.1
+  (NFL), each clear of zero. Calling a side long where its price less that cut is under even,
+  in place of its posted price, gave +0.38 [−0.01, +0.77] and +0.12 [−0.03, +0.27]. The lone
+  sides run 4 points high at any cut, which is the slope's to price, not the cut's.
 - **Fitted apart, the weights are nil so far.** On the lone sides the NBA's Sleeper model
   weight is −0.01 to 0.04 (standard errors .02 to .04) and the fitted price says 0.885 where
   they returned 0.879 [0.868, 0.890]: log loss −0.6 [−3.4, +2.3] against the price alone. It
@@ -959,9 +1104,15 @@ defect fixes never stop.
   land in time, on a board 16 to 21 minutes old at the start, scored on sportsbook quotes at
   most 30 minutes old for 59 % of offers (24 %, 46 to 51 minutes and 37 % with the run at :50
   and the poll at :30). Weights are earned on fresh quotes (an earlier carried price of M2 read
-  0.52 at 20 minutes or less against 0.12 at 45 to 90). Open: a capture before every run lifts the
-  fresh-quote share to 99 % for about 4,300 credits a month, and the feature log and the entries
-  record (`parlay_hist`) still keep scorings that landed too late.
+  0.52 at 20 minutes or less against 0.12 at 45 to 90). Since 2027-01-02 `vigil`
+  buys each game's one capture ahead of the last run that can record it and of its training
+  read (`moneylines._capture_from`), so that board prices on quotes 10 to 50 minutes old for
+  the credits the closing capture already cost, and the training row reads the same quote. It answers the morning quote of 2026-12-24, which left the
+  later polls no props: on production's history the same-line share of evening starts fell from
+  30 % (quotes a median 15 minutes old) to 8 %, and settled props weight a quote under 90
+  minutes old at 1.1 [0.6, 1.6] against about 0.3 for an older one. Open: the boards between
+  16:00 Central and a game's last run price without a fresh quote, and the feature log and the
+  entries record (`parlay_hist`) still keep scorings that landed too late.
 - **M2. Translate a book's price to another line** (class B, and every modified-payout rung;
   read, not built). The method read: each market's ladder has a slope in probit against the
   line, its root or its log (the scale picked per market by how well a prop's other lines
@@ -993,6 +1144,21 @@ defect fixes never stop.
 - **M4. A model of the app's price**, trained on posted picks themselves. History has carried
   both sides' payouts only since 2026-10-05, so the first fit runs at 120 days, in early
   February 2027.
+- **The per-market level and slope on the model's probability: removed 2027-01-02.** Twelve
+  served cells were set to one (NFL attempts' last fit returned none), fitted after the
+  temperature on the same validation rows. Walked forward through the EV fit, the price without it against the price with it:
+
+  | Held-out offers | n | Dates | Mean error, points | Brier ×10⁻⁴ |
+  |---|---|---|---|---|
+  | All | 399,770 | 71 | 0.37, both | −0.005 [−0.015, +0.006] |
+  | The twelve cells | 49,630 | 68 | 0.89, both | −0.010 [−0.075, +0.062] |
+  | NFL carries | 2,316 | 34 | 2.21 to 2.29 | +0.28 [−0.08, +0.67] |
+
+  The board's picks paid 0.948 without it and 0.942 with it (+0.006 [+0.002, +0.011], 88 of
+  4,086 differ), the sides at EV 1 or more 0.973 and 0.968 (one of 326 differs). Against
+  it, the twelve cells' sides at EV 0.97 or more paid 0.853 and 0.878 (−0.025 [−0.046, −0.006],
+  12 of about 300 differ). The model's information weight on those cells rises from 0.112 to
+  0.134 (+0.022 [0.000, 0.040]).
 - **The one curve per player-market** ([three-pillars.md](three-pillars.md) §4.1) prices
   every player offer off one tilt of the pillars' pool; history keeps each offer's own fitted
   chance beside it as `Offer Fit Prob`. It feeds nothing back to the fit, so its information

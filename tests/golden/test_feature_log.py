@@ -36,6 +36,13 @@ from sportstradamus.prediction import persist
 from sportstradamus.scripts import feature_parity
 from sportstradamus.scripts.tail_pricing import serve_live
 from sportstradamus.stats.mlb import StatsMLB
+from sportstradamus.training.model_strategy import (
+    MODEL_STRATEGY_MODEL_KEY,
+    build_artifact_identity,
+    get_strategy,
+)
+from sportstradamus.training.model_strategy.registry import incumbent_controls
+from sportstradamus.training.posthoc import RETIRED_SLUGS
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
 
@@ -456,7 +463,28 @@ _RECORD_DECISION_COLS = [
     "Skew Cal",
     "Hist Gate",
     "Market Prob Implied",
+    "Uncut Win Prob",
 ]
+
+
+def test_a_pickle_signed_with_a_retired_map_serves_without_it(log_dir, monkeypatch, tmp_path):
+    """The cells last trained with a level-and-slope map keep their pickles until a retrain."""
+    plain = _FILEDICT | {"temperature": 1.4, "target_normalization": "none"}
+    spec = get_strategy("NegBin")
+    controls = incumbent_controls(spec, {"dist": "NegBin"})
+    unmapped = _score(monkeypatch, tmp_path, filedict=plain)
+
+    for slug in RETIRED_SLUGS:
+        identity = build_artifact_identity(
+            "NegBin", _LEAGUE, _MARKET, controls | {"posthoc": slug}, matrix_hash="d" * 64
+        )
+        mapped = plain | {
+            "posthoc": slug,
+            "posthoc_blob": {"kind": "platt", "a": 0.68, "b": -0.18},
+            "expected_columns": ["MeanYr"],
+            MODEL_STRATEGY_MODEL_KEY: identity.as_model_blob(),
+        }
+        pd.testing.assert_frame_equal(_score(monkeypatch, tmp_path, filedict=mapped), unmapped)
 
 
 def _predict_skewnormal(_filedict, _market, _stat_data, player_stats, *_args) -> pd.DataFrame:

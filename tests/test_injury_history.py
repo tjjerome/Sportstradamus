@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -269,9 +270,9 @@ def _stub_sources(monkeypatch, tmp_path) -> dict[str, list]:
         response._content = json.dumps(reply).encode()
         return response
 
-    def fake_import_injuries(years):
-        requested["NFL"].extend(years)
-        return _NFL_REPORT.copy()
+    def fake_load_injuries(season):
+        requested["NFL"].append(season)
+        return SimpleNamespace(to_pandas=_NFL_REPORT.copy)
 
     def fake_update_season(league, season, path):
         requested["absences"].append((league, season, path))
@@ -279,7 +280,7 @@ def _stub_sources(monkeypatch, tmp_path) -> dict[str, list]:
 
     monkeypatch.setattr(ih, "PLAYER_DATA_BASE", tmp_path)
     monkeypatch.setattr(ih.requests, "get", fake_get)
-    monkeypatch.setattr(ih.nfl, "import_injuries", fake_import_injuries)
+    monkeypatch.setattr(ih.nflr, "load_injuries", fake_load_injuries)
     monkeypatch.setattr(ih.game_absences, "update_season", fake_update_season)
     return requested
 

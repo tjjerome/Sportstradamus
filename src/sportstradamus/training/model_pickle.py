@@ -137,7 +137,6 @@ def build_filedict(
         "dispersion_cal": c_opt,
         "skew_cal": skew_cal,
         "weight": model_weight,
-        "r_book": None,
         "hist_gate": hist_gate,
         "shape_ceiling": shape_ceiling,
         "normalized": normalize,

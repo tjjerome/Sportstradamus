@@ -112,18 +112,16 @@ def _slot_name(slot: int) -> str:
     return "same-dir" if slot == 0 else "opp-dir"
 
 
-def _write_pair_override(
-    platform: str, combos_platform: dict, group: tuple[str, str, str, int], value: float
-) -> None:
-    """Upsert one solved pair-modifier slot into the runtime overlay."""
+def _write_pair_override(platform: str, group: tuple[str, str, str, int], value: float) -> None:
+    """Upsert one solved pair-modifier slot into the runtime overlay.
+
+    The other slot stays null there until a quote solves it.
+    """
     league, relation, key_str, slot = group
-    league_mods = combos_platform.get(league, {"team": {}, "opponent": {}})
-    entry = list(league_mods.get(relation, {}).get(key_str, [1.0, 1.0]))
-    entry[slot] = value
     overlay = read_modifier_overrides()
-    overlay.setdefault("modifiers", {}).setdefault(platform, {}).setdefault(league, {}).setdefault(
-        relation, {}
-    )[key_str] = entry
+    leagues = overlay.setdefault("modifiers", {}).setdefault(platform, {})
+    table = leagues.setdefault(league, {}).setdefault(relation, {})
+    table.setdefault(key_str, [None, None])[slot] = value
     write_modifier_overrides(overlay)
 
 
@@ -223,7 +221,7 @@ expected = (rake if rake is not None else 1.0) * product * known
 for p in pairs:
     if p.value is not None:
         shown = f"{p.value}"
-    elif p.disk_key:
+    elif p.disk_key and combos_platform[p.league][p.relation][p.disk_key][p.slot] == 0.0:
         shown = "0.0 on record (solving)"
     else:
         shown = "UNKNOWN"
@@ -309,16 +307,10 @@ if st.session_state.get(pending_key):
         else:
             league, relation, key_str, slot = target
             value = round(value, MODIFIER_DECIMALS)
-            on_record = key_str in combos_platform.get(league, {}).get(relation, {})
-            _write_pair_override(platform, combos_platform, target, value)
-            saved_msg = f"Saved [{league}/{relation}/{_slot_name(slot)}] {key_str} = {value} to the overlay."
-            # An entry holds two numbers and cannot say one of them is unknown.
-            if not on_record:
-                saved_msg += (
-                    f" Its {_slot_name(1 - slot)} had no value on record and now reads 1.0: "
-                    "check that one against a quote before trusting it."
-                )
-            st.success(saved_msg)
+            _write_pair_override(platform, target, value)
+            st.success(
+                f"Saved [{league}/{relation}/{_slot_name(slot)}] {key_str} = {value} to the overlay."
+            )
 
 # Pairwise isolation: every pair modifier on the slip is already on record and
 # legs + rake were just confirmed, so the residual has no unique attribution.
@@ -386,7 +378,7 @@ if st.session_state.get(pairwise_key):
                 if p.value and abs(new / p.value - 1) < MATCH_TOLERANCE:
                     st.caption(f"{p.display_key}: unchanged ({p.value}).")
                     continue
-                _write_pair_override(platform, combos_platform, p.group_key(), new)
+                _write_pair_override(platform, p.group_key(), new)
                 st.success(
                     f"Updated [{p.league}/{p.relation}/{_slot_name(p.slot)}] {p.display_key} = "
                     f"{new} in the overlay."

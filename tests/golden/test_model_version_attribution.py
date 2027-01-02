@@ -188,6 +188,8 @@ def test_build_filedict_carries_wellformed_version():
     assert date_slug == fd["trained_at"][:10].replace("-", "")
     assert norm_slug == "ratio_meanyr"
     assert len(sha8) == 8
+    # No key is written that nothing fills: only the two stages this cell runs without are None.
+    assert {key for key, value in fd.items() if value is None} == {"posthoc_blob", "pit_recal_blob"}
 
 
 def test_build_filedict_appends_blend_fit_evidence_counts():
