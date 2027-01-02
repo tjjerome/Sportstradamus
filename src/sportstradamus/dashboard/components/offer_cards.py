@@ -24,7 +24,7 @@ from sportstradamus.dashboard.assets import headshot_disc, headshot_uris
 from sportstradamus.dashboard.components.constellation_slate import MIN_EDGE_RHO
 from sportstradamus.dashboard.components.deep_dive import omen_ring
 from sportstradamus.dashboard.components.glyphs import countdown_mark
-from sportstradamus.dashboard.components.hero import empty_mark
+from sportstradamus.dashboard.components.hero import empty_mark, tap_note
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip, notify
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.narrative import bet_arrow, team_mark
@@ -81,20 +81,18 @@ def _more_prices(row: pd.Series) -> tuple[list[str], list[str]]:
 def _price_html(row: pd.Series) -> str:
     """The omen ring and EV, with Win % beside it and every other price in the hover title.
 
-    A phone shows no hover title, so the ring is a disclosure: a tap, or Enter on it, opens
-    the prices that hold a value under it. The browser's own marker is the cue.
+    A phone shows no hover title, so the prices that hold a value open under the ring too.
     """
     ev, win = row["EV"], row["Fit Prob"]
     titled, held = _more_prices(row)
     tip = [f"EV {columns.number_text(ev, '.3f')}", f"Win {columns.number_text(win, '.1%')}"]
     price = (
-        f'<span class="oc-price" style="vertical-align:middle" '
-        f'title="{" · ".join(tip + titled)}">{omen_ring(ev, win, _RING_PX)}'
+        f'<span class="oc-price" title="{" · ".join(tip + titled)}">{omen_ring(ev, win, _RING_PX)}'
         f"<b>{columns.number_text(ev, '.3f')}</b>{columns.number_text(win, '.0%')}</span>"
     )
     if not held:
         return price
-    return f"<details><summary>{price}</summary><div>{' · '.join(held)}</div></details>"
+    return tap_note(price, " · ".join(held))
 
 
 def _head_html(row: pd.Series, shots: dict[str, str]) -> str:

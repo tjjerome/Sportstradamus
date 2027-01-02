@@ -7,9 +7,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from sportstradamus.blend import live_fit
+from sportstradamus.dashboard.columns import format_countdown
 from sportstradamus.dashboard.components.deep_dive import omen_ring
 from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shape_glyph
-from sportstradamus.dashboard.components.hero import empty_mark, page_hero
+from sportstradamus.dashboard.components.hero import empty_mark, page_hero, tap_note
 from sportstradamus.dashboard.data import (
     format_ts,
     load_current_game_context,
@@ -158,19 +159,27 @@ for c in cards:
         f'<div class="tc-prophecy">“{html.escape(c["headline"])}”</div>' if c["headline"] else ""
     )
     countdown = countdown_mark(minutes) if minutes != float("inf") else ""
+    picks_title = f"{n_picks} picks · {offer_count} offers"
     league_esc = html.escape(league)
     kicker = f"{league_esc} &nbsp;·&nbsp; {countdown}" if countdown else league_esc
     kicker_cls = "tc-kicker tc-urgent" if c["urgent"] else "tc-kicker"
     shape_title = html.escape(f"{shape_name}: {SHAPE_HELP}", quote=True)
+    # The button over the card takes every press and hover but the foot's marks', so their note
+    # holds the words of the whole card's marks.
+    notes = [f"Best EV in the game · {picks_title}", shape_title]
+    if countdown:
+        notes.insert(0, f"Locks in {format_countdown(minutes)}" if minutes > 0 else "In progress")
+    marks = tap_note(
+        f'{ev_mark}<span class="tc-meta" title="{picks_title}">◈ <b>{n_picks}</b></span>',
+        "<br>".join(notes),
+    )
     home_esc, away_esc = html.escape(home), html.escape(away)
     card = (
         f'<div class="{card_class}">'
         f'<div class="tc-main"><div class="{kicker_cls}">{kicker}</div>'
         f'<div class="tc-matchup">{home_esc} <span class="tc-vs">vs</span> {away_esc}</div>'
         f"{prophecy}"
-        f'<div class="tc-foot">{ev_mark}'
-        f'<span class="tc-meta" title="{n_picks} picks · {offer_count} offers">'
-        f"◈ <b>{n_picks}</b></span>"
+        f'<div class="tc-foot">{marks}'
         f'<span class="tc-viewcue">→</span></div></div>'
         f'<div class="tc-side" title="{shape_title}" role="img" aria-label="{shape_title}">'
         f"{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}</div></div>"

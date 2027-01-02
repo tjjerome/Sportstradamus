@@ -273,6 +273,11 @@ def test_tonight_ring_shows_the_games_best_ev(monkeypatch, tmp_path):
     assert not by_team["BOS"].startswith('<div class="tonight-card muted"')
     assert by_team["DEN"].startswith('<div class="tonight-card muted"')
     assert all('role="img" aria-label="Clouded: ' in card for card in cards)
+    # The card's button covers every mark's hover title, so the foot's marks open their words.
+    assert all(
+        "</summary><div>Best EV in the game · " in card and "<br>Clouded: " in card
+        for card in cards
+    )
 
 
 @pytest.mark.slow

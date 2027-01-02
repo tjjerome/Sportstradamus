@@ -213,6 +213,20 @@ def test_the_strips_shape_glyph_has_a_name(monkeypatch):
     assert 'role="img" aria-label="Shootout: ' in _one(blocks, 'class="detail-strip"')
 
 
+def test_each_mark_of_the_strip_opens_its_words(monkeypatch):
+    """A phone shows no hover title and a keyboard reaches none, so a tap, or Enter, on a mark
+    opens the same words under it."""
+    [blocks] = _player_dialogs(monkeypatch, _offer(Team="MIA", Moneyline=0.1, DVPOA=0.05))
+    strip = _one(blocks, 'class="detail-strip"')
+    notes = re.findall(r'<summary><span title="([^"]*)".*?</summary><div>(.*?)</div>', strip)
+    assert len(notes) == 4 and all(title == note for title, note in notes)
+    assert [note.split(":")[0] for _, note in notes][1:] == [
+        "MIA win chance",
+        "Shootout",
+        "Opponent defense vs position",
+    ]
+
+
 def test_a_lean_against_the_bet_reads_in_the_red_set_for_small_text(monkeypatch):
     """Red is 4.31:1 on the dialog's panel, under AA for the strip's small figures: a lean
     against the bet takes the lighter red, and one toward it stays green."""

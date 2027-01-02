@@ -138,7 +138,9 @@ Altair / Vega-Lite inherit these automatically.
   hover `title`, where no section sits close enough to hold it. A hover title never shows on a
   phone or to a keyboard, so each of these marks that carries one (a hinted `section`, a titled
   stat, `empty_mark`, `reading` and its legend glyphs) is a tab stop, and prints its title
-  under itself while it holds focus, by a tap or a Tab (`theme.APP_CSS`).
+  under itself while it holds focus, by a tap or a Tab (`theme.APP_CSS`). A mark inside a card
+  or a strip (a phone Board card's ring, a Tonight card's foot, the offer dialog's context strip)
+  is a `tap_note` instead: a disclosure that opens the words under it.
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
   (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of
   figures is a `hero.stat_strip` (Cinzel labels over Plex Mono values, a delta colored by its
