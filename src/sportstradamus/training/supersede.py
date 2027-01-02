@@ -207,9 +207,12 @@ def memmel_sharpe_z(b_returns: np.ndarray, c_returns: np.ndarray) -> tuple[float
         Var(SR_c - SR_b) ≈ (1 / T) * (
             2 * (1 - ρ)
             + 0.5 * (SR_b² + SR_c²)
-            - SR_b * SR_c * (ρ² + 0.5 * (1 + ρ²))
+            - SR_b * SR_c * ρ²
         )
         z = (SR_c - SR_b) / sqrt(Var)
+
+    The last term is Memmel's correction of a misprint in Jobson and Korkie (1981). The test
+    assumes serially independent, jointly normal returns; under a true null z is standard normal.
 
     Replaces the bare ``sharpe_c > sharpe_b`` rule, which the lifecycle gate
     audit measured at ~50 % Type-I rate. Returns ``(SR_b, SR_c, z)``.
@@ -217,8 +220,10 @@ def memmel_sharpe_z(b_returns: np.ndarray, c_returns: np.ndarray) -> tuple[float
     ``z = 0`` rather than raising — the caller treats those as "no
     information, hold".
 
-    Reference: Memmel, C. (2003), "Performance Hypothesis Testing with the
-    Sharpe Ratio", Finance Letters 1:21–23.
+    References: Memmel, C. (2003), "Performance Hypothesis Testing with the
+    Sharpe Ratio", Finance Letters 1:21–23; Jobson, J. D. and Korkie, B. M. (1981),
+    "Performance Hypothesis Testing with the Sharpe and Treynor Measures", Journal of
+    Finance 36:889–908.
     """
     b = np.asarray(b_returns, dtype=float)
     c = np.asarray(c_returns, dtype=float)
@@ -236,11 +241,7 @@ def memmel_sharpe_z(b_returns: np.ndarray, c_returns: np.ndarray) -> tuple[float
     rho = float(np.corrcoef(b, c)[0, 1])
     if not np.isfinite(rho):
         rho = 0.0
-    var = (1.0 / n) * (
-        2.0 * (1.0 - rho)
-        + 0.5 * (sr_b**2 + sr_c**2)
-        - sr_b * sr_c * (rho**2 + 0.5 * (1.0 + rho**2))
-    )
+    var = (1.0 / n) * (2.0 * (1.0 - rho) + 0.5 * (sr_b**2 + sr_c**2) - sr_b * sr_c * rho**2)
     if not np.isfinite(var) or var <= 0.0:
         return sr_b, sr_c, 0.0
     z = (sr_c - sr_b) / float(np.sqrt(var))

@@ -356,6 +356,40 @@ def test_memmel_sharpe_z_positive_when_candidate_genuinely_better():
     assert z > 1.645
 
 
+def _paired_returns(
+    rng: np.random.Generator, n: int, sharpe_b: float, sharpe_c: float, rho: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Two unit-variance series whose sample Sharpe ratios and correlation are exactly these."""
+    u, v = rng.standard_normal((2, n))
+    u = (u - u.mean()) / u.std()
+    v -= v.mean()
+    v -= (v @ u) / n * u
+    v /= v.std()
+    return sharpe_b + u, sharpe_c + rho * u + np.sqrt(1.0 - rho**2) * v
+
+
+def test_memmel_sharpe_z_matches_the_published_variance():
+    """Sharpe 0.5 against 0.8 at correlation 0.5 over 400 periods, by Memmel (2003):
+    T * Var = 2(1 - 0.5) + (0.25 + 0.64)/2 - 0.5 * 0.8 * 0.25 = 1.345, z = 0.3 / sqrt(1.345/400).
+    """
+    b, c = _paired_returns(np.random.default_rng(3), 400, 0.5, 0.8, 0.5)
+    sr_b, sr_c, z = memmel_sharpe_z(b, c)
+    assert (sr_b, sr_c) == pytest.approx((0.5, 0.8))
+    assert z == pytest.approx(0.3 / np.sqrt(1.345 / 400))
+
+
+def test_memmel_sharpe_z_has_unit_spread_between_near_identical_models():
+    """Two models with the same true Sharpe and returns correlated 0.99: z is standard normal."""
+    rng = np.random.default_rng(5)
+    n, sharpe, rho = 2000, 0.1, 0.99
+    zs = []
+    for _ in range(400):
+        u, v = rng.standard_normal((2, n))
+        zs.append(memmel_sharpe_z(sharpe + u, sharpe + rho * u + np.sqrt(1 - rho**2) * v)[2])
+    assert np.std(zs) == pytest.approx(1.0, abs=0.1)
+    assert np.mean(np.array(zs) > 1.645) == pytest.approx(0.05, abs=0.03)
+
+
 # gate_row — model + oracle assembly, column set, unpriced handling.
 
 
