@@ -285,7 +285,9 @@ def _render_leg_list(
             continue
         text_col, rm_col = st.columns([8, 1])
         text_col.write(line)
-        if rm_col.button(":material/close:", key=f"{key_prefix}_rm_{i}", help="Remove leg"):
+        if rm_col.button(
+            "Remove leg", icon=":material/close:", key=f"{key_prefix}_rm_{i}", help="Remove leg"
+        ):
             remove_leg(i)
             st.rerun()
 

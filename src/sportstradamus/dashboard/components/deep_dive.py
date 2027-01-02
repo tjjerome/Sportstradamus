@@ -361,7 +361,7 @@ def close_detail() -> None:
 def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     """The offer-detail dialog for ``row``; ``filtered`` is the pool its Correlated tab draws on."""
     if len(st.session_state.detail_stack) > 1 and st.button(
-        ":material/arrow_back:", help="Back", type="tertiary"
+        "Back", icon=":material/arrow_back:", key="detail_back", help="Back", type="tertiary"
     ):
         st.session_state.detail_stack.pop()
         st.rerun()

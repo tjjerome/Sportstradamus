@@ -388,5 +388,7 @@ if not mobile:
                 st.rerun()
 render_simple_builder(load_pair_rho(), load_pair_modifiers())
 
-with st.popover(":material/data_object:", help="Snapshot info"):
+with st.popover(
+    "Snapshot info", icon=":material/data_object:", key="board_snapshot", help="Snapshot info"
+):
     st.json(meta)

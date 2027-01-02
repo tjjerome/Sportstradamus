@@ -526,6 +526,9 @@ def test_the_dock_toggle_says_what_its_press_does():
         assert (toggle.help, toggle.label) == (says, says)
         assert toggle.proto.icon == f":material/{chevron}:"
         toggle.click().run()
+        if says == "Open the slip":
+            remove = at.button(key="slip_dock_rm_0")
+            assert (remove.label, remove.proto.icon) == ("Remove leg", ":material/close:")
 
 
 def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):

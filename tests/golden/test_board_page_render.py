@@ -229,6 +229,9 @@ def test_a_phone_card_names_the_players_team_and_its_start(monkeypatch, tmp_path
         ("offer_card_detail", "Detail", ":material/open_in_full:"),
         ("offer_card_add", "Add to slip", ":material/add:"),
     }
+    [snapshot] = at.get("popover")
+    popover = snapshot.proto.popover
+    assert (popover.label, popover.icon) == ("Snapshot info", ":material/data_object:")
 
 
 _SPUR = _offer("Z. Spur", 0.51, 0.93, 1.0) | {"Team": "SAS", "Opponent": "NYK", "Home": True}

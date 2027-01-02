@@ -293,7 +293,8 @@ def _render_corr_cards(
             unsafe_allow_html=True,
         )
         if col3.button(
-            ":material/arrow_forward:",
+            "Open",
+            icon=":material/arrow_forward:",
             help="Open",
             key=f"{tab_key_prefix}_view_{i}",
             type="tertiary",
@@ -302,7 +303,8 @@ def _render_corr_cards(
             st.session_state.corr_nav = True
             st.rerun()
         if col4.button(
-            ":material/add:",
+            "Add to slip",
+            icon=":material/add:",
             help="Add to slip",
             key=f"{tab_key_prefix}_slip_{i}",
             type="tertiary",

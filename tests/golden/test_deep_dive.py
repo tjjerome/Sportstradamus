@@ -987,8 +987,15 @@ def test_the_dialog_reopens_on_the_correlated_tab_after_an_add_there(monkeypatch
         [tabs] = at.get("tab_container")
         return at.tabs[tabs.proto.tab_container.default_tab_index].label
 
+    at.session_state["detail_stack"] = [11, 10]
     at.run()
     assert opens_on() == ":material/history:"
+    # A screen reader hears a button's label, so each is its word and the symbol is its icon.
+    assert {(b.label, b.proto.icon) for b in at.button} == {
+        ("Back", ":material/arrow_back:"),
+        ("Open", ":material/arrow_forward:"),
+        ("Add to slip", ":material/add:"),
+    }
     at.button(key="corr_same_slip_0").click().run()
     assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
     assert opens_on() == ":material/hub:"

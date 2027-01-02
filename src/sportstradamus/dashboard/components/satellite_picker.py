@@ -86,6 +86,11 @@ def render_added_legs(
     for i, leg in items:
         text_col, rm_col = st.columns([8, 1])
         text_col.write(leg_label(leg))
-        if rm_col.button(":material/close:", key=f"{key_prefix}_{infix}_rm_{i}", help="Remove leg"):
+        if rm_col.button(
+            "Remove leg",
+            icon=":material/close:",
+            key=f"{key_prefix}_{infix}_rm_{i}",
+            help="Remove leg",
+        ):
             action = {"remove": i}
     return action

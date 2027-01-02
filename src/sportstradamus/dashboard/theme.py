@@ -410,14 +410,20 @@ _APP_CSS_TEMPLATE = """
 .oc-price b{color:#E6E9EF;font-weight:600}
 .oc-price svg{display:block}
 .oc-corr{color:#C9A227}
-/* Icon-only buttons (a phone Board card's Detail and Add, the shelf's View, Edit and Delete):
-   the label is the button's name for a screen reader and only its icon shows. An armed shelf
-   button is keyed shelf_confirm_*, so its words show. */
+/* Icon-only buttons (a phone Board card's Detail and Add, the shelf's View, Edit and Delete,
+   every list's remove-leg, the offer dialog's Back and its partners' Open and Add, the Board's
+   snapshot popover): the label is the button's name for a screen reader and only its icon
+   shows. An armed shelf button is keyed shelf_confirm_*, so its words show. */
 [class*="st-key-offer_card_detail_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-offer_card_add_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-shelf_view_"] button [data-testid="stMarkdownContainer"],
 [class*="st-key-shelf_edit_"] button [data-testid="stMarkdownContainer"],
-[class*="st-key-shelf_del_"] button [data-testid="stMarkdownContainer"]{position:absolute;width:1px;
+[class*="st-key-shelf_del_"] button [data-testid="stMarkdownContainer"],
+[class*="_rm_"] button [data-testid="stMarkdownContainer"],
+.st-key-detail_back button [data-testid="stMarkdownContainer"],
+[class*="st-key-corr_same_"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-corr_opp_"] button [data-testid="stMarkdownContainer"],
+.st-key-board_snapshot button [data-testid="stMarkdownContainer"]{position:absolute;width:1px;
   height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
    gold halo, gold marking correlation strength (DESIGN §2); the card's own "∿ +0.18" mark

@@ -55,7 +55,10 @@ def render_offer_cards(offers: pd.DataFrame, *, can_add: bool = True) -> None:
         _render_card(idx, row, shots, can_add)
     left = len(offers) - shown
     if left > 0 and st.button(
-        f":material/expand_more: {left}", key="offer_cards_more", help="Show more offers"
+        f"{left} more",
+        icon=":material/expand_more:",
+        key="offer_cards_more",
+        help="Show more offers",
     ):
         st.session_state[_SHOWN] = shown + _PAGE_SIZE
         st.rerun()
