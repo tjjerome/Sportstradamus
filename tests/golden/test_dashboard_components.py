@@ -551,6 +551,9 @@ def _offer(player, market, bet, line, game, team, platform, ev):
         # Kelly runs against EV, so ranking on the model's Kelly reverses every order.
         "Kelly": 1.0 - ev,
         "EV": ev,
+        "Offer Fit Prob": 0.55,
+        "Fit Median": line,
+        "Market Level": "player",
         "League": "NBA",
         "Date": "2026-06-14",
         "Win Prob": 0.6,
@@ -564,6 +567,8 @@ def test_caps_per_game_and_ranks_games_by_best_ev():
         for i in range(PER_GAME_CAP + 3)
     ]
     rows.append(_offer("Top", "PTS", "Over", 40.5, "DEN/LAL", "DEN", "Underdog", 0.95))
+    alone = _offer("No Curve", "PTS", "Over", 9.5, "ATL/ORL", "ATL", "Underdog", 0.99)
+    rows.append(alone | {"Fit Median": float("nan")})
     groups = satellite_groups(
         pd.DataFrame(rows),
         focus=("NBA", "2026-06-14", "NYK/SAS"),

@@ -33,6 +33,9 @@ def _offer(**fields) -> dict:
         "Fit Prob": np.nan,
         "Fit Prob Low": np.nan,
         "EV": np.nan,
+        "Market Level": "player",
+        "Offer Fit Prob": np.nan,
+        "Fit Median": np.nan,
     } | fields
 
 
@@ -100,6 +103,19 @@ def test_play_rules_pick_their_sides():
     assert sorted(picked["under"]["Player"]) == ["A", "B"]
     assert picked["under"]["Side"].eq("Under").all()
     assert len(picked["all"]) == len(sides) == 6
+
+
+def test_an_offer_priced_off_no_curve_is_never_an_ev_play():
+    offers = pd.DataFrame(
+        [
+            _offer(Player=player, **_FIT | {"Fit Prob Low": 0.56, "Offer Fit Prob": 0.56}, **curve)
+            for player, curve in (("A", {"Fit Median": 2.9}), ("B", {}))
+        ]
+    )
+    sides = plays.posted_sides(offers)
+
+    for play in ("ev_edge", "ev_rank"):
+        assert set(sides.loc[plays.PLAYS[play](sides), "Player"]) == {"A"}
 
 
 def test_a_side_the_board_named_against_the_model_carries_its_pick_and_the_fits_price():

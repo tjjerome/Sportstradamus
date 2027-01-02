@@ -34,6 +34,9 @@ def offer_row(
         "Boost": BOOST,
         "Fit Prob": None if ev is None else ev / BOOST,
         "EV": ev,
+        "Market Level": "player",
+        "Offer Fit Prob": None if ev is None else ev / BOOST,
+        "Fit Median": 11.0,
         "Main Line": True,
     }
 

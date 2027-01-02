@@ -10,6 +10,7 @@ import html
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.blend import live_fit
 from sportstradamus.dashboard.assets import ambient_css, constellation_credit
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
@@ -91,7 +92,7 @@ def _candidate_games(
     pool = offers.loc[
         offers["Platform"].eq(platform)
         & offers["Main Line"]
-        & (offers["EV"].notna() | offers["Game Market"].notna())
+        & (live_fit.playable(offers) | offers["Game Market"].notna())
     ]
     out: dict[str, dict] = {}
     for (league, game, date), group in pool.groupby(["League", "Game", "Date"], sort=True):

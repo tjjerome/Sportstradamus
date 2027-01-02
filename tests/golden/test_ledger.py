@@ -201,6 +201,7 @@ def _offer_row(
     pick: bool = True,
 ) -> dict:
     team, opp = game.split("/")
+    fit_prob = win_prob if fit_prob is None else fit_prob
     return {
         "Player": player,
         "Team": team,
@@ -213,7 +214,10 @@ def _offer_row(
         "Line": line,
         "Bet": "Over",
         "Win Prob": win_prob,
-        "Fit Prob": win_prob if fit_prob is None else fit_prob,
+        "Fit Prob": fit_prob,
+        "EV": fit_prob * boost,
+        "Offer Fit Prob": fit_prob,
+        "Fit Median": line,
         "Market Prob": market_prob,
         "Boost": boost,
         "Push Prob": push_prob,
@@ -331,6 +335,8 @@ def test_positive_only_disjoint_selection_across_boards_apps_and_sizes():
             _offer_row("A", "BOS/MIA", platform="Sleeper", boost=2.0, market="Points"),
             _offer_row("C", "LAL/GSW", platform="Sleeper", boost=2.0),
             _offer_row("Below", "PHI/CHI", platform="Sleeper", boost=2.0, fit_prob=0.2),
+            _offer_row("No Curve", "ATL/ORL", platform="Sleeper", boost=2.0, fit_prob=0.9)
+            | {"Fit Median": np.nan},
             _offer_row("Missing", "DET/CHA", platform="Sleeper", boost=2.0, fit_prob=np.nan),
         ]
     )
@@ -427,7 +433,7 @@ def test_replay_counts_captured_player_days_before_fitting_and_without_grades(
     assert entry_replay.replay(pd.DataFrame(), end, since=tomorrow).empty
 
     missing = offers.assign(Date=str(tomorrow), Commence="2026-07-13T21:00:00Z")
-    missing["Fit Prob"] = np.nan
+    missing[["Fit Prob", "EV"]] = np.nan
     entry_boards.capture_board(missing, [], later, later + pd.Timedelta(minutes=1))
     result = entry_replay.replay(pd.DataFrame(), end, since=DATE)
     assert set(result.source) == {"Captured boards"}

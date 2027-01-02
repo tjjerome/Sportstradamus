@@ -402,7 +402,8 @@ def test_a_slip_goes_from_the_board_to_the_receipts(monkeypatch, tmp_path):
             "Main Line": True,
             "Pick": True,
             "Fit Prob": 0.62,
-            "Offer Fit Prob": 0.62,
+            # Scored before the curves: with no curve an offer fitted since never plays.
+            "Offer Fit Prob": None,
             "Fit Median": None,
             "Moneyline": 0.5,
             "EV": 1.1,

@@ -84,6 +84,8 @@ def _player(player, team, market, line, position, fit_prob) -> dict:
         "Push Prob": 0.0,
         "Fit Prob": fit_prob,
         "EV": fit_prob * UNDERDOG_BOOST_BASELINE,
+        "Offer Fit Prob": fit_prob,
+        "Fit Median": line,
         "Market Level": "player",
     }
 
@@ -313,6 +315,7 @@ def test_a_games_pool_adds_its_best_lines_outside_the_player_caps(monkeypatch, l
     monkeypatch.setattr(correlation, "_MAX_OFFERS_PER_GAME", 5)
     players = [
         {"Team": team, "Player": f"{team}{i}", "Market": "PTS", "Line": 10.5, "EV": ev + i / 100}
+        | {"Offer Fit Prob": 0.5, "Fit Median": 10.5}
         for team, ev in (("BOS", 0.90), ("NYK", 0.93))
         for i in range(3)
     ]

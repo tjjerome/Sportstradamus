@@ -148,8 +148,10 @@ def posted_sides(offers: pd.DataFrame) -> pd.DataFrame:
         own side's, the model's, and False on the other. ``Pick`` and ``live_fit.SCORE_COLS``
         sit on the side the board named (``Board Bet``, the other side where the fit valued
         it higher), at that side's price: False and NaN on the side it did not, and on
-        every side of offers scored before the fit.
+        every side of an offer scored before the fit or shown but never played
+        (``live_fit.playable``).
     """
+    offers = offers.assign(**offers[live_fit.SCORE_COLS].where(live_fit.playable(offers)))
     over = offers["Bet"].eq("Over")
     payout_chosen = offers["Payout Over"].where(over, offers["Payout Under"])
     payout_other = offers["Payout Under"].where(over, offers["Payout Over"])

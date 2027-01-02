@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
+from sportstradamus.blend import live_fit
 from sportstradamus.dashboard.components.deep_dive import omen_ring
 from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shape_glyph
 from sportstradamus.dashboard.components.hero import empty_mark, page_hero
@@ -95,6 +96,7 @@ offers = price_board(offers.loc[offers["Main Line"]])
 # the league's own slate max, so a league with no depth term (MLB tops out at 2.0) competes
 # on equal footing with one that has it.
 picked = offers["Pick"]
+playable = live_fit.playable(offers)
 league_star_max = offers.loc[picked].groupby("League")["Star"].max()
 
 now = pd.Timestamp.now(tz="UTC")
@@ -113,7 +115,8 @@ for (league, date_raw, game), group in offers.groupby(["League", "Date", "Game"]
     # snapshots, Sleeper offers) minutes-to-tip is inf, so the game reads as non-urgent.
     commence = pd.to_datetime(group["Commence"].iloc[0], utc=True, errors="coerce")
     minutes = (commence - now).total_seconds() / 60 if pd.notna(commence) else float("inf")
-    best = group["EV"].idxmax() if group["EV"].notna().any() else None
+    evs = group.loc[playable[group.index], "EV"]
+    best = evs.idxmax() if not evs.empty else None
     cards.append(
         {
             "league": league,
@@ -123,7 +126,7 @@ for (league, date_raw, game), group in offers.groupby(["League", "Date", "Game"]
             "picks": n_picks,
             "star": star,
             "offer_count": len(group),
-            "top_ev": group["EV"].max(),
+            "top_ev": evs.max(),
             "top_win": group.at[best, "Fit Prob"] if best is not None else float("nan"),
             "headline": game_headline(stories, parlays, league=league, game=game, date=date_raw),
             "shape": strip["shape"] if strip else "",

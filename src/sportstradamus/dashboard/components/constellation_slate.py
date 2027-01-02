@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from sportstradamus.blend import live_fit
 from sportstradamus.dashboard.assets import constellation_layer, constellation_strokes
 from sportstradamus.dashboard.components.constellation_alts import LadderMain, star_key
 from sportstradamus.dashboard.components.constellation_layout import (
@@ -44,7 +45,7 @@ from sportstradamus.dashboard.components.constellation_shapes import (
     tuning,
 )
 from sportstradamus.dashboard.components.constellation_spacing import default_stars
-from sportstradamus.leg_schema import GameKey, is_priced, leg_field
+from sportstradamus.leg_schema import GameKey, leg_field
 from sportstradamus.prediction.team_legs import corr_key, is_line
 
 # |ρ| floor for two legs to count as tied — the story-menu edge floor.
@@ -104,9 +105,8 @@ def game_universe(
     """
     universe: dict[str, Mapping] = {}
     if pool is not None and not pool.empty:
-        for row in pool.loc[pool["Main Line"]].to_dict("records"):
-            if is_priced(row):
-                universe.setdefault(corr_key(row), row)
+        for row in pool.loc[pool["Main Line"] & live_fit.playable(pool)].to_dict("records"):
+            universe.setdefault(corr_key(row), row)
     for leg in slip_legs:
         universe.setdefault(star_key(leg, mains), leg)
     return universe

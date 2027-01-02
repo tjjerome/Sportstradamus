@@ -166,12 +166,12 @@ def price_curves(
     curve is drawn over every line either app posts of it (``fit_curve.stamp``). Where it
     draws one, an offer's ``Fit Prob`` is the curve's chance of its side, a push voided; its
     ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
-    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. Where no
-    curve fits, only ``Offer Fit Prob`` keeps the preliminary price. A posted side that
-    steers no curve (``fit_curve.steers``) keeps its preliminary price whole. A two-sided
-    player offer is then named at the side the new price values higher
-    (``_name_higher_ev``), and ``Pick`` is drawn again off the new ``EV``. A scoring
-    exception leaves the records unchanged.
+    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. An offer
+    whose player-market draws no curve keeps its preliminary price whole, and is never a
+    pick (``live_fit.playable``); so does a posted side that steers no curve
+    (``fit_curve.steers``), which may be one. A two-sided player offer is then named at the
+    side the new price values higher (``_name_higher_ev``), and ``Pick`` is drawn again off
+    the new ``EV``. A scoring exception leaves the records unchanged.
 
     Args:
         records_by_platform: Each platform's stamped records, by the platform that posted
@@ -191,15 +191,15 @@ def price_curves(
     )
     players = offers.loc[offers["Market Level"].eq("player")]
     curves = fit_curve.stamp(players, simulation.legs(scored_at))
-    # A posted side that steers no curve keeps its own offer's price.
-    read = curves.loc[fit_curve.steers(players) | players["Offer Fit Prob"].isna(), "Curve Prob"]
+    # An offer that steers no curve, or whose player-market draws none, keeps its own price.
+    read = curves["Curve Prob"].dropna()
     alone = offers.loc[read.index]
     offers.loc[read.index, "Fit Prob Low"] = expit(
         logit(alone["Fit Prob Low"]) + logit(read) - logit(alone["Fit Prob"])
     )
     offers.loc[read.index, "EV"] = read * alone["EV"] / alone["Fit Prob"]
     offers.loc[read.index, "Fit Prob"] = read
-    offers.loc[read.index, "Push Prob"] = curves["Push Prob"]
+    offers.loc[read.index, "Push Prob"] = curves.loc[read.index, "Push Prob"]
     offers.loc[curves.index, ["Fit Mean", "Fit Median"]] = curves[["Fit Mean", "Fit Median"]]
     games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
     fields = [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob", "Pick"]
@@ -210,7 +210,7 @@ def price_curves(
         offers["Game Validated"] = False
         offers.loc[games, game_prices.columns] = game_prices
     sides = _name_higher_ev(offers).to_dict("index")
-    offers["Pick"] = live_fit.picks(offers)
+    offers["Pick"] = live_fit.picks(offers.assign(EV=offers["EV"].where(live_fit.playable(offers))))
     if games.any():
         offers.loc[games & ~(offers["Game Validated"] & offers["EV"].gt(1)), "Pick"] = False
     records = chain.from_iterable(records_by_platform.values())

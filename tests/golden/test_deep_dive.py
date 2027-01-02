@@ -684,7 +684,7 @@ def test_the_explorer_prices_each_stop_and_lists_only_the_offers_apps_lines(boar
 
 def test_a_posted_side_without_a_shared_price_is_distinct_from_an_unposted_side(board):
     snapshot = board.copy()
-    snapshot.loc[["split", "split sleeper"], ["Fit Prob", "Fit Mean", "Fit Median"]] = NAN
+    snapshot.loc[["split", "split sleeper"], ["Fit Mean", "Fit Median"]] = NAN
 
     for offer, reason in [
         ("split", "No curve for this stat."),

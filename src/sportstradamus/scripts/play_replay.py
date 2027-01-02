@@ -178,6 +178,7 @@ def main(
         # The walked board names each offer at the side its own price values higher, and
         # draws its picks there.
         board = realized.on_board_sides(offers)
+        board["EV"] = board["EV"].where(live_fit.playable(board))
         offers["Board Bet"], offers["Pick"] = board["Bet"], live_fit.picks(board)
     sides = plays.posted_sides(offers)
     # Each table draws from its own generator, so a play added to the registry moves no bound

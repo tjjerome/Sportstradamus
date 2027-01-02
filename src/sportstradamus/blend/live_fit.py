@@ -668,6 +668,17 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def playable(offers: pd.DataFrame) -> pd.Series:
+    """Which offers may be a pick or an entry's leg: the priced ones, a player's off its curve.
+
+    Where a player-market draws no curve (``Fit Median`` blank), each app's offer shows its own
+    price, and two apps can then disagree at one line: the price is shown and never played. An
+    offer scored before the curves existed has no ``Offer Fit Prob`` and plays at its ``EV``.
+    """
+    alone = offers["Offer Fit Prob"].notna() & offers["Fit Median"].isna()
+    return offers["EV"].notna() & ~(offers["Market Level"].eq("player") & alone)
+
+
 def picks(offers: pd.DataFrame) -> np.ndarray:
     """Which offers a board calls its picks, by the ``EV`` it priced them at.
 

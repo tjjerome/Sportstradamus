@@ -85,6 +85,9 @@ def _row(i: int, key: str, ev: float | None) -> dict:
         "Boost": 1.5,
         "Fit Prob": None if ev is None else ev / 1.5,
         "EV": ev,
+        "Market Level": "player",
+        "Offer Fit Prob": None if ev is None else ev / 1.5,
+        "Fit Median": 11.0,
         "Main Line": True,
     }
 
@@ -364,6 +367,9 @@ def _wider_row(player, market, bet, game, team, league, ev):
         "Boost": 1.4,
         "Fit Prob": ev / 1.4,
         "EV": ev,
+        "Market Level": "player",
+        "Offer Fit Prob": ev / 1.4,
+        "Fit Median": 11.0,
         "Main Line": True,
     }
 

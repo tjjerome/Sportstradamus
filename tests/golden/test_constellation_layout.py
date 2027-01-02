@@ -251,6 +251,9 @@ def _row(player: str, team: str, ev: float | None, market: str = "PTS") -> dict:
         "Boost": 1.5,
         "Fit Prob": None if ev is None else ev / 1.5,
         "EV": ev,
+        "Market Level": "player",
+        "Offer Fit Prob": None if ev is None else ev / 1.5,
+        "Fit Median": 11.0,
         "Main Line": True,
     }
 

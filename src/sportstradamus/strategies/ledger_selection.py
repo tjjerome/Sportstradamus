@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint, milp
 
+from sportstradamus.blend import live_fit
 from sportstradamus.leg_schema import build_leg, game_key
 from sportstradamus.prediction.entry_pricing import contextual_ev
 from sportstradamus.prediction.payouts import (
@@ -115,7 +116,7 @@ def candidates(offers: pd.DataFrame, pairs: pd.DataFrame) -> list[Entry]:
     if offers.empty:
         return []
     players = offers[
-        offers["Market Level"].eq("player") & offers["Fit Prob"].notna() & offers.Boost.gt(0)
+        offers["Market Level"].eq("player") & live_fit.playable(offers) & offers.Boost.gt(0)
     ]
     entries = []
     for platform, group in players.groupby("Platform"):

@@ -54,6 +54,8 @@ def _offer(player, market, bet, line, game, team, platform, ev, pick=True):
         "Boost": 2.0,
         "Fit Prob": ev / 2.0,
         "EV": ev,
+        "Offer Fit Prob": ev / 2.0,
+        "Fit Median": 11.0,
         "Pick": pick,
         "Main Line": True,
         "Market Level": "player",

@@ -19,6 +19,7 @@ from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_COLS
 from sportstradamus.model.game_line_model import ScoreDistribution
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
+from sportstradamus.prediction.correlation import select_bet_offers
 
 pytestmark = pytest.mark.usefixtures("blank_consensus")
 
@@ -277,23 +278,24 @@ def test_the_stamp_preserves_raw_predictions_and_prices_pushes_from_the_shared_c
         assert {key: record[key] for key in was} == was | {"Push Prob": 0.0}
 
 
-def test_an_offer_without_a_curve_keeps_only_its_preliminary_price():
+def test_an_offer_without_a_curve_shows_its_own_price_and_is_never_played():
     # A book fallback without a book distribution leaves the pool empty.
     missing = _record("Ann", "Over") | {"Model Version": BOOK_FALLBACK_VERSION, "Team": "EDM"}
     priced = _record("Bob", "Over") | {"Team": "CGY"}
     records = [missing, priced]
     stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
-    assert missing["Pick"] and missing["Fit Prob"] == 0.5
+    own = {field: missing[field] for field in live_fit.SCORE_COLS}
 
     price_curves({"Underdog": records}, SCORED_AT)
 
-    assert missing["Offer Fit Prob"] == 0.5
-    assert missing["Win Prob"] == 0.6
-    assert not missing["Pick"]
-    assert priced["Pick"]
-    for field in [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob"]:
-        assert np.isnan(missing[field])
-        assert np.isfinite(priced[field])
+    assert {field: missing[field] for field in live_fit.SCORE_COLS} == own
+    assert own["EV"] == pytest.approx(0.5 * UNDERDOG_BOOST_BASELINE)
+    assert np.isnan([missing["Fit Mean"], missing["Fit Median"]]).all()
+    assert [missing["Pick"], priced["Pick"]] == [False, True]
+    # Nor is it a leg of an entry: the search's pool and the ledger's read one rule.
+    board = pd.DataFrame(records).assign(**{"Main Line": True})
+    assert live_fit.playable(board).tolist() == [False, True]
+    assert select_bet_offers(board)["Player"].tolist() == ["Bob"]
 
 
 def test_a_lone_side_priced_under_even_keeps_its_own_offers_price():
