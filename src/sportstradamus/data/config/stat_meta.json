@@ -201,7 +201,7 @@
         },
         "completions": {
             "dist": "SkewNormal",
-            "shipped": "main",
+            "shipped": "devel",
             "target_normalization": "centered_additive_eb_meanyr_k10",
             "posthoc": "prob_recal_platt",
             "dist_training_loss": "nll",
@@ -246,7 +246,7 @@
         },
         "passing tds": {
             "dist": "NegBin",
-            "shipped": "devel",
+            "shipped": "main",
             "target_normalization": "none",
             "posthoc": "isotonic_mean",
             "count_dispersion_objective": "pit_ks",
