@@ -299,20 +299,12 @@ def player_pbp_stats(pbp, pbp_off, week, year, playerName, *, ngs, pfr, ids, gam
     longest_reception = pbp_off.loc[
         pbp_off["receiver_player_id"] == ids.get(playerName), "receiving_yards"
     ].max()
-    passing_first_downs = len(
-        pbp_off.loc[
-            (pbp_off["passer_player_id"] == ids.get(playerName))
-            & (pbp_off["yards_gained"] > pbp_off["ydstogo"])
-        ]
-    )
-    first_downs = len(
-        pbp_off.loc[
-            (
-                (pbp_off["rusher_player_id"] == ids.get(playerName))
-                | (pbp_off["receiver_player_id"] == ids.get(playerName))
-            )
-            & (pbp_off["yards_gained"] > pbp_off["ydstogo"])
-        ]
+    passing_first_downs = pbp_off.loc[
+        pbp_off["passer_player_id"] == ids.get(playerName), "first_down_pass"
+    ].sum()
+    first_downs = (
+        pbp_off.loc[pbp_off["rusher_player_id"] == ids.get(playerName), "first_down_rush"].sum()
+        + pbp_off.loc[pbp_off["receiver_player_id"] == ids.get(playerName), "first_down_pass"].sum()
     )
 
     return {

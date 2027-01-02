@@ -96,6 +96,8 @@ def _pbp() -> pd.DataFrame:
             "passing_yards": [12, np.nan, np.nan, np.nan],
             "rushing_yards": [np.nan, 4, np.nan, 3],
             "receiving_yards": [12, np.nan, np.nan, np.nan],
+            "first_down_pass": [1, 0, 0, 0],
+            "first_down_rush": 0,
             "epa": [0.8, -0.1, -0.5, 0.2],
             "xpass": 0.6,
             "cpoe": [20.0, np.nan, -30.0, np.nan],
@@ -173,6 +175,34 @@ def test_backfill_through_unpublished_season_files(monkeypatch):
         # The receiver's one target was the first read in the FTN stub; the unpublished
         # defaults mark no read at all.
         assert player["first_read_targets_per_route_run"] == (1.0 if ftn_published else 0.0)
+
+
+def test_a_gain_of_exactly_the_distance_is_a_first_down(monkeypatch):
+    s = _stats(monkeypatch, _ftn)
+    # The pass gained the 12 yards it needed, the run one of the four it did.
+    plays = _pbp().assign(ydstogo=[12, 4, 10, 10], yards_gained=[12, 1, 0, 3])
+    # A two-point try has no distance to gain and no first down.
+    plays = pd.concat([plays, plays.iloc[[0]].assign(ydstogo=0, yards_gained=0, first_down_pass=0)])
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_pbp", lambda year: SimpleNamespace(to_pandas=plays.copy)
+    )
+    s.ids |= {"Quarterback": "QB1", "Runner": "RB1"}
+    s.gamelog = pd.concat(
+        [s.gamelog.assign(**{"player display name": name}) for name in s.ids], ignore_index=True
+    )
+
+    lines = {name: s.parse_pbp(1, TEAM, s.season_start.year, name) for name in s.ids}
+
+    assert {name: line["passing_first_downs"] for name, line in lines.items()} == {
+        RECEIVER: 0,
+        "Quarterback": 1,
+        "Runner": 0,
+    }
+    assert {name: line["first_downs"] for name, line in lines.items()} == {
+        RECEIVER: 1,
+        "Quarterback": 0,
+        "Runner": 0,
+    }
 
 
 def test_other_http_failures_still_raise(monkeypatch):
@@ -642,6 +672,29 @@ def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameda
     }
 
 
+def test_an_update_takes_stored_passing_first_downs_from_the_period_store(monkeypatch, tmp_path):
+    stats, written = _never_loaded(monkeypatch, tmp_path)
+    (tmp_path / "nfl").mkdir()
+    thrower, other = _player_stats()["player_id"].iloc[:2]
+    pd.DataFrame(
+        {
+            "season": THURSDAY.year,
+            "week": [WEEK, WEEK, WEEK + 1],
+            "player id": thrower,
+            "passing first downs": [6.0, 5.0, 9.0],
+        }
+    ).to_parquet(tmp_path / "nfl" / "periodlog.parquet")
+    stats._update()
+    stats.gamelog["passing first downs"] = 8.0
+    monkeypatch.setattr(stats, "_late_source_games", lambda season: (set(), set()))
+
+    stats._update()
+
+    stored = written["gamelog"].set_index("player id")["passing first downs"]
+    # Two quarters of 6 and 5 make the game; a player the store does not hold keeps its own count.
+    assert stored.to_dict() == {thrower: 11.0, other: 8.0}
+
+
 def _nflverse_unreachable(*args):
     raise ConnectionError("Failed to download https://github.com/nflverse/nflverse-data: stub")
 
@@ -953,3 +1006,32 @@ def test_lookback_windows_legacy_fallback_caps_at_regular_season() -> None:
     for _, start_week, end_week in windows:
         assert start_week == 1
         assert end_week == NFL_REGULAR_SEASON_WEEKS
+
+
+def test_an_old_training_row_reads_the_weeks_before_its_own_season(monkeypatch):
+    games = pd.DataFrame(
+        {
+            "gameday": ["2021-10-10", "2023-09-07", "2026-09-10"],
+            "season": [2021, 2023, 2026],
+            "week": [5, 1, 1],
+        }
+    )
+    monkeypatch.setattr(
+        nfl_module.nflr,
+        "load_schedules",
+        lambda seasons: SimpleNamespace(
+            to_pandas=lambda: games if seasons is True else games[games["season"].isin(seasons)]
+        ),
+    )
+    read = []
+    monkeypatch.setattr(
+        nfl_module,
+        "compute_fp_asof_features",
+        lambda season, week, **_: read.append((season, week)),
+    )
+    stats = nfl_module.StatsNFL()
+    stats.season_start = date(2026, 9, 10)
+
+    stats._join_fp_player_features(date(2021, 10, 10))
+
+    assert read == [(2021, 5)]

@@ -21,6 +21,7 @@ from sportstradamus.helpers.io import (
     VOLUME_STATS,
     atomic_write_parquet,
     read_gamelog,
+    read_parquet_safe,
     write_gamelog,
 )
 from sportstradamus.helpers.plain_log import logger
@@ -35,7 +36,6 @@ from sportstradamus.stats.nfl_columns import (
     NFL_TEAMLOG_COLUMNS,
 )
 from sportstradamus.stats.nfl_comp_profile import (
-    COMP_PRIOR_SEASON_DEPTH,
     compute_comp_profile,
     compute_fp_asof_features,
     lookback_windows,
@@ -363,8 +363,29 @@ class StatsNFL(Stats):
             self._enrich_team_markets(self.gamelog)
 
         self._coerce_numeric_gamelog()
+        self._recount_passing_first_downs()
 
         write_gamelog("nfl", self.gamelog, self.teamlog, self.players)
+
+    def _recount_passing_first_downs(self):
+        """Take each stored game's passing first downs from the league's period store.
+
+        A row stored before 2027 missed every gain of exactly the distance, and the store
+        reads the season's plays again each night, as nflverse corrects them. A game it does
+        not hold yet keeps the play-by-play's own count.
+        """
+        game = ["season", "week", "player id"]
+        plays = read_parquet_safe(
+            LEAGUES_DIR / "nfl" / "periodlog.parquet", columns=[*game, "passing first downs"]
+        )
+        if plays.empty:
+            return
+        counted = self.gamelog[game].merge(
+            plays.groupby(game, as_index=False)["passing first downs"].sum(), how="left"
+        )["passing first downs"]
+        self.gamelog["passing first downs"] = counted.fillna(
+            self.gamelog["passing first downs"].reset_index(drop=True)
+        ).to_numpy()
 
     def _fetch_player_stats(self):
         cols = [
@@ -1028,18 +1049,12 @@ class StatsNFL(Stats):
         return int(row["season"]), int(row["week"])
 
     def _schedule_index(self) -> pd.DataFrame:
-        """Cached ``(gameday, season, week)`` index spanning the comp lookback."""
+        """Cached ``(gameday, season, week)`` index of every season on record."""
         if self._sched_index is None:
             if self.snapshot_only_rebuild:
                 sched = self.gamelog[["gameday", "season", "week"]].copy()
             else:
-                years = list(
-                    range(
-                        self.season_start.year - COMP_PRIOR_SEASON_DEPTH,
-                        self.season_start.year + 2,
-                    )
-                )
-                sched = nflr.load_schedules(years).to_pandas()
+                sched = nflr.load_schedules(True).to_pandas()
             sched = sched.dropna(subset=["gameday", "season", "week"]).copy()
             sched["gameday"] = pd.to_datetime(sched["gameday"]).dt.date
             self._sched_index = (
