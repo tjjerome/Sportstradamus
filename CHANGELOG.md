@@ -5,8 +5,6 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ## [Unreleased]
 
-## [5.2.0] - 2027-01-02
-
 ### Changed
 - The NBA game score model's moneyline is its margin curve as it stands: the weekly slope on its log odds is gone. Without it the home win chance's Brier over 2,429 games of three seasons moves −3.2 [−7.5, +1.1] ×10⁻⁴; no posted price moves by more than 0.01 points.
 - `vigil` buys each game's one capture 66 to 94 minutes before its start, ahead of the last `prophecize` run that can record the game and of its training read, where it bought it 5 to 25 minutes out: the last board a bettor can act on prices on sportsbook quotes 10 to 50 minutes old, at no added credit, and the game's training row reads the same quote. Since the morning quote of 2026-12-24 the later polls bought no props and 8 % of evening offers had a same-line quote (30 % before). The capture stays the game's closing line, so `Market CLV` of a row scored on that board reads near zero.
