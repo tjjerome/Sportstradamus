@@ -22,10 +22,6 @@ from lightgbmlss.distributions.distribution_utils import DistributionClass
 from lightgbmlss.utils import exp_fn, identity_fn, softplus_fn
 from torch.distributions import constraints
 
-# Below this z-value, log Φ(z) switches to the erfc tail form (avoids log-underflow
-# in the left tail); above it the direct log(½(1+erf)) form is numerically stable.
-_LOG_NDTR_ERFC_CROSSOVER = -5.0
-
 
 class SkewNormalTorch(D.Distribution):
     r"""Skew-Normal distribution.
@@ -73,13 +69,8 @@ class SkewNormalTorch(D.Distribution):
 
     @staticmethod
     def _log_ndtr(x: torch.Tensor) -> torch.Tensor:
-        """Numerically stable log Φ(x) using erfc for the left tail."""
-        return torch.where(
-            x > _LOG_NDTR_ERFC_CROSSOVER,
-            torch.log(torch.clamp(0.5 * (1.0 + torch.erf(x / math.sqrt(2.0))), min=1e-30)),
-            # log(erfc(-x/sqrt(2))/2)  – numerically stable for x << 0
-            torch.log(torch.clamp(torch.erfc(-x / math.sqrt(2.0)), min=1e-30)) - math.log(2.0),
-        )
+        # float64: in float32 the second derivative cancels away in the far left tail.
+        return torch.special.log_ndtr(x.double()).to(x.dtype)
 
     def log_prob(self, value):
         z = (value - self.loc) / self.scale

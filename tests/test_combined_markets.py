@@ -83,6 +83,20 @@ def test_count_convolution_oracle():
     assert quote.mean == pytest.approx(marginal_mean)
 
 
+def test_a_fitted_dispersion_is_priced_where_the_cells_cv_reads_one():
+    """A cv of 1 means "not calibrated" only where no r was fitted, as in get_odds."""
+    r, mean, line = 2.0, 1.5, 2.5
+    fitted = [ComboComponent(name, 1.0, mean, "NegBin", 1.0, r=r) for name in ("a", "b")]
+    # Two NegBins with one success probability add to a NegBin of twice the r.
+    assert combo_sum_quote(fitted, rho_zero).under_prob(line) == pytest.approx(
+        nbinom.cdf(2, 2 * r, r / (r + mean)), abs=QMC_TOL
+    )
+    unfitted = [ComboComponent(name, 1.0, mean, "NegBin", 1.0) for name in ("a", "b")]
+    assert combo_sum_quote(unfitted, rho_zero).under_prob(line) == pytest.approx(
+        poisson.cdf(2, 2 * mean), abs=QMC_TOL
+    )
+
+
 def test_determinism():
     comps = [
         ComboComponent("a", 1.0, 12.0, "SkewNormal", 0.4, sigma=5.0, skew=1.5),

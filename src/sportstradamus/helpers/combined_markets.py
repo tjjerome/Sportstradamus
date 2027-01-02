@@ -144,12 +144,17 @@ class ComboSum:
 _GATED_FAMILIES = frozenset({"ZINB", "ZAGamma", "SkewNormal", "Normal"})
 
 
+def _prices_as_poisson(c: ComboComponent) -> bool:
+    """get_odds' rule: a NegBin or ZINB with no fitted r and the uncalibrated cv of 1 is Poisson."""
+    return c.dist == "Poisson" or (c.dist in ("NegBin", "ZINB") and c.r is None and c.cv == 1)
+
+
 def _effective_gate(c: ComboComponent) -> float | None:
     """The gate ``get_odds`` would actually apply for this component's encoding."""
     if c.gate is None or c.dist not in _GATED_FAMILIES:
         return None
-    if c.dist == "ZINB" and c.cv == 1:
-        return None  # the legacy cv == 1 encoding prices as bare Poisson, gate ignored
+    if _prices_as_poisson(c):
+        return None  # get_odds ignores the gate there
     return c.gate
 
 
@@ -157,7 +162,7 @@ def _family_ppf(u: np.ndarray, c: ComboComponent) -> np.ndarray:
     """Base-family quantile at ``u`` under ``get_odds``'s exact parameterization."""
     # style: allow-complexity — flat per-family dispatch mirroring get_odds' own
     # branch shape; splitting it would scatter one parameterization contract.
-    if c.dist == "Poisson" or (c.dist in ("NegBin", "ZINB") and c.cv == 1):
+    if _prices_as_poisson(c):
         return poisson.ppf(u, c.mean)
     if c.dist in ("NegBin", "ZINB"):
         r = c.r if c.r is not None else 1.0 / c.cv
@@ -212,8 +217,8 @@ def _count_variance(c: ComboComponent) -> float:
     An unfitted cell falls back to the shared ``var = mean(1 + cv·mean)`` convention,
     which both ``r = 1/cv`` and ``phi = 1/(1 + cv·mean)`` reproduce exactly.
     """
-    if c.dist == "Poisson" or (c.dist in ("NegBin", "ZINB") and c.cv == 1):
-        return c.mean  # the legacy cv == 1 count encoding prices as bare Poisson
+    if _prices_as_poisson(c):
+        return c.mean
     if c.dist == "DPO":
         return c.mean / (c.phi if c.phi is not None else 1.0 / (1.0 + c.cv * c.mean))
     r = c.r if c.r is not None else 1.0 / c.cv
