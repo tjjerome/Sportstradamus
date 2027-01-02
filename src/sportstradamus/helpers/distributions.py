@@ -1322,13 +1322,12 @@ def shape_from_moments(
     """Recover a family's shape parameter from a predictive mean/SD pair.
 
     Inverse of :func:`predictive_std`. The volume path publishes only
-    ``proj {market} mean`` / ``proj {market} std`` -- a team-budget-rescaled
-    projection, not fitted distribution parameters -- but ``fused_loc`` blends the
-    family's own shape. Returns the ``(column, values)`` pair the offer frame should
+    ``proj {market} mean`` / ``proj {market} std``, not fitted distribution
+    parameters, but ``fused_loc`` blends the family's own shape. Returns the ``(column, values)`` pair the offer frame should
     carry, or ``None`` for a family whose shape a mean/SD pair cannot pin down.
 
-    SkewNormal resolves to the symmetric case: with no skew to carry through the
-    budget rescale, sigma is the SD itself.
+    SkewNormal resolves to the symmetric case: a mean/SD pair carries no skew, so
+    sigma is the SD itself.
     """
     mean = np.clip(np.asarray(mean, dtype=float), _SHAPE_FLOOR, None)
     var = np.clip(np.asarray(std, dtype=float), _SHAPE_FLOOR, None) ** 2

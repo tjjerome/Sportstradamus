@@ -18,6 +18,7 @@ through it); ``scale_team_volume_to_budget`` is the NBA/NHL minute-budget deriva
 
 import pickle
 import warnings
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -27,7 +28,7 @@ from sportstradamus.helpers import io
 from sportstradamus.helpers.distributions import dp_log_pmf_grid
 from sportstradamus.helpers.io import VOLUME_STATS
 from sportstradamus.model.model_prob import decode_skewnormal
-from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, volume
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, nfl, volume
 from sportstradamus.stats.volume import (
     apply_volume_budget,
     load_volume_model_params,
@@ -506,3 +507,27 @@ def test_unassigned_team_sentinel_rows_are_skipped():
     pd.testing.assert_frame_equal(df.loc[df["team"] == 0], before)
     # The sentinel rows do not count toward the rotation: 5 modeled, not 7.
     assert df.loc[df["team"] == 1, "proj MIN mean"].sum() == pytest.approx(184.0)
+
+
+def test_a_listed_teams_targets_stand_as_their_models_read_them(monkeypatch):
+    """Eight listed receivers draw nearly every target of a game: no reserve comes off them."""
+    targets = [9.0, 7.0, 6.0, 4.0, 3.0, 2.0, 1.5, 1.0]
+    carries = [15.0, 9.0, 4.0, 2.0, 1.0, 0.5, 0.5, 0.0]
+    read = {"attempts": [33.5] + [0.0] * 7, "carries": carries, "targets": targets}
+    players = [f"P{i}" for i in range(8)]
+    stats = StatsNFL()
+    stats.playerProfile = pd.DataFrame({"team": ["KC"] * 8}, index=players)
+    stats.teamProfile = pd.DataFrame({"plays_per_game": [62.0], "pass_rate": [0.55]}, index=["KC"])
+
+    def project(stat_data, offers, market, date, position_filter):
+        stat_data.playerProfile[f"proj {market} mean"] = read[market]
+        stat_data.playerProfile[f"proj {market} std"] = [0.4 * mean for mean in read[market]]
+        return True
+
+    monkeypatch.setattr(nfl, "load_volume_model_params", project)
+
+    stats.get_volume_stats({}, date(2026, 12, 28))
+
+    assert stats.playerProfile["proj targets mean"].tolist() == targets
+    # The rushing budget still squeezes a team whose listed backs read more than it can run.
+    assert stats.playerProfile["proj carries mean"].sum() == pytest.approx(62.0 - 33.5 - 6)

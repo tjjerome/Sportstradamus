@@ -143,13 +143,9 @@ _NON_NUMERIC_GAMELOG_COLS = frozenset(
     }
 )
 
-# Volume-normalization budget constants used in get_volume_stats.
-# Values measured from historical gamelog distributions (mean carries /
-# targets for depth-chart players not individually modeled).
+# The rushing budget of get_volume_stats, measured on the historical gamelog.
 _UNMODELED_CARRY_RESERVE: int = 6  # mean carries for rank-3+ rushers per game
-_UNMODELED_TARGET_RESERVE: int = 8  # mean targets for rank-5+ receivers per game
 _CARRY_CAP: int = 40  # absolute single-player carry ceiling per game
-_TARGET_CAP: int = 20  # absolute single-player target ceiling per game
 
 # Gamelog lookback window for data hygiene: drop rows older than this many days
 # (~6 seasons). Keeping more than 6 seasons of NFL data inflates storage and
@@ -660,7 +656,7 @@ class StatsNFL(Stats):
         skill.name = skill.name.apply(remove_accents)
         self.players = skill.loc[(skill["team"] != "FA") & (skill["team"] != "FA*")]
         # import_ids() codes that differ from the gamelog's. Every current team must map:
-        # an unmapped code reaches _rescale_team_volume as a team the profiles never saw.
+        # an unmapped code reaches _rescale_team_carries as a team the profiles never saw.
         self.players.team = self.players.team.replace(
             {
                 "NOS": "NO",
@@ -1202,43 +1198,28 @@ class StatsNFL(Stats):
             ):
                 return
 
-            # attempts is the pass-volume budget carries and targets divide, not
-            # itself a share of one, so it takes no team rescale.
-            if market != "attempts":
+            # Only carries share a team budget: it keeps backs who may not play from being
+            # served a workload. A team's listed receivers draw all but about two of its
+            # targets, so theirs stand as the model reads them.
+            if market == "carries":
                 teams = self.playerProfile.loc[self.playerProfile["team"] != 0].groupby("team")
                 for team, team_df in teams:
-                    self._rescale_team_volume(market, team, team_df)
+                    self._rescale_team_carries(team, team_df)
             self.playerProfile.fillna(0, inplace=True)
 
         # Defragment after 3-market loop's sequential .join / .loc column inserts.
         self.playerProfile = self.playerProfile.copy()
 
-    def _rescale_team_volume(self, market, team, team_df):
-        """Redistribute one team's carries or targets onto its share of team plays.
-
-        Budget constraints:
-            carries:  total ≈ plays_per_game − proj_attempts − _UNMODELED_CARRY_RESERVE
-            targets:  total ≈ proj_attempts − _UNMODELED_TARGET_RESERVE
-        """
+    def _rescale_team_carries(self, team, team_df):
+        """Redistribute one team's carries onto the plays it does not pass on."""
         plays = self.teamProfile.loc[team, "plays_per_game"]
-        if "proj attempts mean" in self.playerProfile.columns:
-            proj_attempts = self.playerProfile.loc[
-                self.playerProfile["team"] == team, "proj attempts mean"
-            ].sum()
-        else:
-            proj_attempts = plays * self.teamProfile.loc[team, "pass_rate"]
-
-        if market == "carries":
-            cap = _CARRY_CAP
-            budget = plays - proj_attempts - _UNMODELED_CARRY_RESERVE
-        else:  # targets
-            cap = _TARGET_CAP
-            budget = proj_attempts - _UNMODELED_TARGET_RESERVE
-
+        proj_attempts = self.playerProfile.loc[
+            self.playerProfile["team"] == team, "proj attempts mean"
+        ].sum()
         apply_volume_budget(
             self.playerProfile,
-            market,
+            "carries",
             team_df.index,
-            target=max(budget, len(team_df)),
-            per_player_cap=cap,
+            target=max(plays - proj_attempts - _UNMODELED_CARRY_RESERVE, len(team_df)),
+            per_player_cap=_CARRY_CAP,
         )

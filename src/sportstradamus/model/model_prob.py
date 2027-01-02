@@ -282,7 +282,7 @@ def build_prob_params(
             shape_col, shape_values = shape
             prob_params[shape_col] = shape_values
         if dist == "SkewNormal":
-            # No skew survives the budget rescale, so the symmetric case is exact.
+            # The volume path publishes no skew, so the curve is the symmetric one.
             prob_params["Model Skew"] = 0.0
         return prob_params
 
