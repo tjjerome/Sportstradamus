@@ -157,6 +157,12 @@ makes requests.
   (`scripts/gate_status_update.sh`); needs `gh` auth. It needs the night's `live metrics`.
 - `headshots`, due the 1st: refreshes the player-headshot cache the constellation card draws.
 
+Before scoring, `prophecize` saves Sleeper's main lines, alternates and Team Picks under
+`data/runtime/sleeper_capture/<league>/date=<UTC date>/HHMMSS.parquet`. The path uses the
+run's `Scored At`. Filter by `Observed At` (UTC when the scrape returned) for pregame replay.
+A zero multiplier marks an unavailable side. Team Picks retain their quoted cost and timestamp
+when supplied. A scoring or publishing failure leaves this file intact.
+
 Forward capture (per-poll): `prophecize` also stores every Underdog feed and lobby
 line it polled, with its state, at
 `data/runtime/underdog_capture/{lines,matches}/date=<UTC date>/HHMMSS.parquet` on

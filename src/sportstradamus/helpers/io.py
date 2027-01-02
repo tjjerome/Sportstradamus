@@ -156,6 +156,7 @@ FEATURE_LOG_DIR = _RUNTIME_DIR / "feature_log"
 # T2b popularity reads), per-run game-window weather forecasts and ESPN injury lists (the
 # model build's features). Written only by prophecize; the dashboard never reads them.
 UNDERDOG_CAPTURE_DIR = _RUNTIME_DIR / "underdog_capture"
+SLEEPER_CAPTURE_DIR = _RUNTIME_DIR / "sleeper_capture"
 LINEUP_CAPTURE_DIR = _RUNTIME_DIR / "lineups"
 WEATHER_CAPTURE_DIR = _RUNTIME_DIR / "weather"
 INJURY_CAPTURE_DIR = _RUNTIME_DIR / "injuries"

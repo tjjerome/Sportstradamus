@@ -59,11 +59,11 @@ _EVERY_STAGE = [
     "entries Sleeper",
     "publish",
     "archive write",
+    "entry replay board",
     "line movement",
     "game replay board",
     "history",
     "ledger pool",
-    "entry replay board",
     "prune feature log",
 ]
 
@@ -202,6 +202,7 @@ def _run_board(
     writers.process_offers.side_effect = process_offers
     writers.price_curves.side_effect = curves
     # In scoring, where score_platform looks it up.
+    monkeypatch.setattr(scoring, "SLEEPER_CAPTURE_DIR", tmp_path / "sleeper")
     monkeypatch.setattr(scoring, "process_offers", writers.process_offers)
     monkeypatch.setattr(prediction_cli, "price_curves", writers.price_curves)
     monkeypatch.setattr(prediction_cli, "find_correlation", find_correlation)
@@ -785,3 +786,34 @@ def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, t
     _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate(), writers=writers)
 
     assert clock["published_at"] >= clock["board_out"]
+
+
+def test_sleeper_board_survives_failed_scoring(monkeypatch, tmp_path):
+    monkeypatch.setattr(scoring, "SLEEPER_CAPTURE_DIR", tmp_path)
+    monkeypatch.setattr(scoring, "process_offers", Mock(side_effect=RuntimeError("scoring")))
+    scored_at = pd.Timestamp("2026-12-31 21:15:00")
+    markets = {
+        "points": [
+            {"Line": 19.5, "Boost_Over": 1.8, "Boost_Under": 1.9},
+            {"Line": 25.5, "Boost_Over": 2.7, "Boost_Under": 0},
+        ],
+        "full total over loss": [
+            {
+                "Line": 201.5,
+                "Game Public Cost": "0.52",
+                "Game Price Observed At": "2026-12-31T21:10:00Z",
+            }
+        ],
+    }
+    before = pd.Timestamp.now("UTC").tz_localize(None)
+    with pytest.raises(RuntimeError, match="scoring"):
+        scoring.score_platform(lambda: {"NBA": markets}, "Sleeper", {}, scored_at=scored_at)
+
+    board = pd.read_parquet(tmp_path / "NBA/date=2026-12-31/211500.parquet")
+    assert board["Scored At"].eq(scored_at).all()
+    assert board["Observed At"].ge(before).all()
+    assert board["Line"].tolist() == [19.5, 25.5, 201.5]
+    assert board.loc[1, "Boost_Over"] == 2.7
+    assert board.loc[1, "Boost_Under"] == 0
+    assert board.loc[2, "Game Public Cost"] == "0.52"
+    assert board.loc[2, "Game Price Observed At"] == "2026-12-31T21:10:00Z"

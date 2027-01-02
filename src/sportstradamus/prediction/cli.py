@@ -350,6 +350,15 @@ def main(progress, contest_variant, log_level):
     stages.run("archive write", archive.write)
     if records:
         snapshot_offers, published_at = published or (None, None)
+        captured = stages.run(
+            "entry replay board",
+            capture_board,
+            snapshot_offers,
+            corr_sink,
+            scored_at,
+            published_at,
+            needs=["publish"],
+        )
         # After the flush, or the snapshot misses the ladder rungs this run just staged.
         stages.run(
             "line movement",
@@ -377,15 +386,6 @@ def main(progress, contest_variant, log_level):
             needs=["publish"],
         )
         stages.run("ledger pool", write_ledger_pool, records, needs=["fit curves"])
-        captured = stages.run(
-            "entry replay board",
-            capture_board,
-            snapshot_offers,
-            corr_sink,
-            scored_at,
-            published_at,
-            needs=["publish"],
-        )
         if captured and (slot := due_slot(pd.Timestamp.now("UTC"))):
             stages.run(f"ledger {slot}", commit_slot, slot)
     stages.run("prune feature log", prune_feature_log, optional=True)
