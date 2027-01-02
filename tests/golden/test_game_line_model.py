@@ -1,6 +1,7 @@
 """Weekly releases from earlier games and one coherent law per market."""
 
 import logging
+import pickle
 from types import SimpleNamespace
 
 import numpy as np
@@ -44,6 +45,8 @@ def test_weekly_game_model_replays_once_with_the_preceding_fit(monkeypatch, tmp_
     )
 
     weekly.refit(stats)
+    # A release from before the winner's slope was dropped still prices, and reads no slope.
+    path.write_bytes(pickle.dumps(pickle.loads(path.read_bytes()) | {"slope": 1.5}))
     fixtures = games.iloc[-3:][game_line_model.GAME_KEYS]
     _, prices = game_line_model.model_distributions(
         stats, fixtures, dates[-3] + pd.Timedelta(hours=12)
@@ -53,6 +56,9 @@ def test_weekly_game_model_replays_once_with_the_preceding_fit(monkeypatch, tmp_
         for law in (distribution, *distribution.by_market.values()):
             assert (law.weights >= 0).all() and np.isclose(law.weights.sum(), 1)
             assert (law.scores >= 0).all() and (law.scores[:, 0] != law.scores[:, 1]).all()
+        winner = distribution.by_market["moneyline"]
+        leads, wins = (x.scores[:, 1] > x.scores[:, 0] for x in (distribution, winner))
+        assert winner.weights @ wins == pytest.approx(distribution.weights @ leads)
     first, last = prices[fixtures.game_id.iloc[0]], prices[fixtures.game_id.iloc[-1]]
     assert not np.allclose(
         first.weights @ first.scores,
@@ -62,11 +68,13 @@ def test_weekly_game_model_replays_once_with_the_preceding_fit(monkeypatch, tmp_
 
     monkeypatch.setattr(weekly, "settlement_cutoff", lambda now: dates[-2])
     weekly.refit(stats)
+    history = pd.read_parquet(path.with_suffix(".parquet"))
+    # So does the record that release kept beside it.
+    history.assign(log_odds=0.1, won=1.0).to_parquet(path.with_suffix(".parquet"))
     weekly.refit(stats)
     history = pd.read_parquet(path.with_suffix(".parquet"))
     assert list(history.index) == list(fixtures.game_id.iloc[:2])
-    assert np.isfinite(history.log_odds).all()
-    assert history.won.tolist() == games.home_score.gt(games.away_score).iloc[-3:-1].tolist()
+    np.testing.assert_allclose(history[["ref_total", "ref_margin"]], lines.iloc[-3:-1])
 
 
 def test_a_league_with_no_game_model_file_says_so_and_prices_nothing(monkeypatch, tmp_path, caplog):
