@@ -562,10 +562,10 @@ def _broadcast_team_columns(per_year: pd.DataFrame, team_cov: pd.DataFrame) -> p
     return joined
 
 
-def load_pbp_named_by_player(year: int) -> pd.DataFrame | None:
+def load_pbp_named_by_player(year: int, through_week: int | None = None) -> pd.DataFrame | None:
     """Pull PBP/NGS season aggregates and re-key from gsis_id -> player name."""
     try:
-        pbp = compute_pbp_season_aggregates(year)
+        pbp = compute_pbp_season_aggregates(year, through_week)
     except OSError as exc:
         logger.warning("compute_pbp_season_aggregates(%s) failed: %s", year, exc)
         return None

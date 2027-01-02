@@ -1387,8 +1387,8 @@ def _finalize_player_frame(
         by_player_id["public_enrichment_available"] = 0.0
         return join_local_nfl_players(by_player_id)
 
-    target_season = max(w[0] for w in windows)
-    pbp = load_pbp_named_by_player(target_season)
+    target_season, last_week = max((season, end) for season, _, end in windows)
+    pbp = load_pbp_named_by_player(target_season, last_week)
     if pbp is not None and not by_player_id.empty:
         by_player_id = by_player_id.combine_first(pbp)
 
