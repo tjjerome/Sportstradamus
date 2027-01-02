@@ -14,7 +14,7 @@ from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers import remove_accents
+from sportstradamus.helpers import remove_accents, stat_cv, stat_dist
 from sportstradamus.helpers.config import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
@@ -1184,8 +1184,15 @@ class StatsNFL(Stats):
         weights = NFL_FANTASY_WEIGHTS | {"receptions": reception_points}
         return ComboSpec(marginals=tuple((sub, weights[sub]) for sub in components))
 
-    def check_combo_markets(self, market: str, player: str, date: date) -> int:
-        return 0  # combo-market EV pending reimplementation
+    def check_combo_markets(self, market: str, player: str, date: str) -> float:
+        """Sum of the books' archived means for a ``combo_props`` market's components.
+
+        0, which the caller reads as no number, for any other market and where the books
+        left a component out.
+        """
+        dist = stat_dist.get(self.league, {}).get(market, "Gamma")
+        cv = stat_cv.get(self.league, {}).get(market, 1)
+        return self._combo_market_ev(market, date, player, dist, cv)
 
     def get_volume_stats(self, offers: dict, date: date) -> None:
         for market in self.volume_stats:
