@@ -40,6 +40,7 @@ from sportstradamus.training.config import (
     save_cv_std_config,
     save_zi_config,
 )
+from sportstradamus.training.gate_mean import star_reference
 from sportstradamus.training.gate_rows import SHIP_PRED_COL, compute_gates
 from sportstradamus.training.gate_thresholds import recent_form_fired
 from sportstradamus.training.labels import over_label
@@ -477,6 +478,8 @@ def write_model_stats(
     """
     shipped_map = stat_shipped or {}
     prior_g6 = _load_prior_g6_fired()
+    # This run's training has rewritten matrices an earlier report measured.
+    star_reference.cache_clear()
     rows = []
     for league, markets in league_models.items():
         for market, model in markets.items():

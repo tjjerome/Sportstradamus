@@ -27,7 +27,7 @@ ground truth:
 `apply_thresholds()` and the thresholds in `gate_thresholds.py`, and the `_gate*` helpers
 with their constants in `gate_probability.py`, `gate_mean.py` and `gate_shape.py` beside it.
 
-_Last updated: 2026-11-25._
+_Last updated: 2027-01-02._
 
 ---
 
@@ -73,7 +73,7 @@ The outcome label `y` in Gates 1 and 5 is `training/labels.over_label`: 1 when `
 | 3 | **Bench σ-match** | Same on the bottom-mean quartile | `z < 0.5` | `GATE3_BENCH_Z_MAX = 0.5` |
 | 4 | **PIT-KS calibration** | `pit_ks = KS(randomized-PIT, Uniform)` of the predictive CDF (seeded draws, averaged) | `pit_ks < max(δ, 1.358/√n)`, `δ = 0.05` — whole-CDF mispricing under the larger of the vig-scale effect floor and the cell's KS α=0.05 noise floor | `_GATE4_PIT_KS_DELTA = 0.05` |
 | 5 | **Equal-mass ECE** | 10 equal-mass `p_model` bins; `ece = Σ (n_b/N)·|mean(p_model) − mean(y)|` | `ece < 0.075` | `GATE5_ECE_MAX = 0.075` |
-| 6 | **Anti-shrinkage (3 OR-ed legs)** | Fails if ANY leg fires; each is a player-clustered bootstrap one-sided CI on *stable* (`\|Mean10/MeanYr−1\| ≤ 0.12`) segments. **(a) recent-form** `Σ Blended_EV / Σ Mean10` on the top-MeanYr quartile (UB `star_hi`), anchored on `corr(Mean10, Result)` with a `0.58/0.52` hysteresis deadband. **(b) CITL-under** `Σ Blended_EV / Σ Result` on the same stars (UB `citl_hi`), every cell. **(c) over** `Σ Blended_EV / Σ Result` on the bottom-MeanYr quartile (LB `over_lo`), count/ZINB only, guarded by `mean(Result) ≥ 1` | recent-form `star_hi ≥ star_ref − 0.03` (`star_ref`: basketball `0.95`, NFL `0.94`); CITL `citl_hi ≥ 1 − 0.03`; over `over_lo ≤ 1 + 0.03` | `_GATE6_STAR_REF_BASKETBALL = 0.95`, `GATE6_MARGIN = 0.03`, `GATE6_FIRE_ON = 0.58`, `_GATE6_KEEP_ON = 0.52`, `_GATE6_OVER_MIN_MEAN = 1.0` |
+| 6 | **Anti-shrinkage (3 OR-ed legs)** | Fails if ANY leg fires; each is a player-clustered bootstrap one-sided CI on *stable* (`\|Mean10/MeanYr−1\| ≤ 0.12`) segments. **(a) recent-form** `Σ Blended_EV / Σ Mean10` on the top-MeanYr quartile (UB `star_hi`), anchored on `corr(Mean10, Result)` with a `0.58/0.52` hysteresis deadband. **(b) CITL-under** `Σ Blended_EV / Σ Result` on the same stars (UB `citl_hi`), every cell. **(c) over** `Σ Blended_EV / Σ Result` on the bottom-MeanYr quartile (LB `over_lo`), count/ZINB only, guarded by `mean(Result) ≥ 1` | recent-form `star_hi ≥ star_ref − 0.03` (`star_ref`: the league's own, measured, below); CITL `citl_hi ≥ 1 − 0.03`; over `over_lo ≤ 1 + 0.03` | `star_reference(league)`, `_GATE6_STAR_ALLOWANCE = 0.03`, `GATE6_MARGIN = 0.03`, `GATE6_FIRE_ON = 0.58`, `_GATE6_KEEP_ON = 0.52`, `_GATE6_OVER_MIN_MEAN = 1.0` |
 
 **Denominators are σ, not σ/√N.** Gates 2/3 use the segment's **standard deviation**
 (not the standard error of the mean). With ~2000 rows per cell, σ/√N collapses to
@@ -96,14 +96,17 @@ Gate-2 `z = 0.22`). Three one-sided legs, OR-ed, cover the failure from differen
    players' **recent form** (`Mean10`) — the one yardstick the `ratio_meanyr` holdout
    corruption does not suppress (the held-out `Result` is itself suppressed, so a leg scored
    against the outcome is structurally blind to that class). Fails when a stable star is
-   projected materially below the causal real-game floor (~0.99× recent form, measured from
-   6 seasons of gamelog; the floor is set to `0.95` to tolerate ~5% shrinkage, ~0.94 for NFL
-   position-mixed yardage). Anchored on `corr(Mean10, Result)`, because where recent form
-   doesn't predict the outcome (minutes, bursty counts) predicting below it is correct
-   regression, not shrinkage. The anchor uses a **`0.58/0.52` hysteresis deadband** — a fresh
-   cell is judged at `0.58`, a cell whose leg fired last run keeps being judged down to
-   `0.52` — so a cell whose `corr` straddles the boundary can't flip ship state on a retrain
-   wobble.
+   projected materially below what his league's stable stars keep of their form in the next
+   game. Each report measures that share on the league's training matrices
+   (`gate_mean.star_reference`: `Σ Result / Σ Mean10` on the same segment, averaged over the
+   markets whose `corr(Mean10, Result)` clears 0.58, or 0.52 where none does), less the 0.03 of shrinkage the owner
+   allows (2026-06-21); the NFL is held to the share itself. On 2027-01-02 the references read
+   NBA 0.947, WNBA 0.950, NFL 0.936, NHL 0.972, MLB 0.946. Anchored on `corr(Mean10, Result)`,
+   because where recent form doesn't predict the outcome (minutes, bursty counts) predicting
+   below it is correct regression, not shrinkage. The anchor uses a **`0.58/0.52` hysteresis
+   deadband** — a fresh cell is judged at `0.58`, a cell whose leg fired last run keeps being
+   judged down to `0.52` — so a cell whose `corr` straddles the boundary can't flip ship state on
+   a retrain wobble.
 2. **CITL-under** (calibration-in-the-large, every cell): scores the same stable stars'
    `Σ Blended_EV / Σ Result` against the realized outcome, failing when the served prediction
    sits materially below it (`citl_hi < 1 − 0.03`). This is the σ-denominator-free counterpart
@@ -215,10 +218,11 @@ as the reported `g4_iqr_ratio`.
   retired IQR gate (randomized-PIT is well-defined on count cells), so that Step 0.4
   blank-pass workaround is closed.
 - **Gates 2/3 blank**: fail (couldn't compute).
-- **Gate 6 blank** (every leg untestable: recent form below the anchor / too few stable
-  stars / over-leg guard or non-count family): **auto-pass** — "not applicable", the only
-  blank-is-pass besides Gate 1. Each of the three legs auto-passes independently when it
-  can't test; Gate 6 fails only when a leg fires on a positive signal.
+- **Gate 6 blank** (every leg untestable: recent form below the anchor / no matrix of the league
+  where form tracks results to measure its reference on / too few stable stars / over-leg guard or non-count family):
+  **auto-pass** — "not applicable", the only blank-is-pass besides Gate 1. Each of the three legs
+  auto-passes independently when it can't test; Gate 6 fails only when a leg fires on a positive
+  signal.
 
 **Oracle columns.** Gates 1–5 each emit a sibling "oracle" value computed under the
 oracle (`pred = Result`; over-prob `= y`, the outcome label, so ½ on a push row):

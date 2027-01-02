@@ -19,7 +19,7 @@ from sportstradamus.helpers.bootstrap import (
     bootstrap_mean_ci_clustered,
 )
 from sportstradamus.helpers.distributions import dp_cdf_pmf, dp_ppf
-from sportstradamus.training import posthoc, scorecard_live
+from sportstradamus.training import gate_mean, posthoc, scorecard_live
 from sportstradamus.training.gate_mean import (
     GATE6_FIRE_ON,
     gate23_segment_match,
@@ -48,6 +48,7 @@ from sportstradamus.training.gate_thresholds import (
     GATE5_ECE_MAX,
     GATE6_MARGIN,
     apply_thresholds,
+    recent_form_fired,
 )
 from sportstradamus.training.model_strategy import (
     artifact_identity_columns,
@@ -245,10 +246,11 @@ def _cohort_frame(
     )
 
 
-def test_gate6_flags_overshrunk_ratio_meanyr_cohort():
+def test_gate6_flags_overshrunk_ratio_meanyr_cohort(star_matrices):
     """Gate 6 fails a ratio_meanyr SkewNormal cell whose stable stars are predicted well below
     their recent form — the defect the outcome-scored gates miss because the holdout shares it.
     """
+    star_matrices("WNBA", "FGA", 0.98)
     row = apply_thresholds(
         gate_row(
             _cohort_frame(shrink=0.8, anchored=True),
@@ -265,10 +267,11 @@ def test_gate6_flags_overshrunk_ratio_meanyr_cohort():
     assert not row["ship"]
 
 
-def test_gate6_gates_non_ratio_meanyr_normalization():
+def test_gate6_gates_non_ratio_meanyr_normalization(star_matrices):
     """Gate 6 is no longer cohort-scoped: a centered (non-ratio_meanyr) cell whose stable stars
     are over-shrunk is gated and fails — the WNBA-FGA mean-regression the narrow scope missed.
     """
+    star_matrices("WNBA", "FGA", 0.98)
     row = apply_thresholds(
         gate_row(
             _cohort_frame(shrink=0.8, anchored=True),
@@ -279,14 +282,16 @@ def test_gate6_gates_non_ratio_meanyr_normalization():
             decode_strategy="centered_additive_mean10",
         )
     )
-    assert row["g6_star_ref"] == 0.95  # relaxed from 0.98 — allow ~5% star shrinkage
+    assert row["g6_star_ref"] == pytest.approx(0.95, abs=0.005)
     assert row["g6_star_ci_hi"] is not None
     assert row["g6_star_ci_hi"] < row["g6_star_ref"] - GATE6_MARGIN
     assert not row["g6_pass"]
     assert not row["ship"]
 
 
-def _legs_frame(n=200, seed=11, *, ev_over_form=0.8, result_over_form=1.0, anchored=True):
+def _legs_frame(
+    n=200, seed=11, *, ev_over_form=0.8, result_over_form=1.0, anchored=True, noise=0.3
+):
     """Stable-star frame: ``Blended_EV = ev_over_form × Mean10`` and ``Result = result_over_form ×
     base + noise``, where ``base`` is ``Mean10`` (anchored — high corr) or an independent uniform
     (unanchored — low corr, the MIN case). Lets the recent-form leg and the CITL-under leg be
@@ -300,7 +305,7 @@ def _legs_frame(n=200, seed=11, *, ev_over_form=0.8, result_over_form=1.0, ancho
         {
             "MeanYr": meanyr,
             "Mean10": mean10,
-            "Result": result_over_form * base + rng.normal(0.0, 0.3, n),
+            "Result": result_over_form * base + rng.normal(0.0, noise, n),
             "Blended_EV": ev_over_form * mean10,
             "Player": [f"P{i % 40}" for i in range(n)],
             "SN_Loc": np.zeros(n),
@@ -308,6 +313,53 @@ def _legs_frame(n=200, seed=11, *, ev_over_form=0.8, result_over_form=1.0, ancho
             "SN_Alpha": np.zeros(n),
         }
     )
+
+
+@pytest.fixture
+def star_matrices(tmp_path, monkeypatch):
+    """Write a market's training matrix, its stable players keeping ``keep`` of their form."""
+    monkeypatch.setattr(gate_mean, "MATRIX_DIR", tmp_path)
+    gate_mean.star_reference.cache_clear()
+
+    def write(league: str, market: str, keep: float, **legs) -> None:
+        frame = _legs_frame(n=4000, result_over_form=keep, **legs)
+        frame.assign(Date="2026-11-01").to_parquet(tmp_path / f"{league}_{market}.parquet")
+
+    yield write
+    gate_mean.star_reference.cache_clear()
+
+
+def test_gate6_holds_each_league_to_what_its_own_stars_keep(star_matrices):
+    """One serve at 0.93 of form is over-shrunk where stars keep all of it, not where they keep 0.94."""
+    star_matrices("NHL", "timeOnIce", 1.0)
+    star_matrices(
+        "NHL", "goals", 0.7, anchored=False
+    )  # recent form does not track it: no yardstick
+    star_matrices("NFL", "carries", 0.94)
+    frame = _legs_frame(ev_over_form=0.93)
+
+    def recent_form(league):
+        return gate_row(frame, "Blended_EV", league=league, market="x", strategy="x")
+
+    nhl, nfl, mlb = (recent_form(league) for league in ("NHL", "NFL", "MLB"))
+    assert nhl["g6_star_ref"] == pytest.approx(0.97, abs=0.005)
+    assert recent_form_fired(nhl)
+    assert nfl["g6_star_ref"] == pytest.approx(0.94, abs=0.005)
+    assert not recent_form_fired(nfl)
+    # No matrix to measure from: the leg is blank, and the outcome legs still judge the cell.
+    assert mlb["g6_star_ref"] is None and mlb["g6_star_ci_hi"] is None
+    assert mlb["g6_citl_ci_hi"] is not None
+
+
+def test_gate6_keeps_a_yardstick_for_a_cell_judged_in_the_deadband(star_matrices):
+    """A cell that fired last run is judged down to 0.52, so its league needs a reference there."""
+    star_matrices("MLB", "pitches thrown", 1.0, noise=7.7)
+    frame = _legs_frame(n=4000, ev_over_form=0.85, noise=7.7)
+
+    row = gate_row(frame, "Blended_EV", league="MLB", market="x", strategy="x", prior_g6_fired=True)
+
+    assert 0.52 < row["g6_recent_corr"] < GATE6_FIRE_ON
+    assert recent_form_fired(row)
 
 
 def test_gate6_passes_ors_three_legs():

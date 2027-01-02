@@ -1,16 +1,13 @@
 """A validation's rows as the scorecard judges them: the lines to price, the usual, the gates."""
 
 from collections.abc import Iterable
-from importlib import resources
 
 import pandas as pd
 
-from sportstradamus import data
 from sportstradamus.helpers.io import market_file_slug
+from sportstradamus.training.gate_mean import MATRIX_DIR
 from sportstradamus.training.gate_rows import compute_gates
 
-# The cached training matrices, a file a cell.
-MATRIX_DIR = resources.files(data) / "training_data"
 # A posted line the apps or a sportsbook really offered (AGENTS.md, "Judging model changes").
 PRICED = ("authentic", "pickem")
 # Days of a player's earlier games behind ``MeanYr``, the scorecard's own window.
