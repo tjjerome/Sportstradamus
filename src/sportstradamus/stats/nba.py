@@ -86,6 +86,10 @@ NBA_ASSUMABLE_FANTASY_COMPONENTS = frozenset({"TOV", "BLK", "STL"})
 # Regulation minutes of an NBA game, the scale of every *_48 per-minute rate.
 _REGULATION_MINUTES: int = 48
 
+# A game under a minute stays out of both leagues' logs. stats.nba.com sends whole minutes and
+# floors a shorter one to 0; stats.wnba.com sends fractions.
+_MIN_LOGGED_MINUTES: int = 1
+
 # The recent-minutes mean's games: the feature study's batch (docs/gbdt_feature_study.md §10
 # item 9) names last-game and three-game minutes.
 _RECENT_MINUTES_GAMES: int = 3
@@ -155,6 +159,7 @@ class StatsNBA(Stats):
     """NBA player statistics: game log loading, feature engineering, and prediction."""
 
     regulation_minutes = _REGULATION_MINUTES
+    min_logged_minutes = _MIN_LOGGED_MINUTES
 
     def __init__(self):
         super().__init__()
@@ -1199,10 +1204,9 @@ class StatsNBA(Stats):
             position = position_map.get(position, "W")
         return position
 
-    @staticmethod
-    def _skip_game(game, included_games):
+    def _skip_game(self, game, included_games):
         return (
-            game["MIN"] < 1
+            game["MIN"] < self.min_logged_minutes
             or not game["TEAM_ABBREVIATION"]
             or (game["PLAYER_ID"], game["GAME_ID"]) in included_games
         )

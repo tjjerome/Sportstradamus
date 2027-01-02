@@ -376,6 +376,33 @@ def test_failed_schedule_fetch_leaves_both_maps_empty(monkeypatch, caplog):
     assert "NBA schedule unavailable" in caplog.text
 
 
+def test_a_game_of_one_minute_is_logged_in_both_leagues_and_a_shorter_one_in_neither():
+    stats = ["PTS", "REB", "OREB", "DREB", "AST", "BLK", "STL", "TOV", "FTM", "FGA", "FG3A"]
+    shared = dict.fromkeys([*stats, "BLKA"], 0) | {
+        "GAME_DATE": "2026-06-01T00:00:00",
+        "TEAM_ABBREVIATION": "LVA",
+        "MATCHUP": "LVA vs. NYL",
+    }
+    # stats.nba.com floors 59 seconds to 0 minutes; stats.wnba.com sends the fraction.
+    games = {
+        league: [
+            shared | {"PLAYER_ID": i, "GAME_ID": "1", "PLAYER_NAME": f"P{i}", "MIN": minutes}
+            for i, minutes in enumerate(played)
+        ]
+        for league, played in {"NBA": (0, 1, 2), "WNBA": (59 / 60, 1.0, 61 / 60)}.items()
+    }
+    nba = StatsNBA()
+    nba.players = {nba.season: {"LVA": {f"P{i}": {"POS": "G"} for i in range(3)}}}
+    positions = pd.DataFrame({"PLAYER_ID": range(3), "POS": "G"})
+    keys = [{"PLAYER_ID": i, "GAME_ID": "1"} for i in range(3)]
+
+    nba_rows = nba._assemble_player_rows(games["NBA"], {}, {}, {})
+    wnba_rows = StatsWNBA()._assemble_wnba_player_rows(games["WNBA"], keys, keys, positions)
+
+    assert [row["PLAYER_ID"] for row in nba_rows] == [1, 2]
+    assert wnba_rows["PLAYER_ID"].tolist() == [1, 2]
+
+
 def test_wnba_player_ratios_read_zero_on_a_zero_denominator():
     game_id = "1022600001"
     other_stats = dict.fromkeys(["PTS", "REB", "OREB", "DREB", "AST", "STL", "TOV"], 0)

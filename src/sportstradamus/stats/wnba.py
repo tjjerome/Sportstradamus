@@ -303,7 +303,7 @@ class StatsWNBA(StatsNBA):
         stat_df = stat_df[[col for col in stat_df.columns if "_y" not in col]]
         stat_df.drop_duplicates(subset=["PLAYER_ID", "GAME_ID"], keep="last", inplace=True)
         stat_df.PLAYER_NAME = stat_df.PLAYER_NAME.apply(remove_accents)
-        stat_df = stat_df.loc[stat_df["MIN"] > 1]
+        stat_df = stat_df.loc[stat_df["MIN"] >= self.min_logged_minutes]
         stat_df = stat_df.loc[~stat_df.TEAM_ABBREVIATION.isna()]
         if not self.gamelog.empty:
             existing = set(
