@@ -1,9 +1,9 @@
 """The Odds API jobs: ``vigil``'s close-line pass, ``confer``'s stages and the league-activity
 classifier behind the budget governor.
 
-``vigil``'s pass pins the closing-window event selection against the ``upcoming_events``
-ledger (past-commence pruning, and the no-op tick that calls no API, takes no lock and writes
-nothing), the plus-key routing with its one-shot margin-key fallback, and the capture spool:
+``vigil``'s pass pins which games of the ``upcoming_events`` ledger a tick fetches (each from
+shortly before the last scoring run that can record it, past-commence pruning, and the no-op
+tick that calls no API, takes no lock and writes nothing), the plus-key routing with its one-shot margin-key fallback, and the capture spool:
 every fetch is spooled before it is archived, a busy archive lock leaves it there, and a later
 tick archives it at its stored fetch time and its game's Chicago date. No test lets the pass
 write the ledger, which broad confer owns.
@@ -40,8 +40,18 @@ _PROPS = {"NBA": {"player_points": "PTS"}}
 _KEYS = {"odds_api": "fake-margin", "odds_api_plus": "fake-plus"}
 
 
+# The tick ten minutes before a scoring run (``moneylines.SCORING_MINUTE``).
+_TICK = datetime(2026, 10, 22, 23, 10, tzinfo=UTC)
+
+
+class _Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return _TICK.astimezone(tz)
+
+
 def _event(minutes, event_id, league="NBA", sport_key="basketball_nba"):
-    commence = datetime.now(UTC) + timedelta(minutes=minutes)
+    commence = _TICK + timedelta(minutes=minutes)
     return {
         "sport_key": sport_key,
         "event_id": event_id,
@@ -92,6 +102,7 @@ def _wire(monkeypatch, tmp_path, events, fake_get, spooled=(), write_error=None)
     # get_logger writes its logs/ under the working directory.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(moneylines, "read_keys", lambda: _KEYS)
+    monkeypatch.setattr(moneylines, "datetime", _Clock)
     monkeypatch.setitem(moneylines.stat_map, "Odds API", _PROPS)
     wired = SimpleNamespace(
         spool=json.loads(json.dumps(list(spooled))),
@@ -133,13 +144,16 @@ def _vigil() -> None:
     assert result.exit_code == 0, result.output
 
 
-def test_close_lines_fetches_the_window_and_archives_it(monkeypatch, tmp_path) -> None:
+def test_close_lines_fetches_each_game_ahead_of_its_last_scoring_run(monkeypatch, tmp_path) -> None:
+    # The run ten minutes off is the last to publish in time for a game up to 94 minutes
+    # out; a nearer game was due earlier and is still fetched, one past it waits an hour.
     events = [
         _event(-10, "past"),
         _event(2, "soon"),
-        _event(10, "due1"),
-        _event(20, "due2"),
-        _event(40, "later"),
+        _event(20, "due1"),
+        _event(35, "due2"),
+        _event(94, "due3"),
+        _event(95, "later"),
     ]
     calls, markets = [], set()
 
@@ -152,19 +166,51 @@ def test_close_lines_fetches_the_window_and_archives_it(monkeypatch, tmp_path) -
 
     _vigil()
 
-    assert calls == [_event_url("due1"), _event_url("due2")]
+    assert calls == [_event_url("due1"), _event_url("due2"), _event_url("due3")]
     # The closing pass skips the books' alternate ladders to save credits.
     assert {"totals", "spreads"} <= markets
     assert not any(market.startswith("alternate_") for market in markets)
     assert [url for url, *_ in wired.archived] == calls
     assert [archive.write_calls for archive in wired.archives] == [1]
     # Archived captures stay spooled without their payload until their games start.
-    assert [(c["event_id"], c["game"]) for c in wired.spool] == [("due1", None), ("due2", None)]
+    assert [(c["event_id"], c["game"]) for c in wired.spool] == [
+        ("due1", None),
+        ("due2", None),
+        ("due3", None),
+    ]
+
+
+def test_close_lines_opens_a_capture_a_quarter_hour_before_its_first_read(
+    monkeypatch, tmp_path, subtests
+) -> None:
+    # (tick in UTC, minutes to the start, fetched): Central is five hours behind in October.
+    cases = [
+        # Its training row reads an hour before the start, ahead of the run at 19:20 Central.
+        (datetime(2026, 10, 22, 23, 30, tzinfo=UTC), 75, True),
+        (datetime(2026, 10, 22, 23, 30, tzinfo=UTC), 76, False),
+        # A 22:00 start has no run after 20:20 Central, so that one prices it.
+        (datetime(2026, 10, 23, 1, 0, tzinfo=UTC), 120, False),
+        (datetime(2026, 10, 23, 1, 10, tzinfo=UTC), 110, True),
+    ]
+    for tick, minutes, fetched in cases:
+        with subtests.test(tick=tick.isoformat(), minutes=minutes):
+            monkeypatch.setattr(sys.modules[__name__], "_TICK", tick)
+            calls = []
+
+            def fake_get(url, params=None, calls=calls):
+                calls.append(url)
+                return _FakeResponse({"url": url})
+
+            _wire(monkeypatch, tmp_path, [_event(minutes, "game")], fake_get)
+
+            _vigil()
+
+            assert bool(calls) is fetched
 
 
 def test_close_lines_tick_with_nothing_due_touches_nothing(monkeypatch, tmp_path) -> None:
     archived = _event(15, "archived")
-    events = [_event(-10, "past"), _event(2, "soon"), archived, _event(40, "later")]
+    events = [_event(-10, "past"), _event(2, "soon"), archived, _event(95, "later")]
     spooled = [{**archived, "observed_at": "2026-10-22T23:40:00", "game": None}]
     wired = _wire(monkeypatch, tmp_path, events, _no_api, spooled=spooled)
 
@@ -189,7 +235,7 @@ def test_close_lines_spools_the_capture_while_the_archive_lock_is_busy(
     assert (capture["event_id"], capture["game"]["url"]) == ("due1", _event_url("due1"))
     # Naive UTC, the stamp the archive stages.
     fetched = datetime.fromisoformat(capture["observed_at"])
-    assert abs(fetched - datetime.now(UTC).replace(tzinfo=None)) < timedelta(minutes=1)
+    assert fetched == _TICK.replace(tzinfo=None)
 
 
 def test_close_lines_archives_a_spooled_capture_at_its_fetch_time(monkeypatch, tmp_path) -> None:

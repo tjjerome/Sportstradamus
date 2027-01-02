@@ -82,7 +82,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
 | `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
-| `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
+| `vigil` | every 10 min, game hours | 5 min | each game's lines once, 66 to 94 min before its start: ahead of the last `prophecize` run that can record it and of its training read; no-op tick when nothing is due or spooled |
 
 `meditate` has no cron line: it runs by hand on the dev box as `poetry run sportstradamus meditate --sync
 [args]`. In a terminal it draws a live view of the run: each league's update, a bar of trained
@@ -221,7 +221,17 @@ Couplings to keep in sync:
 - The minutes follow the games: starts fall on the hour or the half hour and a run
   publishes its board once, at its end. `prophecize` at :20 lands it about a quarter of
   an hour before the :00 starts, and `confer` at :05 puts a fresh sportsbook poll in
-  front of that run. History records a row only when its board went out at least five
+  front of that run. `vigil` buys a game once and times it for the same board
+  (`moneylines._capture_from`): the fetch opens a quarter of an hour ahead of the last
+  run that can record the game, or of the game's training read an hour before its start
+  (`helpers.archive.TRAINING_LOOKBACK`) where that comes first, so the board prices on
+  quotes 10 to 50 minutes old at no added credit and a training row reads what that
+  board read. A game starting after 21:44 Central has no later run and is bought at
+  20:10 for the 20:20 one; one starting before 12:10 is bought at `vigil`'s first tick
+  (11:00). The capture is also the game's closing line, read 66 to 94 minutes before the
+  start where it was 5 to 25, so `Market CLV` of a row scored on that board reads near
+  zero. Move `prophecize`'s minute, hours or limit and move `SCORING_MINUTE`,
+  `LAST_SCORING_HOUR` and `SCORING_LEAD` with it. History records a row only when its board went out at least five
   minutes before the game, so a run that lands later than that records nothing for the
   game. Move either minute only with the reads in
   [handoffs/profit-engine.md](handoffs/profit-engine.md) §7 (M1) in hand.

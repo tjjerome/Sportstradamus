@@ -319,7 +319,7 @@ page's lines panel (`components/game_lines.py`) and a line's detail dialog
 
 | Module | CLI command | What it does |
 |---|---|---|
-| `moneylines.py` | `confer`, `vigil` | Odds API ingest for game-level and player-prop markets: `get_moneylines`, `get_props`; `confer` then retries a pending paper decision. `vigil` fetches the games entering their closing window |
+| `moneylines.py` | `confer`, `vigil` | Odds API ingest for game-level and player-prop markets: `get_moneylines`, `get_props`; `confer` then retries a pending paper decision. `vigil` fetches the games due their capture, each ahead of the last `prophecize` run that can record it |
 | `books/` | (called from `prediction/cli.py`) | Underdog (`underdog.py:get_ud` — player props, team/game markets, alternate lines) and Sleeper (`sleeper.py:get_sleeper`) scrapers. Underdog API reference: [underdog_api.md](underdog_api.md) |
 | `nightly.py` | `reflect` | Resolves predictions against results; historical parlay performance |
 | `upkeep.py` | (`reflect`'s last stages) | The odds backfill every night, then the Fantasy Points and Cleaning the Glass fetches, the gate-status PR and the headshot refresh when each is due |

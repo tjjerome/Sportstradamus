@@ -1,12 +1,12 @@
 Usage: sportstradamus vigil [OPTIONS]
 
-  Capture closing lines for games about to start, then archive the capture
-  spool.
+  Capture each game's lines ahead of its last scoring run, then archive the
+  capture spool.
 
-  Fetches each game in data/runtime/upcoming_events.json starting within the
-  closing window into data/runtime/close_line_captures.json, then archives that
-  spool once the archive lock frees, else leaves it to a later run. Exits
-  without touching API, lock or archive when nothing is due or spooled.
+  Fetches each game in data/runtime/upcoming_events.json that is due its capture
+  into data/runtime/close_line_captures.json, then archives that spool once the
+  archive lock frees, else leaves it to a later run. Exits without touching API,
+  lock or archive when nothing is due or spooled.
 
 Options:
   --log-level [DEBUG|INFO|WARNING|ERROR]

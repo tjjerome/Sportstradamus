@@ -1096,9 +1096,15 @@ defect fixes never stop.
   land in time, on a board 16 to 21 minutes old at the start, scored on sportsbook quotes at
   most 30 minutes old for 59 % of offers (24 %, 46 to 51 minutes and 37 % with the run at :50
   and the poll at :30). Weights are earned on fresh quotes (an earlier carried price of M2 read
-  0.52 at 20 minutes or less against 0.12 at 45 to 90). Open: a capture before every run lifts the
-  fresh-quote share to 99 % for about 4,300 credits a month, and the feature log and the entries
-  record (`parlay_hist`) still keep scorings that landed too late.
+  0.52 at 20 minutes or less against 0.12 at 45 to 90). Since 2027-01-02 `vigil`
+  buys each game's one capture ahead of the last run that can record it and of its training
+  read (`moneylines._capture_from`), so that board prices on quotes 10 to 50 minutes old for
+  the credits the closing capture already cost, and the training row reads the same quote. It answers the morning quote of 2026-12-24, which left the
+  later polls no props: on production's history the same-line share of evening starts fell from
+  30 % (quotes a median 15 minutes old) to 8 %, and settled props weight a quote under 90
+  minutes old at 1.1 [0.6, 1.6] against about 0.3 for an older one. Open: the boards between
+  16:00 Central and a game's last run price without a fresh quote, and the feature log and the
+  entries record (`parlay_hist`) still keep scorings that landed too late.
 - **M2. Translate a book's price to another line** (class B, and every modified-payout rung;
   read, not built). The method read: each market's ladder has a slope in probit against the
   line, its root or its log (the scale picked per market by how well a prop's other lines

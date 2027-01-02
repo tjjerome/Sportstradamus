@@ -27,8 +27,8 @@ of the day's games' early window, no alternates. A failed stage does not stop th
 after it; the job then exits 1 naming it.
 
 ``vigil`` is the cheap targeted pass. It fetches each game in
-``data/runtime/upcoming_events.json`` (refreshed by every broad ``confer`` run) that
-starts within the closing window, spools the payload to
+``data/runtime/upcoming_events.json`` (refreshed by every broad ``confer`` run) once,
+shortly before the last ``prophecize`` run that can record it, spools the payload to
 ``data/runtime/close_line_captures.json``, then archives the spool. The archive lock is
 held for that write alone, and a busy lock leaves the spool to a later tick. With
 nothing due and nothing spooled it touches neither the network, the lock nor the
@@ -68,6 +68,7 @@ from sportstradamus.helpers import (
     stat_dist,
     stat_map,
 )
+from sportstradamus.helpers.archive import TRAINING_LOOKBACK
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.config import OWNER_ZONE, read_keys
 from sportstradamus.helpers.distributions import ev_ceiling
@@ -84,13 +85,22 @@ from sportstradamus.helpers.plain_log import logger
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.helpers.stages import Stages
 
-# Closing-line capture window. Run `vigil` every 10 minutes
-# during American-sports hours; only events commencing inside this window
-# get a per-event endpoint hit, so the worst-case token cost per tick is
-# bounded by `len(upcoming_events.json) * markets_per_event` and most ticks
-# are no-ops.
+# `vigil` buys each game once, and the quote is worth most fresh on the last board a bettor
+# can act on: production's settled props weight a sportsbook quote under 90 minutes old at
+# 1.1 and an older one near 0.3. So the fetch opens shortly before the last `prophecize` run
+# that can record the game and stays open until the game is this close.
 CLOSING_LEAD_MIN = 5
-CLOSING_LEAD_MAX = 25
+# `prophecize`'s cron line (docs/OPERATIONS.md, couplings): this minute of each hour, the
+# day's last run in this hour, Central.
+SCORING_MINUTE = 20
+LAST_SCORING_HOUR = 20
+# A run publishes at its end, inside its 20-minute limit, and history records a game only
+# from a board out five minutes before it (`entry_boards.BET_MARGIN`): a run started later
+# than this before a game is not sure to record it.
+SCORING_LEAD = timedelta(minutes=25)
+# `vigil` ticks every ten minutes: a window opened this far ahead of a read holds one tick
+# at least five minutes before it, time to fetch and archive.
+CAPTURE_AHEAD = timedelta(minutes=15)
 
 # Outlasts a broad confer's 15-105 s archive hold; prophecize and reflect hold it 17-90
 # min and a confer committing a ledger slot several, so a tick behind them spools and a
@@ -1152,10 +1162,10 @@ def _prune_upcoming_events(events):
 @click.command()
 @LOG_LEVEL_OPTION
 def vigil(log_level: str):
-    """Capture closing lines for games about to start, then archive the capture spool.
+    """Capture each game's lines ahead of its last scoring run, then archive the capture spool.
 
-    Fetches each game in data/runtime/upcoming_events.json starting within the closing
-    window into data/runtime/close_line_captures.json, then archives that spool once the
+    Fetches each game in data/runtime/upcoming_events.json that is due its capture
+    into data/runtime/close_line_captures.json, then archives that spool once the
     archive lock frees, else leaves it to a later run. Exits without touching API, lock or
     archive when nothing is due or spooled.
     """
@@ -1168,25 +1178,41 @@ def vigil(log_level: str):
     cli_log.info("run usage", extra=odds_budget.run_summary())
 
 
-def _close_lines_pass(keys, props):
-    """Fetch the games entering their closing window, then archive the capture spool.
+def _capture_from(commence: datetime) -> datetime:
+    """When a game's capture opens: ``CAPTURE_AHEAD`` of the first read that should see it.
 
-    An event in ``upcoming_events.json`` commencing ``CLOSING_LEAD_MIN`` to
-    ``CLOSING_LEAD_MAX`` minutes out is fetched once (on ``odds_api_plus``, falling back
-    once to the ``odds_api`` margin key) and spooled with its fetch time; a failed fetch
-    stays due for the next tick. Only the archive write waits on the lock. A tick with
-    nothing due and nothing spooled makes no API call, takes no lock and writes no file.
+    Two reads want the capture: the last scoring run that can record the game, and the
+    game's training row, which reads ``TRAINING_LOOKBACK`` before the start so that it
+    prices as that board did.
+    """
+    latest_start = (commence - SCORING_LEAD).astimezone(OWNER_ZONE)
+    run = latest_start.replace(minute=SCORING_MINUTE, second=0, microsecond=0)
+    if run > latest_start:
+        run -= timedelta(hours=1)
+    if run.hour > LAST_SCORING_HOUR:
+        run = run.replace(hour=LAST_SCORING_HOUR)
+    return min(run, commence - TRAINING_LOOKBACK) - CAPTURE_AHEAD
+
+
+def _close_lines_pass(keys, props):
+    """Fetch the games due their capture, then archive the capture spool.
+
+    An event in ``upcoming_events.json`` is fetched once (on ``odds_api_plus``, falling
+    back once to the ``odds_api`` margin key) from :func:`_capture_from` until
+    ``CLOSING_LEAD_MIN`` minutes before it starts, and spooled with its fetch time; a
+    failed fetch stays due for the next tick. Only the archive write waits on the lock. A
+    tick with nothing due and nothing spooled makes no API call, takes no lock and writes
+    no file.
     """
     captures = read_close_line_captures()
     captured = {(c["sport_key"], c["event_id"]) for c in captures}
     now = datetime.now(UTC)
-    window_start = now + timedelta(minutes=CLOSING_LEAD_MIN)
-    window_end = now + timedelta(minutes=CLOSING_LEAD_MAX)
     due = []
     for e in _prune_upcoming_events(read_upcoming_events()):
         commence = datetime.fromisoformat(e["commence_time"])
         fresh = (e["sport_key"], e["event_id"]) not in captured
-        if fresh and window_start <= commence <= window_end:
+        open_until = commence - timedelta(minutes=CLOSING_LEAD_MIN)
+        if fresh and _capture_from(commence) <= now <= open_until:
             due.append(e)
     if due:
         logger.info(f"vigil: {len(due)} event(s) due")
