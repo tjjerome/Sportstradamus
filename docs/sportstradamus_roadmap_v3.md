@@ -327,6 +327,7 @@ sketches live in the archived v2.
 | Gate thresholds g1–g6, Gate 2 | [`ship_gate.md`](ship_gate.md) |
 | Model lever stack, per-league path, stop rules | [`model_improvement_track.md`](handoffs/model_improvement_track.md) §6–§8 |
 | Per-cell gate numbers | `src/sportstradamus/data/training/model_stats.csv` (mirror of the parquet) |
+| Which market and pillar to improve first, and how to measure a candidate | [`pillar_sensitivity_study.md`](pillar_sensitivity_study.md) |
 | Stable code seams (import-don't-edit contracts) | `docs/ARCHITECTURE.md` §Stable Seams |
 | Lane procedure, locked decisions, status | `docs/handoffs/{lane}.md`, closed lanes `docs/archive/{lane}.md` (model track: [`model_improvement_track.md`](handoffs/model_improvement_track.md)) |
 | Dashboard UX design (surfaces, slip rail, taxonomy, scars) | [`dashboard_ux_redesign.md`](dashboard_ux_redesign.md) |
