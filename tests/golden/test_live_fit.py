@@ -518,19 +518,22 @@ def test_a_kinds_slope_is_held_to_its_apps_other_strata_not_to_zero():
     )
 
 
-def _lone(
-    rng,
-    n,
-    *,
-    w_model=0.0,
-    a1=0.0,
-    payouts=(1.1, 1.9),
-    overround=live_fit.LONE_SIDE_OVERROUND["Sleeper"],
-):
-    """Settled lone Sleeper Overs that hit at the chance their price less ``overround`` implies,
+# The cut the lone-side tests' app takes off an offer it posts both sides of.
+_OVERROUND = 0.126
+
+
+def _beside_a_pair(offers, overround=_OVERROUND):
+    """``offers`` and one offer of the first one's app and league posted both ways."""
+    payout = 2 / (1 + overround)
+    pair = offers.iloc[[0]].assign(**{"Payout Over": payout, "Payout Under": payout})
+    return pd.concat([offers, pair], ignore_index=True)
+
+
+def _lone(rng, n, *, w_model=0.0, a1=0.0, payouts=(1.1, 1.9)):
+    """Settled lone Sleeper Overs that hit at the chance their price less ``_OVERROUND`` implies,
     moved by ``a1`` more of its logit."""
     payout = rng.uniform(*payouts, n)
-    x0 = logit(1 / payout / (1 + overround))
+    x0 = logit(1 / payout / (1 + _OVERROUND))
     model_over = expit(x0 + rng.normal(0, 0.35, n))
     over_hit = rng.random(n) < expit(x0 + a1 * x0 + w_model * (logit(model_over) - x0))
     return pd.DataFrame(
@@ -554,16 +557,15 @@ def _lone(
     )
 
 
-def test_fit_reads_a_lone_side_at_its_price_less_the_stored_overround():
+def test_fit_reads_a_lone_side_at_its_price_less_the_apps_overround():
     rng = np.random.default_rng(40)
-    offers = _lone(rng, 60_000, w_model=0.5)
+    offers = _beside_a_pair(_lone(rng, 60_000, w_model=0.5))
 
     row = _stratum(live_fit.fit(offers, prior_legs=1), kind="sleeper_lone", book_class="C")
 
     assert row["n_legs"] == 60_000
     assert abs(row["w_model"] - 0.5) < 4 * row["se_w_model"]
-    # No two-sided offer sits beside them, so the stored overround comes off. The legs hit at
-    # the price less it, so no slope is left to find.
+    # The legs hit at the price less the app's overround, so no slope is left to find.
     assert abs(row["a1"]) < 4 * row["se_a1"]
     assert row["se_a1"] < 0.05
 
@@ -574,7 +576,7 @@ def test_a_lone_side_priced_under_even_is_fitted_apart_from_one_priced_over():
     # Long shots that hit less often than their price says, as an app's alternate rungs do.
     long = _lone(rng, 60_000, w_model=0.2, a1=0.3, payouts=(3.0, 9.0))
 
-    table = live_fit.fit(pd.concat([short, long]), prior_legs=1)
+    table = live_fit.fit(_beside_a_pair(pd.concat([short, long])), prior_legs=1)
 
     over_even = _stratum(table, kind="sleeper_lone", book_class="C")
     under_even = _stratum(table, kind="sleeper_lone_long", book_class="C")
@@ -718,16 +720,31 @@ def test_score_prices_a_lone_side_with_its_own_fit():
     )
     table = live_fit.fit(settled, prior_legs=1)
     row = _stratum(table, kind="sleeper_lone", book_class="C")
-    offers = _lone_offers().iloc[[1]]
 
-    scored = live_fit.score(offers, table)
+    scored = live_fit.score(_beside_a_pair(_lone_offers().iloc[[1]]), table).iloc[0]
 
-    # Scored alone, the offer has the stored overround taken off.
-    x0 = logit(1 / 1.40 / (1 + live_fit.LONE_SIDE_OVERROUND["Sleeper"]))
+    x0 = logit(1 / 1.40 / (1 + _OVERROUND))
     eta = x0 + row["a1"] * x0 + row["w_model"] * (logit(0.66) - x0)
-    np.testing.assert_allclose(scored["Fit Prob"], expit(eta))
-    np.testing.assert_allclose(scored["EV"], expit(eta) * 1.40)
-    assert (scored["Fit Prob Low"] < scored["Fit Prob"]).all()
+    assert scored["Fit Prob"] == pytest.approx(expit(eta))
+    assert scored["EV"] == pytest.approx(expit(eta) * 1.40)
+    assert scored["Fit Prob Low"] < scored["Fit Prob"]
+
+
+def test_a_lone_side_with_no_pair_beside_it_reads_the_cut_the_nightly_fit_measured():
+    rng = np.random.default_rng(43)
+    table = live_fit.fit(_beside_a_pair(_lone(rng, 1_000)))
+    lone = _lone_offers().iloc[[1]]
+
+    alone = live_fit.score(lone, table).iloc[0]
+    beside = live_fit.score(_beside_a_pair(lone, overround=0.25), table).iloc[0]
+
+    # The app's cut is its window's in the table and the board's own where a pair shows it.
+    assert table["overround"].to_numpy() == pytest.approx(_OVERROUND)
+    a1, w_model = _stratum(table, kind="sleeper_lone", book_class="C")[["a1", "w_model"]]
+    for scored, overround in ((alone, _OVERROUND), (beside, 0.25)):
+        x0 = logit(1 / 1.40 / (1 + overround))
+        eta = x0 + a1 * x0 + w_model * (logit(0.66) - x0)
+        assert scored["Fit Prob"] == pytest.approx(expit(eta))
 
 
 def test_score_gives_no_price_to_a_side_that_is_not_posted():

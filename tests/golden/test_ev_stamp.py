@@ -298,7 +298,10 @@ def test_an_offer_without_a_curve_shows_its_own_price_and_is_never_played():
     assert select_bet_offers(board)["Player"].tolist() == ["Bob"]
 
 
-def test_a_lone_side_priced_under_even_keeps_its_own_offers_price():
+def test_a_lone_side_priced_under_even_keeps_its_own_offers_price(fit_path):
+    # The board's one pair is an even pick, so the long shot's cut is the nightly table's.
+    nightly = {"league": "NBA", "kind": "underdog_modified", "overround": 0.16}
+    pd.DataFrame([nightly], columns=live_fit.FIT_COLS).to_parquet(fit_path)
     main = _record("Ann", "Over") | {"Team": "EDM"}
     # An alternate rung Underdog sells the Over of alone, at 6x.
     long_shot = _record("Ann", "Over", line=5.5, boost_over=6.0, boost_under=0.0, win_prob=0.1)

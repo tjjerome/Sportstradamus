@@ -88,10 +88,6 @@ EV_BAND_EDGES: tuple[float, ...] = (0.0, 0.9, 0.94, 0.97, 1.0, np.inf)
 # place a team. Walk-forward, those picks returned -3.5 % a leg where the board's 5 %-edge rule
 # returned -8.4 %, and three places a game -7.5 % (docs/handoffs/profit-engine.md 5.3).
 PICKS_PER_SLATE = 10
-# The overround taken off a lone side when the offers read with it hold no two-sided offer of
-# its app in its league: each app's mean over the settled offers of 2026-10-09 to 11-28,
-# Underdog's on its modified payouts (docs/handoffs/profit-engine.md 5.1).
-LONE_SIDE_OVERROUND: dict[str, float] = {"Underdog": 0.161, "Sleeper": 0.126}
 
 FIT_COLS: list[str] = [
     "league",
@@ -109,6 +105,7 @@ FIT_COLS: list[str] = [
     "se_w_model_change",
     "cov",
     "game_validated",
+    "overround",
 ]
 # What ``score`` prices an offer with, each for the side ``Bet`` names.
 SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
@@ -157,14 +154,25 @@ def long_lone(offers: pd.DataFrame) -> np.ndarray:
     return (np.isnan(implied).sum(axis=1) == 1) & (np.fmax(implied[:, 0], implied[:, 1]) < 0.5)
 
 
-def _terms(offers: pd.DataFrame) -> pd.DataFrame:
+def _two_sided_overround(offers: pd.DataFrame) -> pd.Series:
+    """The cut in each offer's two payouts, NaN on a lone side and on an Underdog even pick.
+
+    An app's lone sides are priced off this cut, and Underdog's are modified payouts.
+    """
+    payouts = offers[["Payout Over", "Payout Under"]]
+    implied = (1 / payouts.where(payouts > 0)).sum(axis=1, skipna=False)
+    return (implied - 1).mask(pick_kind(offers) == "underdog_even")
+
+
+def _terms(offers: pd.DataFrame, app_overround: pd.Series | None = None) -> pd.DataFrame:
     """Each offer's stratum, the app's fair logit of its Over (``x0``) and the fit's regressors.
 
     Two posted sides share the app's cut in proportion. A lone side, the other one unposted,
     has an overround taken off its implied chance: the mean its app books on the two-sided
     offers of its league in ``offers`` (Underdog's on its modified payouts, the kind its lone
-    sides are), or ``LONE_SIDE_OVERROUND`` where ``offers`` holds none. So a fit reads the
-    overround of its window and a scoring run that of its own board. Lone offers are kinds
+    sides are), or the app's in ``app_overround``, by its name in lower case, where ``offers``
+    holds none. So a fit reads the overround of its window and a scoring run that of its own
+    board. Lone offers are kinds
     of their own, each fitted apart from the app's two-sided ones: ``<app>_lone`` where the
     posted side is priced at even or over, ``<app>_lone_long`` where it is priced under. With
     neither side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is
@@ -180,14 +188,10 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     kind = pick_kind(offers)
     platform = offers["Platform"].to_numpy(str)
     sides = np.select([lone & long_lone(offers), lone], ["lone_long", "lone"], "two")
-    # NaN unless both sides are posted, so the mean reads two-sided offers alone. An Underdog
-    # even pick is left out too: its lone sides are modified payouts.
-    overround = pd.Series(implied_over + implied_under - 1).mask(kind == "underdog_even")
-    measured = overround.groupby(
-        [offers["League"].to_numpy(), offers["Platform"].to_numpy()]
-    ).transform("mean")
-    stored = offers["Platform"].map(LONE_SIDE_OVERROUND).to_numpy(float)
-    booked = 1 + np.where(measured.isna(), stored, measured)
+    overround = _two_sided_overround(offers)
+    in_league = overround.groupby([offers["League"], platform]).transform("mean")
+    in_app = offers["Platform"].str.lower().map({} if app_overround is None else app_overround)
+    booked = 1 + in_league.fillna(in_app).to_numpy(float)
     x0 = _logit(
         np.select(
             [np.isnan(implied_under), np.isnan(implied_over)],
@@ -517,11 +521,14 @@ def fit(
         ``FIT_COLS``: the coefficients, ``w_model`` the weight a leg scored now is priced with,
         what the changes earned (``w_model_change``) included; ``se_*``, their standard errors
         clustered by game date, for reading the weights; ``n_legs`` and the dates of the kind's
-        own legs; and ``cov``, the fit's own covariance over the row's fitted terms in
-        ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound.
+        own legs; ``cov``, the fit's own covariance over the row's fitted terms in
+        ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound; and
+        ``overround``, the app's mean cut over ``offers``, which ``score`` takes off a lone side
+        on a board that holds no two-sided offer of the app in its league.
     """
     # style: allow-complexity — one fit assembles the design and qualifies each game stratum.
-    terms = _terms(offers)
+    app_overround = _two_sided_overround(offers).groupby(offers["Platform"].str.lower()).mean()
+    terms = _terms(offers, app_overround)
     is_game = terms["Kind"].str.endswith("_game").to_numpy()
     game_terms = terms.loc[is_game].reset_index(drop=True)
     game_offers = offers.loc[is_game].reset_index(drop=True)
@@ -606,6 +613,7 @@ def fit(
                     "game_validated": game_gates.get(
                         (league, kind, level.rsplit("_", 1)[-1]), False
                     ),
+                    "overround": app_overround[kind.split("_")[0]],
                 }
             )
     return pd.DataFrame(rows, columns=FIT_COLS)
@@ -645,7 +653,9 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
         (its one-sided ``LOWER_BOUND_Z`` lower bound) and ``EV`` (``Fit Prob`` times the
         side's payout).
     """
-    terms = _terms(offers)
+    fits = table.reindex(columns=FIT_COLS)
+    app = fits["kind"].astype(str).str.split("_").str[0]
+    terms = _terms(offers, fits["overround"].groupby(app).first())
     eta = terms["x0"].to_numpy(copy=True)
     variance = np.zeros(len(terms))
     for in_stratum, fitted in strata(offers, table):

@@ -156,9 +156,10 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   A lone side (the app posts no other) has the app's own overround taken off its implied
   chance: the mean the app books on the two-sided offers of its league read with it,
   Underdog's on its modified payouts. A fit reads its window's and a scoring run its own
-  board's, so the number is measured every time and none is stored. Where the offers at hand
-  hold no two-sided offer of the app in the league, `live_fit.LONE_SIDE_OVERROUND` stands in
-  (16.1 % on Underdog, 12.6 % on Sleeper: the means over 2026-10-09 to 11-28).
+  board's, so the number is measured every time and none is typed. Where a board holds no
+  two-sided offer of the app in the league, the app's mean over the last nightly fit's window
+  stands in (`overround` in `live_fit.parquet`; 17.3 % on Underdog, 12.6 % on Sleeper on
+  2026-12-31).
 - **Book price**: the sportsbooks' weighted consensus at the app's exact line
   (`book_consensus`; §7, M1): the weighted mean of the books' prices there in the prop's
   newest poll, as the scoring run saw it, read off the archive's `ladder` table (which holds
@@ -453,6 +454,13 @@ payouts 16.1 %. Walked over the fit's 33 dates (16,652 lone sides scored; the la
   over prod's 485 runs from 10-22 to 11-29, 97 % of Sleeper's priced lone sides and 99.6 % of
   Underdog's stood beside 50 or more two-sided offers, a thinner board's mean sat within one
   point of that day's fuller boards, and 8 lone sides in 254,046 had none to read.
+  Estimated per app, league and market instead (game-date means, each market shrunk to its
+  league's and a league to its app's), walked over 130,295 settled lone sides on 69 dates to
+  2026-12-30, the cut priced them worse: fitted log loss +0.51 [+0.10, +0.92] ×10⁻⁴, Brier
+  +0.16 [+0.01, +0.31] ×10⁻⁴; the unfitted price on Underdog +5.8 (NBA), +7.5 (NHL) and +12.1
+  (NFL), each clear of zero. Calling a side long where its price less that cut is under even,
+  in place of its posted price, gave +0.38 [−0.01, +0.77] and +0.12 [−0.03, +0.27]. The lone
+  sides run 4 points high at any cut, which is the slope's to price, not the cut's.
 - **Fitted apart, the weights are nil so far.** On the lone sides the NBA's Sleeper model
   weight is −0.01 to 0.04 (standard errors .02 to .04) and the fitted price says 0.885 where
   they returned 0.879 [0.868, 0.890]: log loss −0.6 [−3.4, +2.3] against the price alone. It
