@@ -456,6 +456,7 @@ _RECORD_DECISION_COLS = [
     "Skew Cal",
     "Hist Gate",
     "Market Prob Implied",
+    "Uncut Win Prob",
 ]
 
 

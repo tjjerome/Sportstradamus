@@ -34,6 +34,9 @@ from sportstradamus.helpers.frames import concat_rows
 _RUNTIME_DIR = pkg_resources.files(data) / "runtime"
 _TRAINING_DIR = pkg_resources.files(data) / "training"
 HISTORY_PATH = _RUNTIME_DIR / "history.parquet"
+# The offers model.offer_records' unquoted gate kept off the board, in history's columns and
+# graded with it. A file of its own, so no count, fit or page that reads history can take one.
+GATED_OFFERS_PATH = _RUNTIME_DIR / "gated_offers.parquet"
 # Legacy single-file parlay history. Reads fall back to it until the first
 # upsert_parlay_hist migrates its rows into PARLAY_HIST_DIR and deletes it.
 PARLAY_HIST_PATH = _RUNTIME_DIR / "parlay_hist.parquet"
@@ -378,9 +381,9 @@ def read_json(path, default):
         return json.load(f)
 
 
-def write_history(df: pd.DataFrame) -> None:
-    """Atomically write the prediction history parquet."""
-    atomic_write_parquet(df, HISTORY_PATH)
+def write_history(df: pd.DataFrame, path: Path | None = None) -> None:
+    """Atomically write the prediction history parquet, or the file of its shape at ``path``."""
+    atomic_write_parquet(df, HISTORY_PATH if path is None else path)
 
 
 # What a history file written before a column existed reads as there: every row it holds is a

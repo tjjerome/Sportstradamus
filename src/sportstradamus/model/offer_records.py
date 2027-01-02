@@ -12,6 +12,7 @@ and the per-player deduplication.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 
 import numpy as np
 import pandas as pd
@@ -39,6 +40,9 @@ MAX_CONFIDENCE = 0.90
 # >15 pts from the only price available has no independent support — these were the
 # +51%-edge phantom picks the flat 0.5 prior manufactured.
 UNQUOTED_BOOK_DISAGREEMENT_MAX = 0.15
+# What the gate dropped this run, by platform, for ``prediction.cli.record_gated_offers`` to
+# store: no board or history row carries it.
+gated_records: defaultdict[str, list[dict]] = defaultdict(list)
 
 # "Player position" category domain: -1 (unknown/missing) through the highest in-league
 # position code (e.g. NHL_POSITION_CODES tops out at 4). Fixing the categorical domain
@@ -76,6 +80,7 @@ SCORED_RECORD_COLS = [
     "Model Param",
     "Projection STD",
     "Win Prob",
+    "Uncut Win Prob",
     "Push Prob",
     "Market Projection",
     "Book Base Mean",
@@ -226,8 +231,8 @@ def finalize_records(
     ``offer_df`` to already carry ``Model Over`` / ``Model Under`` (win
     probabilities for each side), the raw ``Market EV`` over-probability (NaN when no
     book quoted the leg — filled with the payout-implied probability of the chosen
-    side, and the unquoted-disagreement gate then drops rows the model disagrees with
-    beyond ``UNQUOTED_BOOK_DISAGREEMENT_MAX``), ``Push Prob``,
+    side, and the unquoted-disagreement gate then moves rows the model disagrees with
+    beyond ``UNQUOTED_BOOK_DISAGREEMENT_MAX`` to ``gated_records``), ``Push Prob``,
     ``Projection`` and ``Market Projection``. Feature-derived passenger columns absent on a
     book-fallback record (built without a feature matrix) are filled neutral so
     correlation and the dashboard read sane values — ``Player position`` in
@@ -266,7 +271,9 @@ def finalize_records(
 
     # The pair is capped together, so a read past the cap leaves its other side the cap's rest.
     sides = ["Model Over", "Model Under"]
-    offer_df[sides] = offer_df[sides].clip(1 - MAX_CONFIDENCE, MAX_CONFIDENCE)
+    uncut = offer_df[sides]
+    offer_df[sides] = uncut.clip(1 - MAX_CONFIDENCE, MAX_CONFIDENCE)
+    offer_df[["Uncut Over", "Uncut Under"]] = uncut.where(uncut != offer_df[sides])
 
     if "Boost" in offer_df.columns:
         offer_df.loc[offer_df["Boost"] == 1, ["Boost_Under", "Boost_Over"]] = 1
@@ -281,6 +288,7 @@ def finalize_records(
     )
     offer_df["Bet"] = np.where(over, "Over", "Under")
     offer_df["Win Prob"] = offer_df["Model Over"].where(over, offer_df["Model Under"])
+    offer_df["Uncut Win Prob"] = offer_df["Uncut Over"].where(over, offer_df["Uncut Under"])
     offer_df["Standalone Prob"] = offer_df["Standalone Prob"].where(
         over, 1 - offer_df["Standalone Prob"]
     )
@@ -313,7 +321,6 @@ def finalize_records(
             f"{league} {offer_df['Market'].iat[0]}: dropped {int(phantom.sum())} unquoted "
             "offer(s) disagreeing with the payout-implied price"
         )
-        offer_df = offer_df.loc[~phantom]
     offer_df["Market EV"] = offer_df["Market Prob"] * offer_df["Boost"]
     # A payout at or below 1x can't carry edge; the old formula divided two negatives
     # into a false-positive Kelly for exactly those legs.
@@ -323,7 +330,6 @@ def finalize_records(
     offer_df.loc[offer_df["Distance"] < 1, "Distance"] = (
         1 / offer_df.loc[offer_df["Distance"] < 1, "Distance"]
     )
-    offer_df = offer_df.sort_values("Distance", ascending=True)
 
     offer_df["Avg 5"] = offer_df["Avg5"] - offer_df["Line"]
     offer_df["Avg H2H"] = offer_df["AvgH2H"] - offer_df["Line"]
@@ -356,4 +362,6 @@ def finalize_records(
     # serves. Null for every other cell — the raw parametric curve is exact there.
     offer_df["Model PIT Recal"] = json.dumps(pit_recal_blob) if pit_recal_blob else None
 
-    return offer_df[SCORED_RECORD_COLS].to_dict("records")
+    gated_records[platform] += offer_df.loc[phantom, SCORED_RECORD_COLS].to_dict("records")
+    kept = offer_df.loc[~phantom].sort_values("Distance", ascending=True)
+    return kept[SCORED_RECORD_COLS].to_dict("records")

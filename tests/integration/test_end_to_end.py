@@ -417,7 +417,7 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     monkeypatch.setattr(prediction_cli, "write_current_sim_legs", lambda legs, offers: None)
     monkeypatch.setattr(prediction_cli, "write_current_sim_games", lambda games: None)
 
-    def _noop_write(_df, **_kwargs):
+    def _noop_write(_df, *_args, **_kwargs):
         return None
 
     monkeypatch.setattr(prediction_cli, "write_history", _noop_write)
@@ -428,7 +428,7 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     # Retention runs on every slate now, parlays or not -- unstubbed it would
     # delete real day partitions out of the developer's data/runtime.
     monkeypatch.setattr(prediction_cli, "trim_parlay_hist", _noop_write)
-    monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
+    monkeypatch.setattr(prediction_cli, "read_history", lambda _: pd.DataFrame())
     return calls
 
 

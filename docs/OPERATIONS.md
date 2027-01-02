@@ -84,7 +84,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 |---|---|---|---|
 | `prophecize` | hourly, 8am–8pm | 25 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
-| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the game-line spreads, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
+| `reflect` | nightly 2am | 3 h | grade history and the gated offers, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, each league's average team total, the game-line spreads, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
 | `vigil` | every 10 min, game hours | 5 min | each game's lines once, 66 to 94 min before its start: ahead of the last `prophecize` run that can record it and of its training read; no-op tick when nothing is due or spooled |
 
@@ -106,9 +106,9 @@ A job runs as named stages (`helpers/stages.py`). A stage that raises is logged 
 traceback and the stages after it still run; a stage that needs a failed one's output is
 skipped; the job then exits 1. Past its limit a job starts no optional stage, while its core
 stages finish, so a late board still publishes. The optional stages are `prophecize`'s
-`captures` and `prune feature log`, `reflect`'s upkeep, and `meditate`'s `savant fetch` and
-each `train <league> <market>`, whose leftover cells wait for the next run; `confer` has
-none. A run still going at twice its limit is killed.
+`captures`, `gated offers` and `prune feature log`, `reflect`'s upkeep, and `meditate`'s
+`savant fetch` and each `train <league> <market>`, whose leftover cells wait for the next run;
+`confer` has none. A run still going at twice its limit is killed.
 
 Every ping carries a `?rid=` run ID and a body opening `job=<job> host=<host>
 status=<verdict> duration=… limit=…`, then the run's stages as

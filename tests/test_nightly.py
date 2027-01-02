@@ -347,6 +347,28 @@ def test_grading_turns_stored_unsold_rows_to_the_side_the_app_sold(tmp_path, mon
     pd.testing.assert_frame_equal(by_player.loc[untouched, kept.columns], kept.loc[untouched])
 
 
+def test_the_gated_offers_are_graded_in_their_own_file(tmp_path, monkeypatch):
+    path = tmp_path / "gated_offers.parquet"
+    monkeypatch.setattr(nightly, "GATED_OFFERS_PATH", path)
+    monkeypatch.setattr(io, "HISTORY_PATH", tmp_path / "history.parquet")
+    gamelog = pd.DataFrame({"PLAYER_NAME": ["A"], "GAME_DATE": ["2026-12-01"], "PTS": [31.0]})
+    stats = {
+        "NBA": SimpleNamespace(
+            gamelog=gamelog, log_strings={"player": "PLAYER_NAME", "date": "GAME_DATE"}
+        )
+    }
+    # Until a run's gate has dropped an offer there is no file.
+    nightly.grade_gated_offers(stats)
+    assert not path.exists()
+
+    offer = {"League": "NBA", "Player": "A", "Market": "PTS", "Date": "2026-12-01", "Line": 24.5}
+    io.write_history(pd.DataFrame([offer | {"Actual": np.nan}]), path)
+    nightly.grade_gated_offers(stats)
+
+    assert io.read_history(path)["Actual"].tolist() == [31.0]
+    assert not (tmp_path / "history.parquet").exists()
+
+
 def _settled_bet(bet: str, result: str, **offer) -> dict:
     """An NBA PTS history row dated ``NOW``: ``bet`` on a 10.0 line that came in ``result``."""
     return {

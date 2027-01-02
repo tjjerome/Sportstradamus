@@ -66,6 +66,7 @@ from sportstradamus.helpers.io import (
     GAME_APP_REPLAY_DIR,
     GAME_APP_REPLAY_SCORECARD_PATH,
     GAME_LINE_SPREAD_PATH,
+    GATED_OFFERS_PATH,
     HISTORY_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
@@ -576,6 +577,7 @@ def run(league, skip_update, history_only, log_level):
     stats = _load_league_stats(stages, league, skip_update)
     graded = ("grade history",)
     history, n_resolved_hist = stages.run("grade history", grade_history, stats) or (None, None)
+    stages.run("grade gated offers", grade_gated_offers, stats)
     closed = stages.run("closing lines", _close_history, history, needs=graded)
     if closed is not None:
         history = closed
@@ -679,6 +681,12 @@ def grade_history(stats):
     n_resolved_hist = n_before_hist - int(history["Actual"].isna().sum())
     logger.info(f"History: resolved {n_resolved_hist} / {n_before_hist} pending rows")
     return history, n_resolved_hist
+
+
+def grade_gated_offers(stats):
+    gated = read_history(GATED_OFFERS_PATH)
+    if not gated.empty:
+        write_history(resolve_history(gated, stats), GATED_OFFERS_PATH)
 
 
 def _close_history(history):

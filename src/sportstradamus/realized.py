@@ -112,6 +112,7 @@ def lower_bound_clears(fit_prob_low: pd.Series, payout: pd.Series) -> pd.Series:
 # graded row whether it won.
 _BET_SIDE_VALUES = [
     "Win Prob",
+    "Uncut Win Prob",
     "Market Prob",
     "Close Market Prob",
     "Book Prob",

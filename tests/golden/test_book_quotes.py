@@ -24,6 +24,7 @@ import contextlib
 import datetime
 import importlib
 import pickle
+from collections import defaultdict
 from types import SimpleNamespace
 
 import numpy as np
@@ -252,6 +253,7 @@ def _finalize_input(rows):
 
 def test_unquoted_rows_price_payout_implied_and_phantoms_drop(monkeypatch):
     monkeypatch.setattr(offer_records, "archive", _TotalsOnlyArchive())
+    monkeypatch.setattr(offer_records, "gated_records", defaultdict(list))
     decimal = 1.55 * UNDERDOG_BOOST_BASELINE
     rows = [
         # Unquoted boosted over at the payout-implied breakeven; model gap 0.1475
@@ -286,6 +288,16 @@ def test_unquoted_rows_price_payout_implied_and_phantoms_drop(monkeypatch):
             "Boost_Over": 1.55,
             "Boost_Under": np.nan,
         },
+        # The app sells only the over, so the side named is the one the cap left the rest.
+        {
+            "Player": "Past The Cap",
+            "Line": 1.5,
+            "Model Over": 0.04,
+            "Model Under": 0.96,
+            "Market EV": 0.2,
+            "Boost_Over": 1.55,
+            "Boost_Under": np.nan,
+        },
     ]
 
     records = offer_records.finalize_records(
@@ -301,7 +313,15 @@ def test_unquoted_rows_price_payout_implied_and_phantoms_drop(monkeypatch):
     )
 
     by_player = {r["Player"]: r for r in records}
-    assert set(by_player) == {"Near Miss", "Quoted Twin"}
+    assert set(by_player) == {"Near Miss", "Quoted Twin", "Past The Cap"}
+    # The row dropped is handed on whole, for a file of its own.
+    (phantom,) = offer_records.gated_records["Underdog"]
+    assert (phantom["Player"], phantom["Win Prob"]) == ("Phantom", 0.55)
+    assert phantom.keys() == by_player["Near Miss"].keys()
+    # The chance before the cap is kept only where the cap moved it.
+    capped = by_player["Past The Cap"]
+    assert (capped["Win Prob"], capped["Uncut Win Prob"]) == pytest.approx((0.1, 0.04))
+    assert np.isnan(by_player["Near Miss"]["Uncut Win Prob"])
     implied = dfs_boost_probs(decimal, 0)[0]
     assert implied == pytest.approx(1 / decimal)
     assert by_player["Near Miss"]["Market Prob"] == pytest.approx(implied)
@@ -311,6 +331,7 @@ def test_unquoted_rows_price_payout_implied_and_phantoms_drop(monkeypatch):
     assert {player: r["Market Prob Implied"] for player, r in by_player.items()} == {
         "Near Miss": True,
         "Quoted Twin": False,
+        "Past The Cap": False,
     }
     # This caller sets none of the model path's decision columns, so they read NaN.
     model_cols = ["Standalone Prob", "Served Skew", "Skew Cal", "Hist Gate"]

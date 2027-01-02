@@ -44,7 +44,15 @@ EV_STAMP_COLS: list[str] = [
 
 
 # Each source's chance of the side a record's ``Bet`` names.
-_SIDE_CHANCES = ["Win Prob", "Standalone Prob", "Market Prob", "Book Prob", "Book Mean", "Sim Prob"]
+_SIDE_CHANCES = [
+    "Win Prob",
+    "Uncut Win Prob",
+    "Standalone Prob",
+    "Market Prob",
+    "Book Prob",
+    "Book Mean",
+    "Sim Prob",
+]
 
 
 def _offers(records: list[dict], platform: str) -> pd.DataFrame:

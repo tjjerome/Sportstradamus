@@ -107,6 +107,9 @@ DECISION_COLS = [
     "Quote Books",
     "Quote Line",
     "Quote Observed At",
+    # Win Prob before its cut at offer_records.MAX_CONFIDENCE, a float32; NaN where the cut did
+    # not reach it. No reader yet: it is kept to judge the cut by.
+    "Uncut Win Prob",
     # P(chosen side) from the model alone, before the book blend and all calibration.
     "Standalone Prob",
     # The skew of the SkewNormal served, Skew Cal included; Model Param holds its sigma.
