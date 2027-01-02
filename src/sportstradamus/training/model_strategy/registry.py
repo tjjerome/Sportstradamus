@@ -20,6 +20,7 @@ from sportstradamus.training.model_strategy.specs import (
     INCUMBENT_CONTROL_DEFAULTS,
     MANDATORY_SWEEP_CORNERS,
 )
+from sportstradamus.training.posthoc import RETIRED_SLUGS
 from sportstradamus.training.role_specs import role_spec_for
 
 BASE_STRUCTURAL_STRATEGY = "none"
@@ -221,10 +222,10 @@ def validate_strategy_selection(
 def strategy_controls(spec: StrategySpec) -> tuple[dict[str, str], ...]:
     if not spec.axes:
         return (dict(spec.fixed_controls),)
-    names = tuple(spec.axes)
+    axes = {**spec.axes, "posthoc": (*spec.axes["posthoc"], *RETIRED_SLUGS)}
     return tuple(
-        {**spec.fixed_controls, **dict(zip(names, values, strict=True))}
-        for values in itertools.product(*(spec.axes[name] for name in names))
+        {**spec.fixed_controls, **dict(zip(axes, values, strict=True))}
+        for values in itertools.product(*axes.values())
     )
 
 

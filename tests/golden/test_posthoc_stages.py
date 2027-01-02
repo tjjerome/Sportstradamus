@@ -1,9 +1,6 @@
 """Pins for the post-hoc stages ``training/posthoc.py`` fits and serving applies.
 
-The probability stage's two Platt correctors: the intercept-penalised ``prob_recal_platt_cv``
-and the book-anchored ``prob_recal_book_citl``, whose one intercept equates the mean served
-over-probability to the mean book over-probability without consulting outcomes. The whole-CDF
-isotonic-PIT map (``cdf_recal_isotonic``, §6.1 Rung C) and the training seams that apply it.
+The whole-CDF isotonic-PIT map (``cdf_recal_isotonic``, §6.1 Rung C) and the training seams that apply it.
 And the mean stage, which sits on the fused side of the model-book pool: a logarithmic opinion
 pool is not mean-preserving, so a corrector fitted before it is multiplied straight back down
 by ``rho^(1-w)`` (Ranjan & Gneiting 2010 Thm 1: recalibrate the combination). The serve-side
@@ -11,13 +8,10 @@ seams are pinned by ``tests/test_posthoc_inference_parity.py`` and the integrati
 """
 
 import json
-import math
 
 import numpy as np
 import pandas as pd
-import pytest
 from scipy import stats
-from scipy.special import expit
 
 from sportstradamus.helpers.distributions import fused_loc
 from sportstradamus.training import line_probabilities, posthoc
@@ -27,116 +21,10 @@ from sportstradamus.training.line_probabilities import (
     step_calibrate_temperature,
     step_compute_test_probabilities,
 )
-from sportstradamus.training.model_strategy import get_strategy, registered_strategies
-
-_CITL = "prob_recal_book_citl"
-_PLATT_CV = "prob_recal_platt_cv"
 
 
 def _ks_uniform(u: np.ndarray) -> float:
     return float(stats.kstest(u, "uniform").statistic)
-
-
-def _platt_synthetic(n: int, seed: int, slope: float = 0.6, offset: float = 0.0):
-    """Candidate probs with a miscalibrated slope and a small base-rate offset vs truth."""
-    rng = np.random.default_rng(seed)
-    z = rng.normal(0.0, 1.2, n)
-    y = (rng.random(n) < expit(z)).astype(float)
-    return expit(slope * z + offset), y
-
-
-def test_platt_cv_lambda_corners(monkeypatch):
-    """lambda=0 reproduces ``prob_recal_platt`` exactly; lambda=inf is intercept-free."""
-    x, y = _platt_synthetic(300, seed=7)
-    # A one-point grid leaves the selection nothing to choose, so the fit is that corner's.
-    monkeypatch.setattr(posthoc, "_PLATT_CV_LAMBDA_GRID", (0.0,))
-    unpenalised = posthoc.fit_posthoc(_PLATT_CV, x, y)
-    plain = posthoc.fit_posthoc("prob_recal_platt", x, y)
-    assert (unpenalised["a"], unpenalised["b"]) == (plain["a"], plain["b"])
-
-    monkeypatch.setattr(posthoc, "_PLATT_CV_LAMBDA_GRID", (math.inf,))
-    intercept_free = posthoc.fit_posthoc(_PLATT_CV, x, y)
-    assert intercept_free["b"] == 0.0
-    assert math.isfinite(intercept_free["a"]) and intercept_free["a"] > 0.0
-
-
-def test_a_platt_map_that_would_invert_the_ordering_is_refused():
-    for slug in ("prob_recal_platt", _PLATT_CV):
-        reversed_x, y = _platt_synthetic(300, seed=7, slope=-0.6)
-        assert posthoc.fit_posthoc(slug, reversed_x, y) is None, slug
-        assert posthoc.fit_posthoc(slug, *_platt_synthetic(300, seed=7))["a"] > 0.0, slug
-
-
-def test_small_n_base_rate_noise_selects_positive_penalty():
-    x, y = _platt_synthetic(250, seed=11, offset=0.15)
-    blob = posthoc.fit_posthoc(_PLATT_CV, x, y)
-    assert blob["lam"] > 0.0
-    # The penalty it chose is on the intercept, so the served map's sits nearer zero than the
-    # unpenalised fit's.
-    assert abs(blob["b"]) < abs(posthoc.fit_posthoc("prob_recal_platt", x, y)["b"])
-
-
-def test_platt_cv_stays_registered_but_out_of_the_sweep():
-    assert _PLATT_CV in posthoc.PROB_STAGE
-    assert _PLATT_CV in posthoc.POSTHOC_SLUGS
-    # Out of the sweep axis pool after the 2026-08-27 live kill (specs._POSTHOC comment);
-    # the slug stays registered so a stat_meta cell carrying it still fits and serves.
-    assert _PLATT_CV not in get_strategy("SkewNormal").axes["posthoc"]
-    assert _PLATT_CV not in get_strategy("NegBin").axes["posthoc"]
-
-
-def _citl_synthetic(n: int, seed: int, offset: float = 0.3):
-    """Served probs sitting ``offset`` logits above the book's quotes on the same rows."""
-    rng = np.random.default_rng(seed)
-    z = rng.normal(0.0, 1.0, n)
-    book = expit(z + rng.normal(0.0, 0.2, n))
-    x = expit(z + offset)
-    y = (rng.random(n) < book).astype(float)
-    return x, y, book
-
-
-def test_book_citl_intercept_equates_mean_served_to_mean_book():
-    x, y, book = _citl_synthetic(2000, seed=7, offset=0.3)
-    blob = posthoc.fit_posthoc(_CITL, x, y, book=book)
-    assert blob["a"] == 1.0
-    corrected = posthoc.apply_posthoc(_CITL, blob, x)
-    assert corrected.mean() == pytest.approx(book.mean(), abs=1e-6)
-    # The planted logit shift is what the intercept undoes.
-    assert blob["b"] == pytest.approx(-0.3, abs=0.05)
-
-
-def test_book_citl_fits_on_quoted_rows_only():
-    x, y, book = _citl_synthetic(600, seed=3)
-    quoted = np.ones(x.size, dtype=bool)
-    quoted[::3] = False
-    mixed = np.where(quoted, book, np.nan)
-    assert posthoc.fit_posthoc(_CITL, x, y, book=mixed) == posthoc.fit_posthoc(
-        _CITL, x[quoted], y[quoted], book=book[quoted]
-    )
-
-    # Too few quoted rows is identity.
-    x, y, book = _citl_synthetic(60, seed=5)
-    sparse = np.full(x.size, np.nan)
-    sparse[: posthoc.MIN_FIT_ROWS - 1] = book[: posthoc.MIN_FIT_ROWS - 1]
-    assert posthoc.fit_posthoc(_CITL, x, y, book=sparse) is None
-    sparse[posthoc.MIN_FIT_ROWS - 1] = book[posthoc.MIN_FIT_ROWS - 1]
-    assert posthoc.fit_posthoc(_CITL, x, y, book=sparse) is not None
-
-
-def test_book_citl_never_consults_outcomes():
-    x, y, book = _citl_synthetic(300, seed=13)
-    blob = posthoc.fit_posthoc(_CITL, x, y, book=book)
-    rng = np.random.default_rng(0)
-    for other_y in (rng.permutation(y), 1.0 - y, np.zeros_like(y)):
-        assert posthoc.fit_posthoc(_CITL, x, other_y, book=book) == blob
-
-
-def test_book_citl_is_offered_on_every_searchable_family():
-    assert _CITL in posthoc.PROB_STAGE
-    assert _CITL in posthoc.POSTHOC_SLUGS
-    for spec in registered_strategies():
-        if spec.axes:
-            assert _CITL in spec.axes["posthoc"], spec.slug
 
 
 def test_isotonic_pit_map_flattens_under_dispersed_pit():
@@ -400,4 +288,4 @@ def test_correct_fused_mean_applies_the_gate_exactly_once():
     )
     assert np.isclose(corrected_base[0], posthoc.apply_posthoc(_MEAN_SLUG, blob, base[:1])[0])
     # A prob-stage slug never touches the mean path.
-    assert np.allclose(posthoc.correct_fused_mean("prob_recal_platt", blob, base, None), base)
+    assert np.allclose(posthoc.correct_fused_mean("prob_recal_isotonic", blob, base, None), base)

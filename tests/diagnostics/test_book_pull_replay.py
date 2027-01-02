@@ -15,6 +15,7 @@ import pickle
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit, logit
 
 from sportstradamus.helpers.training_quotes import AUTHENTIC
 from sportstradamus.model.offer_records import book_over_prob
@@ -25,6 +26,7 @@ from sportstradamus.scripts.tail_pricing import (
     serve,
     serve_live,
 )
+from sportstradamus.training.posthoc import RETIRED_SLUGS
 
 # A ZINB cell whose temperature binds, with the names load_cell reads off its dump's path.
 _KNOBS = {
@@ -136,3 +138,29 @@ def test_a_dump_training_pulled_reconstructs_only_under_the_pull(tmp_path):
     dump.assign(P=unpulled).to_csv(path, index=False)
     with pytest.raises(CellExcludedError, match="reconstruction"):
         load_cell(path, tmp_path)
+
+
+def test_a_dump_written_under_a_retired_map_is_scored_on_the_prices_served_now(tmp_path):
+    weight = np.where(_OWN_AUTHENTIC, _KNOBS["weight"], 1.0)
+    unmapped = serve(_OWN, _KNOBS, weight, _OWN["Book_EV"].to_numpy(float))[0]
+    retired = {
+        "posthoc": RETIRED_SLUGS[0],
+        "posthoc_blob": {"kind": "platt", "a": 0.68, "b": -0.18},
+        "book_pull": None,
+        "model_version": "fixture",
+    }
+    with (tmp_path / "MLB_stolen-bases.mdl").open("wb") as outfile:
+        pickle.dump(_KNOBS | retired, outfile)
+    path = tmp_path / "MLB_stolen-bases.csv"
+    _OWN.assign(
+        Player="A",
+        Date="2026-11-01",
+        Result=1.0,
+        P=expit(0.68 * logit(unmapped) - 0.18),
+        P_standalone=0.5,
+        StructuralStrategy="none",
+    ).to_csv(path, index=False)
+
+    rows, _, _ = load_cell(path, tmp_path)
+
+    np.testing.assert_allclose(rows["P"], unmapped, rtol=1e-12)

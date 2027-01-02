@@ -346,16 +346,16 @@ def test_family_registry_grids_and_persist_maps():
     dpo = get_strategy("DPO")
     receiving = get_strategy(RECEIVING)
     rushing = get_strategy(RUSHING)
-    # SN: 4 norms × 2 dist-loss × 2 sn-param × 3 blend × 7 posthoc.
-    assert math.prod(len(v) for v in sn.axes.values()) == 336
-    # Mixture: 1 dist × 4 norms × 3 blend × 6 posthoc — no loss axis (lightgbmlss rejects crps
+    # SN: 4 norms × 2 dist-loss × 2 sn-param × 3 blend × 5 posthoc.
+    assert math.prod(len(v) for v in sn.axes.values()) == 240
+    # Mixture: 1 dist × 4 norms × 3 blend × 4 posthoc — no loss axis (lightgbmlss rejects crps
     # components, so the pinned nll is the only trainable value).
-    assert math.prod(len(v) for v in mix.axes.values()) == 72
+    assert math.prod(len(v) for v in mix.axes.values()) == 48
     assert mix.fixed_controls["dist_training_loss"] == "nll"
-    # 1 dist × 2 mode × 2 disp × 3 blend × 6 posthoc.
-    assert math.prod(len(v) for v in zinb.axes.values()) == 72
-    assert math.prod(len(v) for v in negbin.axes.values()) == 36  # 1 dist × 2 disp × 3 blend × 6
-    assert math.prod(len(v) for v in dpo.axes.values()) == 36
+    # 1 dist × 2 mode × 2 disp × 3 blend × 4 posthoc.
+    assert math.prod(len(v) for v in zinb.axes.values()) == 48
+    assert math.prod(len(v) for v in negbin.axes.values()) == 24  # 1 dist × 2 disp × 3 blend × 4
+    assert math.prod(len(v) for v in dpo.axes.values()) == 24
     assert sn.persist == {
         "dist": "dist",
         "normalization": "target_normalization",
@@ -897,13 +897,13 @@ def test_cell_trial_count_is_the_reachable_grid_capped_by_the_budget():
         tpe_search.reachable_corners(
             sweep_cells.cell_context("MLB", "pitcher strikeouts"), ("NegBin",)
         )
-        == 36
+        == 24
     )
-    assert sweep_cells.cell_trial_count("MLB", "pitcher strikeouts", ("NegBin",), 48) == 36
-    # ZINB + NegBin + DPO = 144 reachable, so the 48-trial budget binds.
+    assert sweep_cells.cell_trial_count("MLB", "pitcher strikeouts", ("NegBin",), 48) == 24
+    # ZINB + NegBin + DPO = 96 reachable, so the 48-trial budget binds.
     families = ("ZINB", "NegBin", "DPO")
     assert sweep_cells.cell_trial_count("MLB", "pitcher strikeouts", families, 48) == 48
-    assert sweep_cells.cell_trial_count("MLB", "pitcher strikeouts", families, 200) == 144
+    assert sweep_cells.cell_trial_count("MLB", "pitcher strikeouts", families, 200) == 96
 
 
 @needs_matrices

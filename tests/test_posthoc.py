@@ -3,7 +3,6 @@
 import numpy as np
 import pytest
 from scipy.special import expit, logit
-from sklearn.linear_model import LogisticRegression
 
 from sportstradamus.training import posthoc
 
@@ -36,8 +35,8 @@ def test_slug_buckets_partition():
     assert posthoc.MEAN_STAGE <= posthoc.POSTHOC_SLUGS
 
 
-@pytest.mark.parametrize("slug", ["prob_recal_isotonic", "prob_recal_platt"])
-def test_prob_recal_reduces_brier(slug):
+def test_prob_recal_reduces_brier():
+    slug = "prob_recal_isotonic"
     p, y, _ = _miscalibrated_probs()
     blob = posthoc.fit_posthoc(slug, p, y)
     p_corr = posthoc.apply_posthoc(slug, blob, p)
@@ -47,20 +46,12 @@ def test_prob_recal_reduces_brier(slug):
     assert brier_after < brier_before
 
 
-def test_platt_on_a_binary_label_is_the_direct_logistic_fit():
-    p, y, _ = _miscalibrated_probs()
-    blob = posthoc.fit_posthoc("prob_recal_platt", p, y)
-    # C this large is an unregularized fit: the calibration MLE.
-    direct = LogisticRegression(C=1e6).fit(logit(p).reshape(-1, 1), y)
-    assert (blob["a"], blob["b"]) == (direct.coef_[0, 0], direct.intercept_[0])
-
-
-@pytest.mark.parametrize("slug", ["prob_recal_isotonic", "prob_recal_platt"])
-def test_prob_recal_counts_a_tie_as_half_an_over(slug):
+def test_prob_recal_counts_a_tie_as_half_an_over():
+    slug = "prob_recal_isotonic"
     p, y, _ = _miscalibrated_probs()
     y[::6] = 0.5
     blob = posthoc.fit_posthoc(slug, p, y)
-    # Both maps reproduce the mean of the label they were fit to, so a tie adds half an Over.
+    # The map reproduces the mean of the label it was fit to, so a tie adds half an Over.
     fitted_mean = posthoc.apply_posthoc(slug, blob, p).mean()
     assert fitted_mean == pytest.approx(y.mean(), abs=1e-4)
 
@@ -68,11 +59,10 @@ def test_prob_recal_counts_a_tie_as_half_an_over(slug):
 def test_prob_recal_blob_is_plain_types():
     """Blob must be JSON/pickle-safe plain floats/lists so model pickles stay portable."""
     p, y, _ = _miscalibrated_probs()
-    for slug in ("prob_recal_isotonic", "prob_recal_platt"):
-        blob = posthoc.fit_posthoc(slug, p, y)
-        assert isinstance(blob, dict)
-        for v in blob.values():
-            assert isinstance(v, (str, float, int, list))
+    blob = posthoc.fit_posthoc("prob_recal_isotonic", p, y)
+    assert isinstance(blob, dict)
+    for v in blob.values():
+        assert isinstance(v, (str, float, int, list))
 
 
 def test_isotonic_apply_matches_interp():

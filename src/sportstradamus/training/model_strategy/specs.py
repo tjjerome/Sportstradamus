@@ -95,19 +95,11 @@ _COUNT_DISPERSION = ("crps", "pit_ks")
 _POSTHOC = (
     "none",
     "prob_recal_isotonic",
-    "prob_recal_platt",
-    "prob_recal_book_citl",
     "roe_mean",
     "isotonic_mean",
 )
-# prob_recal_platt_cv stays a registered PROB_STAGE slug but is out of the axis pool: its
-# 59-dump static screen (docs/archive/researcher_passing_g1.md) did not transfer to the
-# sweep's nested cross-fit frame — both live corners scored worse than their plain-platt
-# siblings (0.0062/0.0067 vs 0.0056/0.0064 g1 ci_hi on NFL passing yards, 2026-08-27).
-# Re-admission needs a fresh brief validating the OOF-lambda selection under sweep pressure.
-# What fails to transfer is the base rate: an outcome-fit intercept learns the fold's over-rate,
-# which the holdout does not share. prob_recal_book_citl anchors that level to the book's mean
-# over-probability instead of to outcomes, which is why it is in the pool.
+# No level-and-slope map of the probability belongs here: its level is the fit split's over-rate,
+# which neither the holdout nor the next refit shares (model_improvement_track.md §6.1).
 
 # dispersion.py gates the whole-CDF stage on ``posthoc_slug in CDF_STAGE and dist == "SkewNormal"``; on
 # any other family it falls through to the scalar path, so the corner would train identically to

@@ -402,6 +402,11 @@ def load_cell(path: Path, models_dir: Path = SERVED_MODELS_DIR) -> tuple[pd.Data
     rows = pd.read_csv(path, usecols=needed)
     if set(rows["StructuralStrategy"].dropna()) - {BASE_STRUCTURAL_STRATEGY}:
         raise CellExcludedError("structural strategy, skipped")
+    if (knobs["posthoc_blob"] or {}).get("kind") == "platt":
+        # This dump's P holds the map posthoc.RETIRED_SLUGS names, which nothing serves now: the
+        # cell is scored on P without it, and the check below says nothing until its retrain.
+        book = rows["Book_EV"].to_numpy(float)
+        rows["P"] = serve(rows, knobs, _training_weight(rows, knobs), book)[0]
     error = reconstruction_error(rows, knobs)
     if not error <= RECONSTRUCTION_TOL:
         raise CellExcludedError(f"reconstruction max |dP| {error:.1e} > {RECONSTRUCTION_TOL:.0e}")

@@ -1144,6 +1144,21 @@ defect fixes never stop.
 - **M4. A model of the app's price**, trained on posted picks themselves. History has carried
   both sides' payouts only since 2026-10-05, so the first fit runs at 120 days, in early
   February 2027.
+- **The per-market level and slope on the model's probability: removed 2027-01-02.** Twelve
+  served cells were set to one (NFL attempts' last fit returned none), fitted after the
+  temperature on the same validation rows. Walked forward through the EV fit, the price without it against the price with it:
+
+  | Held-out offers | n | Dates | Mean error, points | Brier ×10⁻⁴ |
+  |---|---|---|---|---|
+  | All | 399,770 | 71 | 0.37, both | −0.005 [−0.015, +0.006] |
+  | The twelve cells | 49,630 | 68 | 0.89, both | −0.010 [−0.075, +0.062] |
+  | NFL carries | 2,316 | 34 | 2.21 to 2.29 | +0.28 [−0.08, +0.67] |
+
+  The board's picks paid 0.948 without it and 0.942 with it (+0.006 [+0.002, +0.011], 88 of
+  4,086 differ), the sides at EV 1 or more 0.973 and 0.968 (one of 326 differs). Against
+  it, the twelve cells' sides at EV 0.97 or more paid 0.853 and 0.878 (−0.025 [−0.046, −0.006],
+  12 of about 300 differ). The model's information weight on those cells rises from 0.112 to
+  0.134 (+0.022 [0.000, 0.040]).
 - **The one curve per player-market** ([three-pillars.md](three-pillars.md) §4.1) prices
   every player offer off one tilt of the pillars' pool; history keeps each offer's own fitted
   chance beside it as `Offer Fit Prob`. It feeds nothing back to the fit, so its information

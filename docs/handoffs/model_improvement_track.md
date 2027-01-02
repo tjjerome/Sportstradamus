@@ -331,7 +331,7 @@ width fix is fit to a calibration target and guard-railed on g1/g5 (§6.1 go/no-
 | HurdleZINB (per-cell `zinb_mode`) | **Alive & shipped** — the hurdle engages only where a cell pins `zinb_mode: hurdle` on `dist: ZINB` (`use_hurdle` in `pipeline.train_market`); the field is inert on a NegBin or DPO cell. Derive the cell list from `stat_meta.json` | refs §4 |
 | Post-hoc mean correction (`roe_mean` / `isotonic_mean`) | **Alive & shipped** — `MEAN_STAGE` in [`posthoc.py`](../../src/sportstradamus/training/posthoc.py); use skeptically (§6.1 Rung A). **Killed for the NFL star lean as built**: it is fit on outcome-trimmed validation rows, so it deepens that lean (+0.037 → +0.069 in simulation); re-test only after lever T | refs §8; [nfl-ship15-recovery.md §11](nfl-ship15-recovery.md) |
 | Outcome-blind matrix trim (lever T: the `Result` quantile band and `_balance_over_under` removed from `training/data.py:trim_matrix`) | **Landed 2026-10-18: NFL, NBA and NHL rebuilt and retrained once each on the outcome-blind trim and sent the same day; WNBA and MLB carry it at their 2027 preseason rebuilds** — the band had deleted unquoted star games above the 95th percentile (truncation bias). Paired top-tier served gap on shared test rows: NFL +0.034 → +0.004, NBA +0.017 → −0.016, NHL −0.041 → −0.033; book-less cells' top-tier means moved 8–33 %, quoted cells ±2 %; eight cells pulled on fresh gates. Verdicts, pulls and the pre-registered acceptance in the NFL brief | [nfl-ship15-recovery.md §11](nfl-ship15-recovery.md); brief `~/backups/sportstradamus/2026-10-16-under-lean/part2/researcher_star_lean.md` |
-| Post-hoc probability recalibration (`prob_recal_*`) | **Alive** — `PROB_STAGE` built, available per-cell | posthoc.py |
+| Post-hoc probability recalibration | **The level-and-slope maps are removed** (`prob_recal_platt`, `prob_recal_book_citl`, 2027-01-02, §6.1 Rung A′). `prob_recal_isotonic` stays: nine cells carry it, five of them served. It is fitted on the same rows and its worth on posted lines is unmeasured | `profit-engine.md` §7 |
 | Post-hoc scale/dispersion (joint `(c, skew_cal)` vs PIT-KS) | **Shipped** — route 1a-hybrid; Levi closed-form σ-scaling is a dead end (diverges 5–7000× on skewed cells) | §6.1 Rung B |
 | Player-level features (expanding-mean, EB-shrunk, opp-defense) | **Alive, unbuilt — narrowed** (§6.3 M-1). Pilots WNBA STL + NBA PF; NFL volume cells are **not** feature-starved (485 candidate cols) — their negative BSS is target-shape, not features, so NFL runs 1–2 falsification pilots only, routing the rest to §6.6/§6.1 | `[[nfl_volume_cells_feature_mature]]` |
 | Per-position model split (NFL, T11) | **Alive, on the table** — a live lever now, not held for Ship-90 | refs §9 |
@@ -675,14 +675,12 @@ Entry: cell fails g4 (either direction) or g2/g3.
   source (normalization §6.2, features §6.3), carry mean correction as last resort, and ship a
   mean-corrected cell only if it also holds the g1 BSS guardrail and survives the val→test
   discount.
-- **Rung A′ — level (`prob_recal_book_citl`, built).** One intercept on the served
-  over-probability, slope fixed at 1, fit so its mean equals the mean *book* over-probability on
-  authentic validation quotes; outcomes never consulted. Targets the g1 failure mode where the
-  served P leans a constant few points off the market and the outcome-fitted correctors
-  (`prob_recal_platt` / isotonic) learn the fold's over-rate instead — unlearnable at ~300 rows and
-  a Brier cost across the val→holdout over-rate gap (§8.2 #0c). `PROB_STAGE` in
-  [`posthoc.py`](../../src/sportstradamus/training/posthoc.py), in every family's sweep pool;
-  reuses the `platt` blob so serving is unchanged.
+- **Rung A′ — a level, or a level and a slope, on the served probability
+  (`prob_recal_book_citl`, `prob_recal_platt`): removed 2027-01-02.** The temperature is fitted
+  first and already sets the slope, so the map's two numbers were fitted again on the same few
+  hundred validation rows and did not repeat from one retrain to the next. The price a bettor
+  acts on is no worse without it (`profit-engine.md` §7). The removal is void if the
+  temperature is ever shrunk toward 1 by a penalty: the map would then be doing its work.
 - **Rung B — scale + shape (joint `(c, skew_cal)`, shipped).** Per-cell scale `c` fit so the
   served predictive PIT is Uniform, inside
   [`dispersion.step_calibrate_dispersion`](../../src/sportstradamus/training/dispersion.py) with
@@ -1766,6 +1764,7 @@ change into the test window; this checklist makes the window safe.
 | New target / baseline strategy | Inverse decode via `baselines.get_target_normalization(slug).decode_loc/decode_scale` (serve: `baselines.decode_model_params`, which `model_prob.decode_skewnormal` calls); matching `*_Ratio` feature in `get_stats`; `target_normalization` + `offset_meta` keys round-trip | P1 `centered_additive_*` |
 | New distribution head (SHASH, CMP, MZINB, PGBM, MEGB, gbex) | (a) decode block in `model_prob.py`; (b) `get_ev` / `get_odds` / `fused_loc` / `set_model_start_values` accept the new `dist`; (c) `dist` in `build_filedict` + legacy fallback; (d) live-path test mirroring [`test_zinb_hurdle_live_path.py`](../../tests/integration/test_zinb_hurdle_live_path.py) | P2.B HurdleZINB |
 | Post-hoc calibration object (Rung-C map, CQR, `bias_correction`) | Pickle as a new key; load in `model_prob`, apply after decode (before/after `fused_loc` per what's calibrated); byte-identical round-trip test | `temperature` field |
+| Removing a post-hoc map | The slug stays registered (`posthoc.RETIRED_SLUGS`) until no served pickle is signed with it, or serving refuses the pickle; the scorers re-price a dump written under the map (`tail_pricing.load_cell`). Both go after the last of those cells retrains | the level-and-slope map, 2027-01-02 |
 | New player-level feature | Column in BOTH `get_training_matrix` and `get_stats`, computed identically, leakage-safe; same dtype/index; `feature_filter.json` registration | `MeanYr` / `Mean10` / `*_Ratio` |
 | Multi-head factorization | N pickles/market, Monte-Carlo combine, multi-output blend — **largest inference-side change in plan**; T5 is killed, so only relevant if a future factorization survives a brief | none in-repo |
 | Different model class (CatBoost, MEGB, GPBoost, TabPFN) | New `is_*` flag; `model_prob` + `prediction/__init__.py` load-path branch; determinism gate extended; adapt if no LSS `predict(pred_type="parameters")` API | P2.B `is_hurdle` |
@@ -1884,6 +1883,12 @@ justification to `.claude/.state/research_waiver`.
 
 **Open holes:**
 
+- **#0e — The temperature pulls toward one half, and blocks and carries sit below it.** A
+  temperature above 1 moves every chance toward 0.5, so a market whose Over lands well under half
+  the time gains a lean to the Over. On live offers the model's own read of NFL carries is 3.2
+  points high [0.6, 5.9] and the fitted price 2.3 [0.1, 4.6]; the removed map hid 1.8 points of
+  the first and 0.1 of the second. The fix is a temperature centred on the market's own rate, or
+  a width fitted to need none; neither is built.
 - **#0d — Selection-aware trust layer (R1): KILLED 2026-10-04; confirmatory re-run pre-registered for
   mid-November.** [`archive/researcher_trust_layer.md`](../archive/researcher_trust_layer.md): market
   observables available at decision time carry all of served p's out-of-sample information on posted legs,
@@ -2053,9 +2058,8 @@ justification to `.claude/.state/research_waiver`.
   a reported `model_stats` column and would surface any recurrence across the 7/23 SN cells
   that showed it. Open follow-ups: the reporting column; the board→confirm g1 gap's
   named mechanism (a Platt intercept transfers the fit-split over-rate across a val/holdout
-  over-rate gap — worth a 20-minute ledger query comparing shipped `prob_recal_platt` cells'
-  confirm-vs-board g1 shift against `posthoc: none` cells); and the seed-lane veto found by
-  the 2026-08-28 repro test — `_nominees` returns empty when every board corner's
+  over-rate gap) closed 2027-01-02 with the map's removal (§6.1 Rung A′); and the seed-lane
+  veto found by the 2026-08-28 repro test — `_nominees` returns empty when every board corner's
   *discounted* slack is ≤ 0, before the seed/incumbent lane attaches, so once
   `ledger_gate_discounts` crosses `_MIN_LEDGER_ROWS` a low-slack cell can never re-nominate
   even a seed whose own current-signature ledger row says ship=True. Deliberate wall-clock

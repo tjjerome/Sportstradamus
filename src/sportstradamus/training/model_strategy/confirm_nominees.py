@@ -34,7 +34,7 @@ from sportstradamus.training.model_strategy.registry import (
 )
 from sportstradamus.training.model_strategy.sweep_corners import seed_corners
 from sportstradamus.training.model_strategy.sweep_scoring import EVAL_SPLIT_CROSSFIT
-from sportstradamus.training.posthoc import PROB_STAGE
+from sportstradamus.training.posthoc import PROB_STAGE, RETIRED_SLUGS
 from sportstradamus.training.ship_config import WITHHELD
 
 # Board-row gate values echoed onto each board nominee (as ``board_*`` ledger columns), so a
@@ -70,7 +70,7 @@ _GATE4_MECHANISM_CONTROLS: tuple[str, ...] = (
 )
 # Correctors that move a single over-probability rather than the predictive PIT, so Gate 4
 # cannot tell them from ``none``.
-_PIT_NEUTRAL_POSTHOC: frozenset[str] = frozenset({"none", *PROB_STAGE})
+_PIT_NEUTRAL_POSTHOC: frozenset[str] = frozenset({"none", *PROB_STAGE, *RETIRED_SLUGS})
 # brief L2: exact-rank ties only. Wider bands demote corners the board genuinely ranks higher.
 _SHAPING_SLOT_TIE_TOL: float = 1e-9
 
